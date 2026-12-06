@@ -1,0 +1,76 @@
+# Android Rescue Local programme tracker
+
+This tracker is the durable handoff point for the complete product-engineering programme tracked by issue #3.
+
+## Protected baselines
+
+| Item | Value |
+| --- | --- |
+| Initial `origin/main` SHA | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
+| Initial integration baseline (`origin/dev`) | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
+| Current integrated `dev` SHA | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
+| `main` mutation policy | No commits, pushes, merges, force-pushes, release PRs or protection changes targeting `main` |
+
+`dev` did not exist at programme start and was created from the recorded `main` baseline without additional changes. Because a branch named `dev` cannot also be a Git ref namespace containing `dev/issue-*` children, implementation branches use `issue-<number>-<milestone>-<short-description>` while preserving the required one-branch-per-issue workflow.
+
+## Issue map
+
+| Milestone | Issue | Branch | PR | Status |
+| --- | ---: | --- | --- | --- |
+| Parent programme | #3 | n/a | n/a | open |
+| M0 baseline audit and architecture | #10 | `issue-10-m0-baseline-architecture` | pending | in progress |
+| M1 connection reliability | #5 | pending | pending | pending |
+| M2 operations and terminal | #8 | pending | pending | pending |
+| M3 operator interface | #7 | pending | pending | pending |
+| M4 storage/scan/fetch | #11 | pending | pending | pending |
+| M5 transfer integrity | #9 | pending | pending | pending |
+| M6 advanced/history/diagnostics | #4 | pending | pending | pending |
+| M7 hardening/package/acceptance | #6 | pending | pending | pending |
+
+## Decisions and rationale
+
+| Date | Decision | Rationale |
+| --- | --- | --- |
+| 2026-12-06 | Create `dev` from unchanged `main` baseline | Required integration branch did not exist |
+| 2026-12-06 | Use `issue-<number>-...` branch names | Git cannot create `dev/issue-*` below an existing `dev` branch ref |
+| 2026-12-06 | Select lightweight native Tkinter operator application backed by modular Python services and isolated worker subprocesses | Matches existing standard-library product, avoids heavy runtime dependencies, remains offline-capable, supports macOS packaging and genuine concurrency without replacing proven acquisition logic |
+
+## Baseline test results
+
+- Command: `cd android-rescue-local && python3 -B -m unittest discover -s tests -v`
+- Result: 9 tests passed in 0.167 seconds on macOS arm64, Python 3.9.6, no device attached.
+- Commands also checked: `python3 -B android_rescue.py --version` and `bash -n android-rescue.command`.
+- Raw baseline output is retained in the session evidence workspace and will be copied into the final evidence archive.
+
+## Completed requirements
+
+- Protected integration branch created.
+- Parent and milestone issues created.
+- Baseline test suite executed.
+- Initial architecture decision recorded.
+- Generated Python/macOS artifacts removed from source control and ignore rules added.
+
+## Pending requirements
+
+All implementation milestones M1-M7, final validation, demonstration recording, evidence archive and owner acceptance package remain pending.
+
+## Discovered defects and limitations
+
+| Item | Disposition |
+| --- | --- |
+| No centralized connection manager or explicit health state model | planned in M1 |
+| CLI acquisition is predominantly sequential and interactive | planned in M2/M3 |
+| No persistent multi-session interactive terminal workspace | planned in M2 |
+| Manual browser blocks the menu/process during copies | planned in M2/M4 |
+| Copy progress is console-oriented and not exposed as structured operation state | planned in M2/M5 |
+| `adb pull` writes destination paths directly rather than using consistently staged atomic promotion | planned in M5 |
+| Hashing verifies local output only, not source-to-destination equality | explicitly documented; truthful verification terminology required in M5 |
+| Real Android hardware is not available in this development session unless later supplied by owner | final acceptance must disclose this and provide owner-side procedure |
+
+## Evidence locations
+
+Evidence will be organized under `evidence/` in the final delivery archive rather than committed as bulky runtime artifacts. Small documentation screenshots may be committed where appropriate.
+
+## Acceptance readiness
+
+Not ready. Programme is at M0.

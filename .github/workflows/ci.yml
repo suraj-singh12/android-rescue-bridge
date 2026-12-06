@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+jobs:
+  local-rescue:
+    name: Android Rescue Local checks
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run synthetic regression tests
+        working-directory: android-rescue-local
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Check launcher shell syntax
+        working-directory: android-rescue-local
+        run: bash -n android-rescue.command
+      - name: Check Python syntax and CLI version
+        working-directory: android-rescue-local
+        run: |
+          python3 -B -m py_compile android_rescue.py
+          python3 -B android_rescue.py --version
+
+  remote-compile:
+    name: Android Rescue Remote syntax checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Python helper syntax
+        run: python3 -B -m py_compile android-rescue-remote/relay/*.py android-rescue-remote/mac/*.py
+      - name: Check remote launcher shell syntax
+        run: bash -n android-rescue-remote/mac/remote_rescue.command
