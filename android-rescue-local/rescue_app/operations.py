@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -225,6 +226,26 @@ class OperationManager:
         self._emit(op)
         return True
 
+    def retry(self, operation_id: str) -> bool:
+        """Manually requeue a terminal process operation once; repeated manual retries are allowed."""
+        with self._wake:
+            op = self.operations.get(operation_id)
+            if not op or op.state not in TERMINAL_STATES or not op.progress.get("command"):
+                return False
+            op.state = OperationState.QUEUED
+            op.error = ""
+            op.started_at = None
+            op.ended_at = None
+            op.process = None
+            op.pid = None
+            op.cancel_event.clear()
+            op.progress["manual_retry_requested"] = int(op.progress.get("manual_retry_requested", 0)) + 1
+            self._queue.append(op.id)
+            self._persist(op)
+            self._wake.notify_all()
+        self._emit(op)
+        return True
+
     def shutdown(self, timeout: float = 5.0) -> None:
         with self._wake:
             self._shutdown = True
@@ -407,6 +428,19 @@ class OperationManager:
                 op.output_truncated = True
             else:
                 op.output_tail = combined
+            matches = re.findall(r"([A-Za-z0-9 _-]+): \[#+-*\]\s+([0-9.]+)%\s+([0-9,]+)/([0-9,]+)(?:\s{2}([^\r\n]+))?", chunk)
+            if matches:
+                label, pct, done, total, detail = matches[-1]
+                op.progress.update({
+                    "phase": label.strip(),
+                    "percent": float(pct),
+                    "files_completed": int(done.replace(",", "")),
+                    "files_total": int(total.replace(",", "")),
+                    "detail": (detail or "").strip()[:160],
+                })
+                low = chunk.lower()
+                if "hash" in low or "verifying" in low or "verification" in low:
+                    op.state = OperationState.VERIFYING
             op.progress["output_bytes_observed"] = int(op.progress.get("output_bytes_observed", 0)) + len(chunk.encode("utf-8", "replace"))
         self._emit(op)
 

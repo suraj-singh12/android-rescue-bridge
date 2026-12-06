@@ -129,6 +129,19 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(restored.operations["failed-op"].state, OperationState.FAILED)
         self.assertEqual(restored.operations["failed-op"].error, "destination disk full")
 
+    def test_process_progress_is_structured_and_manual_retry_requeues(self):
+        manager = self.make_manager()
+        script = "print(chr(13)+'Transfer: [##----------]  20.00%  1/5  retry: photo.jpg'); raise SystemExit(1)"
+        op = manager.submit_process("transfer", "synthetic", "copy", [sys.executable, "-u", "-c", script])
+        self.assertTrue(wait_state(manager, op, {OperationState.FAILED, OperationState.COMPLETED}))
+        self.assertEqual(op.state, OperationState.FAILED)
+        self.assertEqual(op.progress.get("files_completed"), 1)
+        self.assertEqual(op.progress.get("files_total"), 5)
+        self.assertEqual(op.progress.get("phase"), "Transfer")
+        self.assertTrue(manager.retry(op.id))
+        self.assertTrue(wait_state(manager, op, {OperationState.FAILED, OperationState.COMPLETED}))
+        self.assertEqual(op.progress.get("manual_retry_requested"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

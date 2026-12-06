@@ -1017,6 +1017,25 @@ def fallback_pull_root(adb: Adb, case: Path, root: Dict[str, str], timeout: int,
         logger.log(f"Fallback pull failed/partial for {label}: {msg[-1000:]}", "ERROR")
 
 
+
+def promote_staged_file(staged: Path, final: Path) -> bool:
+    """Atomically promote a completed pull within the case; leave partials out of final view."""
+    if not staged.exists() or not staged.is_file():
+        return False
+    final.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(staged, final)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_staging(case: Path) -> None:
+    root = case / ".staging"
+    if root.is_dir():
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def acquire_storage_rows(
     adb: Adb,
     db: StateDB,
@@ -1070,6 +1089,9 @@ def acquire_storage_rows(
     total = len(pending)
     batch_number = 0
     total_batches = sum((len(items) + BATCH_SIZE - 1) // BATCH_SIZE for items in groups.values()) + len(exact_name_items)
+    staging_root = case / ".staging" / operation.replace(" ", "-")
+    cleanup_staging(case)
+    staging_root.mkdir(parents=True, exist_ok=True)
 
     for parent_rel in sorted(groups):
         items = groups[parent_rel]
@@ -1077,21 +1099,23 @@ def acquire_storage_rows(
             batch_number += 1
             batch = list(raw_batch)
             local_parent = case / parent_rel
+            stage_dir = staging_root / f"batch-{batch_number}"
             remotes = [r for r, _ in batch]
             extra = f"batch {batch_number}/{total_batches}: {Path(parent_rel).name or parent_rel}"
             progress_line(operation, attempted, total, extra)
 
             if live and sys.stdout.isatty():
                 end_progress(f"{operation}: copying batch {batch_number}/{total_batches} ({len(batch)} file(s))")
-                ok, msg = adb.pull_many_live(remotes, local_parent, timeout)
+                ok, msg = adb.pull_many_live(remotes, stage_dir, timeout)
             else:
-                ok, msg = adb.pull_many(remotes, local_parent, timeout)
+                ok, msg = adb.pull_many(remotes, stage_dir, timeout)
 
             retry: List[Tuple[str, str]] = []
             if ok:
                 for remote, local_rel in batch:
                     local = case / local_rel
-                    if local.exists():
+                    staged = stage_dir / PurePosixPath(remote).name
+                    if promote_staged_file(staged, local):
                         db.set_storage(label, remote, "done", None)
                         completed += 1
                         attempted += 1
@@ -1110,11 +1134,19 @@ def acquire_storage_rows(
             for remote, local_rel in retry:
                 local = case / local_rel
                 progress_line(operation, attempted, total, f"retry: {Path(local_rel).name}")
+                staged_one = staging_root / f"single-{batch_number}-{len(str(local_rel))}.part"
+                pull_target = staged_one
+                try:
+                    pull_target.unlink()
+                except FileNotFoundError:
+                    pass
                 if live and sys.stdout.isatty():
                     end_progress(f"{operation}: copying {remote}")
-                    ok1, msg1 = adb.pull_one_live(remote, local, timeout)
+                    ok1, msg1 = adb.pull_one_live(remote, pull_target, timeout)
                 else:
-                    ok1, msg1 = adb.pull_one(remote, local, timeout)
+                    ok1, msg1 = adb.pull_one(remote, pull_target, timeout)
+                if ok1:
+                    ok1 = promote_staged_file(pull_target, local)
                 if ok1:
                     db.set_storage(label, remote, "done", None)
                     completed += 1
@@ -1133,11 +1165,19 @@ def acquire_storage_rows(
         batch_number += 1
         local = case / local_rel
         progress_line(operation, attempted, total, f"exact {batch_number}/{total_batches}: {Path(local_rel).name}")
+        staged_one = staging_root / f"exact-{batch_number}.part"
+        pull_target = staged_one
+        try:
+            pull_target.unlink()
+        except FileNotFoundError:
+            pass
         if live and sys.stdout.isatty():
             end_progress(f"{operation}: copying {remote} -> {Path(local_rel).name}")
-            ok1, msg1 = adb.pull_one_live(remote, local, timeout)
+            ok1, msg1 = adb.pull_one_live(remote, pull_target, timeout)
         else:
-            ok1, msg1 = adb.pull_one(remote, local, timeout)
+            ok1, msg1 = adb.pull_one(remote, pull_target, timeout)
+        if ok1:
+            ok1 = promote_staged_file(pull_target, local)
         if ok1:
             db.set_storage(label, remote, "done", None)
             completed += 1
@@ -1153,6 +1193,7 @@ def acquire_storage_rows(
     end_progress(
         f"{operation}: COMPLETE — copied={completed:,}, failed={errors:,}, skipped={skipped:,}, considered={len(ordered):,}"
     )
+    cleanup_staging(case)
     logger.log(f"{operation}: acquisition pass complete; copied={completed:,}, errors={errors:,}, skipped={skipped:,}")
     return {"copied": completed, "failed": errors, "skipped": skipped, "attempted": attempted}
 
