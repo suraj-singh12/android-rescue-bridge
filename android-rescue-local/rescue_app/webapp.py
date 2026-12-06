@@ -147,12 +147,9 @@ class RescueServer:
                     manifest = case / "manifests" / "SHA256SUMS.txt"
                     item["verification"] = "not-run"
                     if manifest.exists():
-                        newest = 0.0
-                        for root_name in ("storage", "apps", "providers", "metadata", "bugreport"):
-                            root_dir = case / root_name
-                            if root_dir.exists():
-                                newest = max([newest] + [p.stat().st_mtime for p in root_dir.rglob("*") if p.is_file()])
-                        item["verification"] = "stale-hash-manifest" if newest > manifest.stat().st_mtime else "hash-manifest"
+                        # Metadata is rewritten when a worker finalizes new work; using it
+                        # keeps Rescue History O(1) instead of walking large acquired trees.
+                        item["verification"] = "stale-hash-manifest" if meta.stat().st_mtime > manifest.stat().st_mtime else "hash-manifest"
                     item["reports"] = sorted(p.name for p in (case / "reports").glob("*")) if (case / "reports").is_dir() else []
                 except Exception:
                     pass
