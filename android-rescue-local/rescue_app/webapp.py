@@ -324,7 +324,7 @@ class RescueServer:
         import re
         text = re.sub(r"\[[0-9A-Fa-f:]+\](?::\d+)?", "[endpoint-redacted]", text)
         text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b", "[endpoint-redacted]", text)
-        text = re.sub(r"\b[A-Za-z0-9._-]+:\d{2,5}\b", "[endpoint-redacted]", text)
+        text = re.sub(r"\b[A-Za-z0-9._-]+:\d{4,5}\b", "[endpoint-redacted]", text)
         text = re.sub(r"(?i)\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{8,}\b", "[identifier-redacted]", text)
         return text
 

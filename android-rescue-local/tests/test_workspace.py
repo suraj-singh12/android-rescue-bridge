@@ -70,6 +70,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("onclick=\"selectDevice(", INDEX_HTML)
         self.assertIn("tr[data-serial]", INDEX_HTML)
 
+    def test_operator_errors_are_humanized_and_export_redaction_preserves_time(self):
+        from rescue_app.web_ui import INDEX_HTML
+        from rescue_app.webapp import RescueServer
+        self.assertIn("function humanError", INDEX_HTML)
+        self.assertIn("x.error||x.detail||t", INDEX_HTML)
+        redacted = RescueServer.redact_diagnostics("time: 2026-12-06 10:43:37\nendpoint 192.168.1.20:5555 serial ABCD12345")
+        self.assertIn("10:43:37", redacted)
+        self.assertNotIn("192.168.1.20:5555", redacted)
+        self.assertNotIn("ABCD12345", redacted)
+
 
 if __name__ == "__main__":
     unittest.main()
