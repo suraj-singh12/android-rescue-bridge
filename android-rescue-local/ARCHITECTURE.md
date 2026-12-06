@@ -15,6 +15,9 @@ USB and already reachable wireless ADB devices work through the same serial-base
 | `rescue_app/connection.py` | Centralized explicit connection state, device verification, identity binding, bounded reconnection and redacted diagnostics |
 | `rescue_app/operations.py` | Bounded concurrent operation scheduler, cancellation/pause support, subprocess supervision, output backpressure and operation journal |
 | `rescue_app/terminal.py` | Independent PTY-backed interactive shell sessions with scrollback, Ctrl-C isolation, resizing and safe host output rendering |
+| `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the proven acquisition engine |
+| `rescue_app/storage.py` | ADB storage browsing, shallow listing, incremental scanning and cancellation-friendly result streaming |
+| `rescue_app/webapp.py` / `rescue_app/web_ui.py` | Loopback-only operator workspace, per-launch token protection, JSON control API and embedded offline UI |
 | `Adb` | Serial-scoped subprocess commands, directory probes, NUL-delimited scans, pulls and transfer timeout wrappers |
 | `StateDB` | Local SQLite WAL state for storage files and APK artifacts |
 | Discovery/selection functions | Find readable roots, index paths, filter extensions/subtrees and register destinations |
@@ -61,6 +64,12 @@ Default base: `~/AndroidRescue`; each case contains `storage/`, `apps/`, `provid
 SHA-256 hashes describe local files at hashing time; they are not a source-versus-copy verification. Final hashing occurs after acquisition metadata is finalized. Interrupted/failed sessions remove stale manifests. Reports include SQLite file errors and current-run operation errors for incomplete scans and failed requested exports. Open items produce an error completion status and exit code 2. Android access restrictions still bound discovery; completion does not mean a physical image or universal recovery.
 
 Android sandboxing, locked profiles, vaults and hardware-bound keys remain effective. This cannot clone a phone's authenticated state into another phone/emulator. Keep the source until important recovered files have been opened and checked independently.
+
+## Operator workspace shell
+
+M0 originally selected Tkinter for a lightweight desktop shell. During M3 deviceless inspection on the target macOS host, Tk `Label`/`Text` content did not render at all while native buttons did, making a terminal and evidence-oriented workspace untrustworthy. The implementation therefore pivoted to a standard-library local web application: the Python backend owns connection, operation, storage and terminal state; the browser supplies a robust accessible rendering surface. This preserves the no-third-party-dependency constraint and avoids exposing a service: the server binds only to `127.0.0.1`, requires an unguessable per-launch token and is not a remote relay. The pivot is recorded as a correction to the initial architecture decision rather than hidden compatibility debt.
+
+Worker acquisitions are independent subprocesses. The operation manager bounds concurrency and captures bounded output; terminals are separate PTY processes. The browser is only a control/display surface, so closing a tab does not kill already running worker processes. Closing the Python server does shut down terminals and operation management.
 
 ## Validation evidence
 

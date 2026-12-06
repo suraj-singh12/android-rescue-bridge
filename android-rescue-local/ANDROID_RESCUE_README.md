@@ -57,9 +57,20 @@ python3 android_rescue.py \
 
 No internet connection is required. The Mac only needs network reachability to the phone, such as the phone's hotspot/local Wi-Fi.
 
-## 3. Start normally
+## 3. Start the operator workspace
+
+Double-click `android-rescue.command`, or run:
 
 ```bash
+./android-rescue.command
+```
+
+The workspace is a local-only browser application opened at a loopback (`127.0.0.1`) address with a per-launch access token. It is not an internet service and does not expose ADB to the network. It provides guided connection, Quick/Selective Rescue, storage browsing and scanning, concurrent operations, interactive device terminals, rescue history, advanced operations, diagnostics and settings.
+
+The original non-interactive/scripted CLI remains available:
+
+```bash
+./android-rescue.command --cli --help
 python3 android_rescue.py --scrcpy
 ```
 

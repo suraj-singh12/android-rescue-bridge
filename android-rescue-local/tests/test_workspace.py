@@ -1,0 +1,68 @@
+import threading
+import unittest
+
+from rescue_app.storage import StorageService, parent_within
+from rescue_app.web_ui import INDEX_HTML
+
+
+class FakeAdb:
+    def __init__(self, paths):
+        self.paths = list(paths)
+
+    def iter_find(self, remote, kind, sink):
+        for path in self.paths:
+            yield path
+
+    def iter_shallow(self, remote, sink):
+        yield from self.paths
+
+    def path_kind(self, path):
+        return "D" if path.endswith("dir") else "F"
+
+    def file_size(self, path):
+        return 12
+
+
+class WorkspaceTests(unittest.TestCase):
+    def service(self, paths):
+        svc = object.__new__(StorageService)
+        svc.adb = FakeAdb(paths)
+        return svc
+
+    def test_embedded_workspace_contains_required_operator_surfaces(self):
+        for text in ("Connection", "Quick Rescue", "Storage", "Scan & Search", "Operation Centre", "Terminal", "Rescue History", "Diagnostics"):
+            self.assertIn(text, INDEX_HTML)
+        self.assertIn("I own this device or have explicit authorization", INDEX_HTML)
+        self.assertNotIn("https://cdn", INDEX_HTML)
+
+    def test_incremental_scan_reports_batches_and_completion(self):
+        svc = self.service(["/sdcard/a.jpg", "/sdcard/b.jpg"])
+        batches = []
+        result = svc.scan_files("/sdcard", threading.Event(), lambda msg, payload: batches.append(dict(payload)), batch_size=1)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["files"], 2)
+        self.assertGreaterEqual(sum(len(x.get("batch", [])) for x in batches), 2)
+        self.assertIn("time_to_first_result", batches[0])
+
+    def test_scan_cancellation_is_explicitly_partial(self):
+        svc = self.service(["/sdcard/a", "/sdcard/b"])
+        cancel = threading.Event()
+        cancel.set()
+        result = svc.scan_files("/sdcard", cancel, lambda msg, payload: None)
+        self.assertFalse(result["complete"])
+        self.assertTrue(result["cancelled"])
+
+    def test_shallow_listing_preserves_kind_and_size(self):
+        svc = self.service(["/sdcard/dir", "/sdcard/file.txt"])
+        entries = svc.list_directory("/sdcard")
+        self.assertEqual([e.kind for e in entries], ["D", "F"])
+        self.assertEqual(entries[1].size, 12)
+
+    def test_parent_navigation_cannot_escape_storage_root(self):
+        self.assertEqual(parent_within("/sdcard", "/sdcard"), "/sdcard")
+        self.assertEqual(parent_within("/sdcard", "/sdcard/DCIM/Camera"), "/sdcard/DCIM")
+        self.assertEqual(parent_within("/sdcard", "/"), "/sdcard")
+
+
+if __name__ == "__main__":
+    unittest.main()
