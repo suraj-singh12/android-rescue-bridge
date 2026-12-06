@@ -1,6 +1,7 @@
 """Persistent PTY-backed interactive Android shell sessions."""
 from __future__ import annotations
 
+import codecs
 import errno
 import fcntl
 import os
@@ -258,6 +259,7 @@ class TerminalManager:
         fd = session.master_fd
         if fd is None:
             return
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
         while True:
             try:
                 data = os.read(fd, 65536)
@@ -267,11 +269,23 @@ class TerminalManager:
                 break
             if not data:
                 break
-            text = data.decode("utf-8", "replace")
-            session.append(text)
+            # PTY reads have no regard for UTF-8 character boundaries. An
+            # incremental decoder retains a partial trailing sequence until the
+            # next read instead of corrupting both fragments.
+            text = decoder.decode(data, final=False)
+            if text:
+                session.append(text)
+                if self.output_callback:
+                    try:
+                        self.output_callback(session, sanitize_output(text))
+                    except Exception:
+                        pass
+        trailing = decoder.decode(b"", final=True)
+        if trailing:
+            session.append(trailing)
             if self.output_callback:
                 try:
-                    self.output_callback(session, sanitize_output(text))
+                    self.output_callback(session, sanitize_output(trailing))
                 except Exception:
                     pass
         proc = session.process
@@ -289,6 +303,12 @@ class TerminalManager:
                 if session.state == TerminalState.INTERRUPTED and not session.error:
                     session.error = "Shell transport closed or device disconnected; start a fresh shell after reconnecting"
             session.ended_at = session.ended_at or time.time()
+            if session.master_fd is not None:
+                try:
+                    os.close(session.master_fd)
+                except OSError:
+                    pass
+                session.master_fd = None
         self._emit_state(session)
 
     def _emit_state(self, session: TerminalSession) -> None:

@@ -73,7 +73,20 @@ class TerminalTests(unittest.TestCase):
         session = manager.create_session("synthetic", command=["/bin/sh", "-c", "exit 7"])
         self.assertTrue(wait_for(lambda: session.state in (TerminalState.EXITED, TerminalState.INTERRUPTED)))
         self.assertNotEqual(session.state, TerminalState.ACTIVE)
+        self.assertIsNone(session.master_fd)
         self.assertFalse(manager.write(session.id, "echo no-replay\n"))
+
+    def test_utf8_characters_split_across_pty_reads_remain_searchable(self):
+        manager = self.make_manager()
+        script = (
+            "import sys,time; "
+            "sys.stdout.buffer.write(bytes([0xE2])); sys.stdout.buffer.flush(); time.sleep(.15); "
+            "sys.stdout.buffer.write(bytes([0x82,0xAC,0x0A])); sys.stdout.buffer.flush()"
+        )
+        session = manager.create_session("synthetic", command=["/usr/bin/env", "python3", "-u", "-c", script])
+        self.assertTrue(wait_for(lambda: "€" in session.scrollback))
+        self.assertTrue(manager.search_scrollback(session.id, "€"))
+        self.assertTrue(wait_for(lambda: session.state in (TerminalState.EXITED, TerminalState.INTERRUPTED)))
 
 
 if __name__ == "__main__":
