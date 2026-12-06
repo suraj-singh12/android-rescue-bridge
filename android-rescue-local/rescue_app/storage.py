@@ -72,7 +72,18 @@ class StorageService:
         def fallback_metadata(path: str) -> tuple:
             kind = self.adb.path_kind(path)
             size = self.adb.file_size(path) if kind == "F" else None
-            return kind, size, ""
+            modified = ""
+            try:
+                quoted = self.engine.shell_quote(path)
+                stat = self.adb.shell(f"stat -c '%s|%y' {quoted} 2>/dev/null", timeout=15)
+                text = (stat.stdout or "").strip().splitlines()
+                if text and "|" in text[0]:
+                    size_text, modified_text = text[0].split("|", 1)
+                    size = int(size_text) if size_text.isdigit() else size
+                    modified = modified_text.strip()[:32]
+            except Exception:
+                pass
+            return kind, size, modified
 
         for offset in range(0, len(ordered), 100):
             chunk = ordered[offset:offset + 100]
