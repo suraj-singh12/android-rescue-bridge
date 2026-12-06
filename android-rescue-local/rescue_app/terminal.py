@@ -29,7 +29,8 @@ class TerminalState(str, Enum):
 CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 OSC_RE = re.compile(r"\x1b\].*?(?:\x07|\x1b\\)", re.DOTALL)
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-INCOMPLETE_CSI_TAIL_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*)?$")
+INCOMPLETE_CSI_TAIL_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*)?\Z")
+MAX_PENDING_ESCAPE_CHARS = 4096
 
 
 def sanitize_output(text: str) -> str:
@@ -73,8 +74,12 @@ class TerminalSession:
         raw = self._pending_escape + text
         incomplete = INCOMPLETE_CSI_TAIL_RE.search(raw)
         if incomplete:
-            self._pending_escape = incomplete.group(0)
+            pending = incomplete.group(0)
             raw = raw[: incomplete.start()]
+            # A malformed/compromised shell can emit an endless unfinished CSI.
+            # Real CSI sequences are tiny; beyond a small bound, discard the
+            # control tail instead of letting it grow host memory without limit.
+            self._pending_escape = pending if len(pending) <= MAX_PENDING_ESCAPE_CHARS else ""
         else:
             self._pending_escape = ""
         clean = sanitize_output(raw)

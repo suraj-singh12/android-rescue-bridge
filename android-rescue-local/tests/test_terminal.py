@@ -35,6 +35,21 @@ class TerminalTests(unittest.TestCase):
         self.assertNotIn("[Kprogress", session.scrollback)
         manager.close_session(session.id)
 
+    def test_split_csi_before_newline_preserves_line_break(self):
+        manager = self.make_manager()
+        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session.append("first\x1b")
+        session.append("[K\nsecond\n")
+        self.assertIn("\nsecond", session.scrollback)
+        manager.close_session(session.id)
+
+    def test_unfinished_escape_buffer_is_bounded(self):
+        manager = self.make_manager()
+        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session.append("\x1b[" + "1" * 5000)
+        self.assertLessEqual(len(session._pending_escape), 4096)
+        manager.close_session(session.id)
+
     def test_interactive_shell_input_output_history_and_search(self):
         manager = self.make_manager()
         session = manager.create_session("synthetic", command=["/bin/sh"])
