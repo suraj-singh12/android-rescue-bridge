@@ -93,6 +93,7 @@ class WorkspaceTests(unittest.TestCase):
         source = open(webapp.__file__, encoding="utf-8").read()
         self.assertIn('path == "/api/terminal/search"', source)
         self.assertIn('host_name not in {"127.0.0.1", "localhost", "::1"}', source)
+        self.assertIn('json.loads(line[6:].strip())', source)
 
     def test_operator_errors_are_humanized_and_export_redaction_preserves_time(self):
         from rescue_app.web_ui import INDEX_HTML

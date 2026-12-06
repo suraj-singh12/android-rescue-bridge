@@ -105,7 +105,7 @@ class RescueServer:
                 continue
             for line in op.output_tail.splitlines():
                 if line.startswith("Case: "):
-                    op.case_path = "case:" + line[6:].strip()
+                    op.case_path = "case:" + json.loads(line[6:].strip())
                     break
 
     def state(self) -> Dict[str, Any]:
