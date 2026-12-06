@@ -120,15 +120,26 @@ def run(args) -> int:
                 remote = posixpath.normpath(requested)
                 if not remote.startswith("/"):
                     raise RuntimeError(f"Remote path must be absolute: {requested}")
+                # Operators and older saved requests commonly use aliases such as
+                # /sdcard while discovery records canonical roots. Preserve the
+                # operator-selected path for case layout, but use its fully resolved
+                # canonical target only for scope enforcement.
+                selected_remote = remote
+                for alias in ("/sdcard", "/storage/self/primary"):
+                    if selected_remote == alias or selected_remote.startswith(alias + "/"):
+                        canonical_root = posixpath.normpath(adb.canonical_path(alias) or alias).rstrip("/")
+                        selected_remote = canonical_root + selected_remote[len(alias):]
+                        break
+                scoped_remote = posixpath.normpath(adb.canonical_path(selected_remote) or selected_remote)
                 matching = None
                 for root in roots:
                     remote_root = root["remote"].rstrip("/") or "/"
-                    if remote == remote_root or remote.startswith(remote_root.rstrip("/") + "/"):
+                    if scoped_remote == remote_root or scoped_remote.startswith(remote_root.rstrip("/") + "/"):
                         matching = root
                         break
                 if matching is None:
                     raise RuntimeError(f"Remote path is outside discovered readable storage roots: {requested}")
-                rows = engine.queue_subtree(adb, db, case, matching, remote, logger, label="targeted-fetch")
+                rows = engine.queue_subtree(adb, db, case, matching, selected_remote, logger, label="targeted-fetch")
                 if not rows:
                     print(f"No copyable files were found at the requested path: {remote}", flush=True)
                 else:

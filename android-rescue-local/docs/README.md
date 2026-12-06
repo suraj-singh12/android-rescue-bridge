@@ -12,5 +12,6 @@ Recommended reading order:
 8. `TRANSFER_INTEGRITY.md` — staging, verification, retry and resume
 9. `ADVANCED_OPERATIONS.md` — advanced operations, history and diagnostics
 10. `TESTING.md` — validation commands and evidence rules
-11. `TROUBLESHOOTING.md` — operator recovery guidance
-12. `adr/` — architecture decision records
+11. `STATEFUL_SIMULATION.md` — connected-workflow simulation boundary and reproduction
+12. `TROUBLESHOOTING.md` — operator recovery guidance
+13. `adr/` — architecture decision records

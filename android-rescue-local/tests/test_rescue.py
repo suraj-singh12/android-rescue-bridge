@@ -71,6 +71,19 @@ class RescueTests(unittest.TestCase):
     def copy(self, rows):
         return r.acquire_storage_rows(self.adb, self.db, self.case, self.root, rows, 3, self.log)
 
+
+    def test_reregistered_former_symlink_clears_stale_source_alias(self):
+        with tempfile.TemporaryDirectory() as td:
+            db = r.StateDB(Path(td) / 'case' / '.state' / 'rescue.sqlite3')
+            root = {'label': 'user_0_primary', 'remote': '/storage/emulated/0'}
+            selected = '/storage/emulated/0/Documents/link.txt'
+            target = '/storage/emulated/0/Documents/target.txt'
+            first = r.register_storage_file(db, root, target, map_remote=selected)
+            self.assertEqual(db.storage_source(root['label'], first[0]), target)
+            second = r.register_storage_file(db, root, selected, map_remote=selected)
+            self.assertEqual(db.storage_source(root['label'], second[0]), selected)
+            db.close()
+
     def test_copy_selection_collisions_retry_and_verified_resume(self):
         rows = r.queue_extension_category(self.adb, self.db, [self.root], r.IMAGE_EXTENSIONS,
                                           self.log, 'photos', {})['primary']

@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Run the real loopback application against the stateful ADB simulator.
+
+The harness is deliberately explicit about its boundary: it validates application
+and ordinary-ADB interaction logic, not Android hardware, USB, wireless transport,
+Android permission behavior or forensic source immutability.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+LOCAL_ROOT = Path(__file__).resolve().parents[1]
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fp:
+        for chunk in iter(lambda: fp.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def make_fixture(root: Path, small_files: int = 180) -> None:
+    sd = root / "device" / "sdcard"
+    for rel in ["Documents", "DCIM/Camera", "Downloads", "Pictures"]:
+        (sd / rel).mkdir(parents=True, exist_ok=True)
+    (sd / "Documents" / "report.txt").write_text("synthetic incident report\n" * 80, encoding="utf-8")
+    (sd / "Documents" / "notes for operator.txt").write_text("path with spaces\n", encoding="utf-8")
+    (sd / "Documents" / "trailing-name.txt ").write_text("filename ending in space\n", encoding="utf-8")
+    (sd / "Documents" / "carriage\rreturn.txt").write_text("filename containing carriage return\n", encoding="utf-8")
+    (sd / "Documents" / "linked-report.txt").symlink_to(sd / "Documents" / "report.txt")
+    (sd / "Documents" / "linked-folder").symlink_to(sd / "DCIM" / "Camera", target_is_directory=True)
+    (sd / "DCIM" / "Camera" / "photo one.jpg").write_bytes(b"JPEGSIM" + bytes(range(256)) * 40)
+    (sd / "DCIM" / "Camera" / "Photo One.JPG").write_bytes(b"collision-case-variant")
+    (sd / "Downloads" / "large-video.mp4").write_bytes(os.urandom(4 * 1024 * 1024))
+    (sd / "Pictures" / "diagram.png").write_bytes(b"PNGSIM" * 2048)
+    (root / "device" / "private").mkdir(parents=True, exist_ok=True)
+    (root / "device" / "private" / "secret.txt").write_text("outside shared storage\n", encoding="utf-8")
+    (sd / "Documents" / "outside-link.txt").symlink_to(root / "device" / "private" / "secret.txt")
+    for i in range(small_files):
+        (sd / "Documents" / f"small-{i:03d}.txt").write_text(f"synthetic small file {i}\n", encoding="utf-8")
+    (root / "device" / "sim-state.json").write_text(json.dumps({"visible": True, "authorized": True}), encoding="utf-8")
+
+
+def set_online(sim_state: Path, online: bool) -> None:
+    sim_state.write_text(json.dumps({"visible": online, "authorized": True}), encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", required=True, help="Evidence output directory")
+    parser.add_argument("--keep-work", action="store_true")
+    parser.add_argument("--small-files", type=int, default=180)
+    args = parser.parse_args()
+    out = Path(args.output).expanduser().resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="android-rescue-stateful-"))
+    transcript = []
+
+    def note(step: str, **values):
+        row = {"step": step, "at": time.time(), **values}
+        transcript.append(row)
+        print(json.dumps(row, default=str), flush=True)
+
+    try:
+        fixture = work / "fixture"
+        home = work / "home"
+        fixture.mkdir(); home.mkdir()
+        make_fixture(fixture, small_files=args.small_files)
+        fakebin = work / "bin"; fakebin.mkdir()
+        shutil.copy2(LOCAL_ROOT / "tests" / "stateful_adb.py", fakebin / "adb")
+        os.chmod(fakebin / "adb", 0o755)
+        os.environ["HOME"] = str(home)
+        os.environ["PATH"] = str(fakebin) + os.pathsep + os.environ.get("PATH", "")
+        os.environ["ANDROID_RESCUE_SIM_ROOT"] = str(fixture / "device")
+        os.environ["ANDROID_RESCUE_SIM_STATE"] = str(fixture / "device" / "sim-state.json")
+        os.environ["PYTHONPATH"] = str(LOCAL_ROOT)
+
+        # HOME and PATH must be prepared before importing the application because
+        # it intentionally resolves local settings and adb at construction time.
+        sys.path.insert(0, str(LOCAL_ROOT))
+        from http.server import ThreadingHTTPServer
+        from rescue_app.webapp import Handler, RescueServer, find_port
+
+        app = RescueServer()
+        app.settings["output_dir"] = str(work / "cases")
+        port = find_port(9100)
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd.app = app
+        token = secrets.token_urlsafe(24)
+        httpd.token = token
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{port}"
+
+        def req(method: str, path: str, payload=None, ok=True):
+            data = None if payload is None else json.dumps(payload).encode()
+            request = urllib.request.Request(base + path, data=data, method=method, headers={"X-Rescue-Token": token, "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    body = response.read()
+                    ctype = response.headers.get_content_type()
+                    return json.loads(body) if ctype == "application/json" else body.decode("utf-8", "replace")
+            except urllib.error.HTTPError as exc:
+                if ok:
+                    raise AssertionError(f"{method} {path} failed: {exc.code} {exc.read().decode('utf-8', 'replace')}")
+                return {"error": exc.read().decode("utf-8", "replace"), "status": exc.code}
+
+        def state():
+            return req("GET", "/api/state")
+
+        def wait_op(opid: str, terminal=True, timeout=90):
+            end = time.time() + timeout
+            while time.time() < end:
+                ops = state()["operations"]
+                op = next((x for x in ops if x["id"] == opid), None)
+                if op and (not terminal or op["state"] in {"completed", "failed", "cancelled", "interrupted"}):
+                    return op
+                time.sleep(0.15)
+            raise AssertionError(f"operation {opid} did not finish")
+
+        note("boundary", simulation="stateful local adb", not_evidence_of="physical device/emulator, USB, wireless, Android permissions")
+
+        # Initial and repeat verified connection.
+        req("POST", "/api/scan_devices", {})
+        first = req("POST", "/api/connect", {"serial": "SIMULATOR-001"})
+        note("initial-connection", response=first, state=state()["state"])
+        repeat = req("POST", "/api/connect", {"serial": "SIMULATOR-001"})
+        note("repeat-connection", response=repeat, state=state()["state"])
+
+        # Storage browsing and metadata rows.
+        roots = req("GET", "/api/storage/roots")["roots"]
+        listing = req("GET", "/api/storage/list?path=/storage/emulated/0")["entries"]
+        docs = req("GET", "/api/storage/list?path=/storage/emulated/0/Documents")["entries"]
+        note("storage-browsing", roots=roots, root_entries=len(listing), document_entries=len(docs), report_visible=any(x["name"] == "report.txt" for x in docs))
+
+        # Concurrent scan and targeted transfer; query application state while both are active.
+        scan = req("POST", "/api/scan/start", {"path": "/storage/emulated/0"})
+        transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt", "--remote", "/sdcard/Documents/trailing-name.txt ", "--remote", "/sdcard/Documents/carriage\rreturn.txt", "--remote", "/sdcard/Documents/linked-report.txt", "--remote", "/sdcard/Documents/linked-folder", "--remote", "/sdcard/DCIM/Camera"]})
+        mid = state()
+        note("concurrent-submission", scan_id=scan["id"], transfer_id=transfer["id"], operations_seen=len(mid["operations"]))
+        scan_op = wait_op(scan["id"])
+        transfer_op = wait_op(transfer["id"])
+        scan_results = req("GET", "/api/scan/results")
+        note("scan-complete", state=scan_op["state"], files=scan_results["stats"].get("files"), complete=scan_results["stats"].get("complete"))
+        note("transfer-complete", state=transfer_op["state"], progress=transfer_op.get("progress", {}), error=transfer_op.get("error"))
+        if transfer_op["state"] != "completed":
+            raise AssertionError("targeted transfer did not complete: " + str(transfer_op))
+
+        cases = state()["cases"]
+        if not cases:
+            raise AssertionError("Rescue History did not expose the completed case")
+        case = Path(cases[0]["path"])
+        copied = case / "storage" / "user_0_primary" / "Documents" / "report.txt"
+        trailing_copied = case / "storage" / "user_0_primary" / "Documents" / "trailing-name.txt "
+        carriage_copied = case / "storage" / "user_0_primary" / "Documents" / "carriage\rreturn.txt"
+        linked_copied = case / "storage" / "user_0_primary" / "Documents" / "linked-report.txt"
+        linked_folder_copy = case / "storage" / "user_0_primary" / "Documents" / "linked-folder" / "photo one.jpg"
+        source = fixture / "device" / "sdcard" / "Documents" / "report.txt"
+        copied_hash = sha256(copied)
+        source_hash = sha256(source)
+        collision_copy = case / "storage" / "user_0_primary" / "DCIM" / "Camera"
+        note("copied-data-verification", copied=str(copied), source_sha256=source_hash, copied_sha256=copied_hash, match=copied_hash == source_hash, collision_entries=len(list(collision_copy.glob('*'))))
+        if copied_hash != source_hash:
+            raise AssertionError("copied report hash mismatch")
+        if not trailing_copied.is_file():
+            raise AssertionError("targeted file whose name ends in a space was not copied")
+        if not carriage_copied.is_file():
+            raise AssertionError("targeted file whose name contains a carriage return was not copied")
+        if not linked_copied.is_file() or sha256(linked_copied) != source_hash:
+            raise AssertionError("same-root symlink fetch did not preserve the selected filename/content")
+        if not linked_folder_copy.is_file():
+            raise AssertionError("same-root folder symlink fetch did not preserve the selected folder mapping")
+
+        # Multiple independent terminals while other state remains inspectable.
+        t1 = req("POST", "/api/terminal/new", {})["id"]
+        t2 = req("POST", "/api/terminal/new", {})["id"]
+        time.sleep(0.4)
+        req("POST", "/api/terminal/input", {"id": t1, "data": "pwd\n"})
+        req("POST", "/api/terminal/input", {"id": t2, "data": "cd Documents\nls\n"})
+        time.sleep(0.8)
+        terms = {x["id"]: x for x in req("GET", "/api/terminal/list")["sessions"]}
+        terminal_ok = "report.txt" in terms[t2]["scrollback"] and "/storage/emulated/0" in terms[t1]["scrollback"]
+        note("multiple-terminals", first=t1, second=t2, navigation_verified=terminal_ok, state_page_available=bool(state()))
+        if not terminal_ok:
+            raise AssertionError("terminal navigation did not produce expected simulated output")
+        req("POST", "/api/terminal/interrupt", {"id": t1}, ok=False)
+        close1 = req("POST", "/api/terminal/close", {"id": t1})
+        close2 = req("POST", "/api/terminal/close", {"id": t2})
+        note("terminal-interruption-closure", close_first=close1, close_second=close2)
+
+        # Controlled disconnection and reconnection of the same simulated identity.
+        sim_state = fixture / "device" / "sim-state.json"
+        set_online(sim_state, False)
+        req("POST", "/api/scan_devices", {})
+        time.sleep(0.2)
+        disconnected = state()
+        set_online(sim_state, True)
+        reconnect = req("POST", "/api/connect", {"serial": "SIMULATOR-001"})
+        note("disconnect-reconnect", disconnected_state=disconnected["state"], reconnect=reconnect, final_state=state()["state"])
+
+        # Resume the same case: already verified files must be skipped rather than recopied.
+        req("POST", "/api/settings", {"active_case": str(case)})
+        resume = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt"]})
+        resume_op = wait_op(resume["id"])
+        note("file-level-resume", operation=resume["id"], state=resume_op["state"], output_tail=resume_op.get("output_tail", "")[-500:])
+        if resume_op["state"] != "completed":
+            raise AssertionError("resume operation did not complete")
+
+        # Unsuccessful workflows: direct and symlinked paths outside readable storage roots must fail truthfully.
+        bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/system/private"]})
+        bad_op = wait_op(bad["id"])
+        symlink_bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/outside-link.txt"]})
+        symlink_bad_op = wait_op(symlink_bad["id"])
+        note("unsuccessful-workflow", operation=bad["id"], state=bad_op["state"], error=bad_op.get("error", "")[:300], symlink_operation=symlink_bad["id"], symlink_state=symlink_bad_op["state"])
+        if bad_op["state"] == "completed" or symlink_bad_op["state"] == "completed":
+            raise AssertionError("out-of-root direct or symlink fetch unexpectedly completed")
+
+        # Hash/verification report and Rescue History inspection.
+        hashop = req("POST", "/api/worker", {"action": "hash", "extra": []})
+        hash_op = wait_op(hashop["id"])
+        final_cases = state()["cases"]
+        reports = final_cases[0].get("reports", []) if final_cases else []
+        manifest = case / "manifests" / "SHA256SUMS.txt"
+        note("rescue-history-verification", hash_state=hash_op["state"], verification=final_cases[0].get("verification") if final_cases else None, reports=reports, manifest_exists=manifest.exists())
+
+        summary = {
+            "boundary": "Stateful local ADB simulation only; not physical-device or emulator evidence.",
+            "application": "real loopback RescueServer HTTP application and isolated worker subprocesses",
+            "checks": transcript,
+            "result": "pass",
+            "case": str(case),
+        }
+        (out / "stateful-acceptance.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        (out / "stateful-transcript.jsonl").write_text("\n".join(json.dumps(x, default=str) for x in transcript) + "\n", encoding="utf-8")
+        print("STATEFUL_ACCEPTANCE_PASS", flush=True)
+        return 0
+    finally:
+        try:
+            app.shutdown()  # type: ignore[name-defined]
+            httpd.shutdown()  # type: ignore[name-defined]
+            httpd.server_close()  # type: ignore[name-defined]
+        except Exception:
+            pass
+        if not args.keep_work:
+            shutil.rmtree(work, ignore_errors=True)
+        else:
+            print(f"WORK_DIR={work}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

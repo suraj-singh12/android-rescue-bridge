@@ -346,8 +346,31 @@ class Adb:
             return None
 
     def canonical_path(self, remote: str) -> str:
-        p = self.shell(f"readlink -f {shell_quote(remote)} 2>/dev/null || echo {shell_quote(remote)}")
-        return (p.stdout or remote).strip().splitlines()[0] if (p.stdout or "").strip() else remote
+        """Resolve a device path without corrupting whitespace-significant names.
+
+        Android shell output is line-oriented, so a bare readlink cannot distinguish
+        a filename ending in a newline from the newline emitted by readlink itself.
+        Unit-separator delimiters preserve the payload; exactly one terminator newline
+        is removed because readlink/printf adds it after the path bytes.
+        """
+        quoted = shell_quote(remote)
+        marker = "\x1f"
+        cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || printf '%s\\n' {quoted}; printf '\\037'"
+        # Capture bytes and decode manually: text-mode subprocess pipes normalize
+        # a carriage return in a legitimate filename to a newline before Python
+        # can distinguish it.
+        p = self.run(["shell", cmd], timeout=30, text=False, capture=True)
+        out = (p.stdout or b"").decode("utf-8", "surrogateescape")
+        if marker in out:
+            parts = out.split(marker)
+            if len(parts) >= 3:
+                payload = marker.join(parts[1:-1])
+                if payload.endswith("\n"):
+                    payload = payload[:-1]
+                return payload or remote
+        # If a very limited shell cannot produce the delimiter, fail closed to the
+        # caller-visible textual path rather than stripping or truncating it.
+        return remote
 
     def supports_find_print0(self, remote: str) -> bool:
         cmd = f"find {shell_quote(remote)} -maxdepth 0 -print0 2>/dev/null"
@@ -428,6 +451,12 @@ class StateDB:
                 updated_at TEXT,
                 PRIMARY KEY (root_label, remote_path)
             );
+            CREATE TABLE IF NOT EXISTS storage_aliases (
+                root_label TEXT NOT NULL,
+                remote_path TEXT NOT NULL,
+                source_remote TEXT NOT NULL,
+                PRIMARY KEY (root_label, remote_path)
+            );
             CREATE TABLE IF NOT EXISTS file_integrity (
                 local_rel TEXT PRIMARY KEY,
                 size_bytes INTEGER NOT NULL,
@@ -473,6 +502,25 @@ class StateDB:
             "INSERT OR IGNORE INTO storage_files(root_label,remote_path,local_rel,status,updated_at) VALUES(?,?,?,?,?)",
             (root_label, remote, local_rel, "pending", now_iso()),
         )
+
+    def add_storage_alias(self, root_label: str, remote: str, source_remote: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO storage_aliases(root_label,remote_path,source_remote) VALUES(?,?,?)",
+            (root_label, remote, source_remote),
+        )
+
+    def clear_storage_alias(self, root_label: str, remote: str) -> None:
+        self.conn.execute(
+            "DELETE FROM storage_aliases WHERE root_label=? AND remote_path=?",
+            (root_label, remote),
+        )
+
+    def storage_source(self, root_label: str, remote: str) -> str:
+        row = self.conn.execute(
+            "SELECT source_remote FROM storage_aliases WHERE root_label=? AND remote_path=?",
+            (root_label, remote),
+        ).fetchone()
+        return str(row[0]) if row else remote
 
     def safe_local_rel(self, root_label: str, remote: str, proposed: str) -> str:
         """Keep a stable local path and avoid common case-insensitive macOS collisions."""
@@ -799,13 +847,27 @@ def relative_remote(root: str, path: str) -> str:
     return path.lstrip("/")
 
 
-def register_storage_file(db: StateDB, root: Dict[str, str], remote: str) -> Tuple[str, str, str]:
-    rel = relative_remote(root["remote"], remote)
+def register_storage_file(
+    db: StateDB,
+    root: Dict[str, str],
+    remote: str,
+    *,
+    map_remote: Optional[str] = None,
+) -> Tuple[str, str, str]:
+    """Register an acquisition source, optionally preserving a selected alias in layout."""
+    key_remote = map_remote or remote
+    rel = relative_remote(root["remote"], key_remote)
     proposed = str(Path("storage") / root["label"] / rel)
-    local_rel = db.safe_local_rel(root["label"], remote, proposed)
-    db.add_storage(root["label"], remote, local_rel)
-    status = db.storage_status(root["label"], remote) or "pending"
-    return remote, local_rel, status
+    local_rel = db.safe_local_rel(root["label"], key_remote, proposed)
+    db.add_storage(root["label"], key_remote, local_rel)
+    if remote != key_remote:
+        db.add_storage_alias(root["label"], key_remote, remote)
+    else:
+        # A later registration may observe that a former symlink is now a regular
+        # file or directory. Do not let its stale pinned target redirect repair.
+        db.clear_storage_alias(root["label"], key_remote)
+    status = db.storage_status(root["label"], key_remote) or "pending"
+    return key_remote, local_rel, status
 
 
 def queue_subtree(
@@ -819,12 +881,16 @@ def queue_subtree(
     label: str,
 ) -> List[Tuple[str, str, str]]:
     """Register one file or all files below a directory while preserving original structure."""
-    kind = adb.path_kind(remote_path)
+    # Scan/copy the resolved target so later retargeting of a selected symlink
+    # cannot redirect this queued operation. Preserve the operator-selected path
+    # only as the case-layout base.
+    scan_path = adb.canonical_path(remote_path) or remote_path
+    kind = adb.path_kind(scan_path)
     if kind == "M":
         logger.log(f"{label}: path no longer exists: {remote_path}", "WARN")
         return []
     if kind == "F":
-        row = register_storage_file(db, root, remote_path)
+        row = register_storage_file(db, root, scan_path, map_remote=remote_path)
         db.commit()
         return [row]
     if kind != "D":
@@ -841,15 +907,21 @@ def queue_subtree(
         if rc != 0 or err:
             logger.log(f"{label}: subtree scan was partial (rc={rc}): {err[:500]}", "ERROR")
 
+    def mapped_path(source: str) -> str:
+        sub = relative_remote(scan_path, source)
+        if not sub:
+            return remote_path
+        return remote_path.rstrip("/") + "/" + sub
+
     try:
-        for d in adb.iter_find(remote_path, "d", scan_err):
-            rel = relative_remote(root["remote"], d)
+        for d in adb.iter_find(scan_path, "d", scan_err):
+            rel = relative_remote(root["remote"], mapped_path(d))
             (case / "storage" / root["label"] / rel).mkdir(parents=True, exist_ok=True)
             dir_count += 1
             if dir_count % 1000 == 0:
                 progress_line(f"Scan {label}", dir_count, 0, f"directories; {file_count:,} files")
-        for f in adb.iter_find(remote_path, "f", scan_err):
-            rows.append(register_storage_file(db, root, f))
+        for f in adb.iter_find(scan_path, "f", scan_err):
+            rows.append(register_storage_file(db, root, f, map_remote=mapped_path(f)))
             file_count += 1
             if file_count % 500 == 0:
                 db.commit()
@@ -1075,10 +1147,10 @@ def acquire_storage_rows(
     groups: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
     exact_name_items: List[Tuple[str, str]] = []
     for remote, local_rel in pending:
-        # adb pull REMOTE... LOCAL_DIR always writes each source basename.  If our
-        # collision-safe local filename differs from the Android basename, batch
-        # pulling would create/overwrite the wrong name, so force an exact pull.
-        if Path(local_rel).name != PurePosixPath(remote).name:
+        # adb pull REMOTE... LOCAL_DIR always writes each source basename. If a
+        # collision-safe or symlink-selected filename differs, force an exact pull.
+        source_remote = db.storage_source(label, remote)
+        if Path(local_rel).name != PurePosixPath(source_remote).name:
             exact_name_items.append((remote, local_rel))
         else:
             groups[str(Path(local_rel).parent)].append((remote, local_rel))
@@ -1100,7 +1172,7 @@ def acquire_storage_rows(
             batch = list(raw_batch)
             local_parent = case / parent_rel
             stage_dir = staging_root / f"batch-{batch_number}"
-            remotes = [r for r, _ in batch]
+            remotes = [db.storage_source(label, r) for r, _ in batch]
             extra = f"batch {batch_number}/{total_batches}: {Path(parent_rel).name or parent_rel}"
             progress_line(operation, attempted, total, extra)
 
@@ -1114,7 +1186,7 @@ def acquire_storage_rows(
             if ok:
                 for remote, local_rel in batch:
                     local = case / local_rel
-                    staged = stage_dir / PurePosixPath(remote).name
+                    staged = stage_dir / PurePosixPath(db.storage_source(label, remote)).name
                     if promote_staged_file(staged, local):
                         db.set_storage(label, remote, "done", None)
                         completed += 1
@@ -1142,9 +1214,9 @@ def acquire_storage_rows(
                     pass
                 if live and sys.stdout.isatty():
                     end_progress(f"{operation}: copying {remote}")
-                    ok1, msg1 = adb.pull_one_live(remote, pull_target, timeout)
+                    ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
                 else:
-                    ok1, msg1 = adb.pull_one(remote, pull_target, timeout)
+                    ok1, msg1 = adb.pull_one(db.storage_source(label, remote), pull_target, timeout)
                 if ok1:
                     ok1 = promote_staged_file(pull_target, local)
                 if ok1:
@@ -1173,9 +1245,9 @@ def acquire_storage_rows(
             pass
         if live and sys.stdout.isatty():
             end_progress(f"{operation}: copying {remote} -> {Path(local_rel).name}")
-            ok1, msg1 = adb.pull_one_live(remote, pull_target, timeout)
+            ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
         else:
-            ok1, msg1 = adb.pull_one(remote, pull_target, timeout)
+            ok1, msg1 = adb.pull_one(db.storage_source(label, remote), pull_target, timeout)
         if ok1:
             ok1 = promote_staged_file(pull_target, local)
         if ok1:
