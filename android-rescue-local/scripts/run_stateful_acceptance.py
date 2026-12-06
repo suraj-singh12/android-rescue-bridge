@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -91,7 +92,7 @@ def main() -> int:
         port = find_port(9100)
         httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         httpd.app = app
-        token = "stateful-token"
+        token = secrets.token_urlsafe(24)
         httpd.token = token
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
