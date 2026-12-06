@@ -43,6 +43,9 @@ def make_fixture(root: Path, small_files: int = 180) -> None:
     (sd / "DCIM" / "Camera" / "Photo One.JPG").write_bytes(b"collision-case-variant")
     (sd / "Downloads" / "large-video.mp4").write_bytes(os.urandom(4 * 1024 * 1024))
     (sd / "Pictures" / "diagram.png").write_bytes(b"PNGSIM" * 2048)
+    (root / "device" / "private").mkdir(parents=True, exist_ok=True)
+    (root / "device" / "private" / "secret.txt").write_text("outside shared storage\n", encoding="utf-8")
+    (sd / "Documents" / "outside-link.txt").symlink_to(root / "device" / "private" / "secret.txt")
     for i in range(small_files):
         (sd / "Documents" / f"small-{i:03d}.txt").write_text(f"synthetic small file {i}\n", encoding="utf-8")
     (root / "device" / "sim-state.json").write_text(json.dumps({"visible": True, "authorized": True}), encoding="utf-8")
@@ -204,12 +207,14 @@ def main() -> int:
         if resume_op["state"] != "completed":
             raise AssertionError("resume operation did not complete")
 
-        # Unsuccessful workflow: a fetch outside readable storage roots must fail truthfully.
+        # Unsuccessful workflows: direct and symlinked paths outside readable storage roots must fail truthfully.
         bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/system/private"]})
         bad_op = wait_op(bad["id"])
-        note("unsuccessful-workflow", operation=bad["id"], state=bad_op["state"], error=bad_op.get("error", "")[:300])
-        if bad_op["state"] == "completed":
-            raise AssertionError("out-of-root fetch unexpectedly completed")
+        symlink_bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/outside-link.txt"]})
+        symlink_bad_op = wait_op(symlink_bad["id"])
+        note("unsuccessful-workflow", operation=bad["id"], state=bad_op["state"], error=bad_op.get("error", "")[:300], symlink_operation=symlink_bad["id"], symlink_state=symlink_bad_op["state"])
+        if bad_op["state"] == "completed" or symlink_bad_op["state"] == "completed":
+            raise AssertionError("out-of-root direct or symlink fetch unexpectedly completed")
 
         # Hash/verification report and Rescue History inspection.
         hashop = req("POST", "/api/worker", {"action": "hash", "extra": []})

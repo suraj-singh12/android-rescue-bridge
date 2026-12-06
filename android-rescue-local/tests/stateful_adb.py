@@ -56,8 +56,8 @@ def host_path(remote: str) -> Path:
     for alias in aliases:
         if remote == alias or remote.startswith(alias + "/"):
             rel = remote[len(alias):].lstrip("/")
-            p = (ROOT / "sdcard" / rel).resolve()
-            base = (ROOT / "sdcard").resolve()
+            p = Path(os.path.abspath(ROOT / "sdcard" / rel))
+            base = Path(os.path.abspath(ROOT / "sdcard"))
             if p == base or base in p.parents:
                 return p
             raise ValueError("path escapes simulated storage")
@@ -68,11 +68,25 @@ def host_path(remote: str) -> Path:
 
 def canonical(remote: str) -> str:
     if remote in ("/sdcard", "/storage/self/primary", "/storage/emulated/0"):
-        return "/storage/emulated/0"
-    for alias in ("/sdcard", "/storage/self/primary"):
-        if remote.startswith(alias + "/"):
-            return "/storage/emulated/0" + remote[len(alias):]
-    return remote
+        normalized = "/storage/emulated/0"
+    else:
+        normalized = remote
+        for alias in ("/sdcard", "/storage/self/primary"):
+            if remote.startswith(alias + "/"):
+                normalized = "/storage/emulated/0" + remote[len(alias):]
+                break
+    try:
+        hp = host_path(normalized)
+        rp = Path(os.path.realpath(hp))
+        base = (ROOT / "sdcard").resolve()
+        if rp == base:
+            return "/storage/emulated/0"
+        if base in rp.parents:
+            return "/storage/emulated/0/" + rp.relative_to(base).as_posix()
+        # A symlink escaping simulated shared storage has no shared-storage alias.
+        return "/" + rp.relative_to(ROOT).as_posix() if ROOT in rp.parents else normalized
+    except Exception:
+        return normalized
 
 
 def unquote_path(token: str) -> str:
@@ -128,8 +142,12 @@ def shell_once(command: str) -> int:
         else:
             print(p.stat().st_size)
         return 0
-    if command.startswith("readlink -f"):
-        print(canonical(extract_quoted_path(command)))
+    if "readlink -f" in command:
+        resolved = canonical(extract_quoted_path(command))
+        if "printf" in command and "\\037" in command:
+            sys.stdout.write("\x1f" + resolved + "\n\x1f")
+        else:
+            print(resolved)
         return 0
     if command.startswith("cmd user list"):
         print("UserInfo{0:Owner:13} running")

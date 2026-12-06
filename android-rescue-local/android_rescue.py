@@ -346,8 +346,28 @@ class Adb:
             return None
 
     def canonical_path(self, remote: str) -> str:
-        p = self.shell(f"readlink -f {shell_quote(remote)} 2>/dev/null || echo {shell_quote(remote)}")
-        return (p.stdout or remote).strip().splitlines()[0] if (p.stdout or "").strip() else remote
+        """Resolve a device path without corrupting whitespace-significant names.
+
+        Android shell output is line-oriented, so a bare readlink cannot distinguish
+        a filename ending in a newline from the newline emitted by readlink itself.
+        Unit-separator delimiters preserve the payload; exactly one terminator newline
+        is removed because readlink/printf adds it after the path bytes.
+        """
+        quoted = shell_quote(remote)
+        marker = "\x1f"
+        cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || printf '%s\\n' {quoted}; printf '\\037'"
+        p = self.shell(cmd, timeout=30)
+        out = p.stdout or ""
+        if marker in out:
+            parts = out.split(marker)
+            if len(parts) >= 3:
+                payload = marker.join(parts[1:-1])
+                if payload.endswith("\n"):
+                    payload = payload[:-1]
+                return payload or remote
+        # If a very limited shell cannot produce the delimiter, fail closed to the
+        # caller-visible textual path rather than stripping or truncating it.
+        return remote
 
     def supports_find_print0(self, remote: str) -> bool:
         cmd = f"find {shell_quote(remote)} -maxdepth 0 -print0 2>/dev/null"
