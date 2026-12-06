@@ -1385,6 +1385,8 @@ def export_content_providers(adb: Adb, case: Path, logger: Logger) -> Dict[str, 
         "calendar_events": "content query --uri content://com.android.calendar/events",
     }
     status: Dict[str, Dict[str, object]] = {}
+    # A retry must not inherit stale success receipts while it is still partial.
+    atomic_json(out_dir / "status.json", status)
     logger.log("Attempting read-only content-provider exports allowed to the ADB shell")
     total = len(queries)
     for idx, (name, command) in enumerate(queries.items(), 1):
@@ -1409,6 +1411,7 @@ def export_content_providers(adb: Adb, case: Path, logger: Logger) -> Dict[str, 
             status[name] = {"ok": False, "error": str(exc)}
             write_text(out_dir / f"{name}.txt", f"ERROR: {exc}\n")
             logger.log(f"Provider export failed for {name}: {exc}", "ERROR")
+        atomic_json(out_dir / "status.json", status)
         progress_line("Providers", idx, total, name)
     atomic_json(out_dir / "status.json", status)
     readable = sum(1 for info in status.values() if info.get("ok"))
