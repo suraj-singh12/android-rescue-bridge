@@ -114,6 +114,21 @@ def shell_once(command: str) -> int:
     if "echo __android_rescue_ok__" in command:
         print("__android_rescue_ok__")
         return 0
+    if command.strip() == "command -v sha256sum":
+        print("/system/bin/sha256sum")
+        return 0
+    if command.startswith("sha256sum "):
+        try:
+            parts = shlex.split(command.split("2>/dev/null")[0])
+            if len(parts) < 2:
+                return 1
+            p = host_path(parts[1])
+            if not p.is_file():
+                return 1
+            print(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {parts[1]}")
+            return 0
+        except Exception:
+            return 1
     if command.startswith("printf '%s='") and "getprop" in command:
         for key in re.findall(r"getprop\s+([A-Za-z0-9._-]+)", command):
             print(f"{key}={prop_value(key)}")

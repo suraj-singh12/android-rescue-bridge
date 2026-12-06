@@ -22,6 +22,6 @@ The acquisition engine already retries failed multi-file batches individually. O
 
 ## Limits
 
-- ADB does not provide source-side cryptographic verification for ordinary pulls. Local SHA-256 proves what was written locally and detects later local corruption or stale resume rows; it does not prove the source remained unchanged during copying.
+- Ordinary ADB pulls do not themselves cryptographically verify source bytes. Android Rescue therefore performs bounded best-effort source-side SHA-256 comparison through the authorized device shell when `sha256sum` is available, while retaining local SHA-256 verification for every recorded file. Source verification is scoped and does not prove a live source remained frozen outside the measured interval; see `SOURCE_VERIFICATION.md`.
 - Android metadata, permissions and filesystem behavior vary. Unsupported metadata is reported as unavailable rather than fabricated.
 - Byte-level rates and exact completion times are shown only when defensible; file counts are the primary truthful progress signal.

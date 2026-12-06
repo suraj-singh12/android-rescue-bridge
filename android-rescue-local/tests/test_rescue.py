@@ -229,3 +229,133 @@ class RescueTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class SourceVerificationTests(unittest.TestCase):
+    class FakeAdb:
+        def __init__(self, digest=None, size=4, supported=True):
+            self.digest = digest
+            self.size = size
+            self.supported = supported
+            self.hash_calls = 0
+
+        def shell(self, command, timeout=120):
+            class P:
+                pass
+            p = P()
+            p.stderr = ""
+            if command == "command -v sha256sum":
+                p.returncode = 0 if self.supported else 1
+                p.stdout = "/system/bin/sha256sum\n" if self.supported else ""
+            else:
+                self.hash_calls += 1
+                p.returncode = 0 if self.digest else 1
+                p.stdout = (self.digest + "  /remote\n") if self.digest else ""
+            return p
+
+        def file_size(self, remote):
+            return self.size
+
+    def logger(self, td):
+        import android_rescue as r
+        return r.Logger(Path(td) / "log.txt")
+
+    def test_source_verifier_confirms_unchanged_matching_copy(self):
+        import android_rescue as r
+        with tempfile.TemporaryDirectory() as td:
+            payload = b"test"
+            digest = hashlib.sha256(payload).hexdigest()
+            local = Path(td) / "copy.bin"
+            local.write_bytes(payload)
+            verifier = r.SourceVerifier(self.FakeAdb(digest=digest), self.logger(td))
+            state = verifier.begin("/remote/copy.bin")
+            result = verifier.finish(state, "/remote/copy.bin", local)
+            self.assertEqual(result["status"], "source-verified")
+            self.assertEqual(result["remote_sha256"], digest)
+
+    def test_source_verifier_marks_changed_and_mismatch_and_out_of_scope(self):
+        import android_rescue as r
+        with tempfile.TemporaryDirectory() as td:
+            local = Path(td) / "copy.bin"
+            local.write_bytes(b"test")
+            good = hashlib.sha256(b"test").hexdigest()
+            bad = hashlib.sha256(b"other").hexdigest()
+            verifier = r.SourceVerifier(self.FakeAdb(digest=bad), self.logger(td))
+            mismatch = verifier.finish(verifier.begin("/remote/x"), "/remote/x", local)
+            self.assertEqual(mismatch["status"], "verification-failed")
+            mutable = self.FakeAdb(digest=good)
+            changing = r.SourceVerifier(mutable, self.logger(td))
+            state = changing.begin("/remote/x")
+            mutable.digest = bad
+            changed = changing.finish(state, "/remote/x", local)
+            self.assertEqual(changed["status"], "source-changed")
+            large = r.SourceVerifier(self.FakeAdb(digest=good, size=99 * 1024 * 1024), self.logger(td), max_bytes=1024)
+            scoped = large.finish(large.begin("/remote/big"), "/remote/big", local)
+            self.assertEqual(scoped["status"], "locally-verified")
+            unavailable = r.SourceVerifier(self.FakeAdb(supported=False), self.logger(td))
+            self.assertEqual(unavailable.finish(unavailable.begin("/remote/x"), "/remote/x", local)["status"], "source-unavailable")
+
+    def test_file_integrity_migration_adds_verification_columns(self):
+        import android_rescue as r
+        import sqlite3
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "case" / ".state" / "rescue.sqlite3"
+            path.parent.mkdir(parents=True)
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE file_integrity(local_rel TEXT PRIMARY KEY,size_bytes INTEGER NOT NULL,sha256 TEXT NOT NULL)")
+            conn.commit(); conn.close()
+            db = r.StateDB(path)
+            cols = {row[1] for row in db.conn.execute("PRAGMA table_info(file_integrity)")}
+            self.assertIn("verification_status", cols)
+            self.assertIn("remote_sha256", cols)
+            db.close()
+
+class VerificationFailureRetryTests(unittest.TestCase):
+    def test_failed_checksum_is_error_and_recopied_on_retry(self):
+        import hashlib
+        import io, contextlib
+        with tempfile.TemporaryDirectory() as td:
+            case = Path(td) / 'case'
+            log = r.Logger(case / 'logs/acquisition.log')
+            db = r.StateDB(case / '.state/rescue.sqlite3')
+            root = {'label': 'primary', 'remote': '/sdcard'}
+            class ChecksumFake(FakeAdb):
+                def __init__(self):
+                    super().__init__()
+                    self.digest = hashlib.sha256(b'wrong').hexdigest()
+                def shell(self, command, timeout=120):
+                    class P: pass
+                    p=P(); p.stderr=''
+                    if command == 'command -v sha256sum':
+                        p.returncode=0; p.stdout='/system/bin/sha256sum\n'
+                    else:
+                        p.returncode=0; p.stdout=self.digest+'  remote\n'
+                    return p
+                def file_size(self, remote):
+                    return len(self.files[remote])
+            adb = ChecksumFake()
+            rows = r.queue_extension_category(adb, db, [root], r.IMAGE_EXTENSIONS, log, 'photos', {})['primary']
+            with contextlib.redirect_stdout(io.StringIO()):
+                first = r.acquire_storage_rows(adb, db, case, root, rows, 3, log)
+            self.assertEqual(first['copied'], 0)
+            self.assertEqual(first['failed'], 2)
+            self.assertEqual(db.storage_status('primary', rows[0][0]), 'error')
+            adb.files = {k: v for k, v in adb.files.items()}
+            correct_digests = {k: hashlib.sha256(v).hexdigest() for k, v in adb.files.items()}
+            def shell_correct(command, timeout=120):
+                class P: pass
+                p=P(); p.stderr=''
+                if command == 'command -v sha256sum':
+                    p.returncode=0; p.stdout='/system/bin/sha256sum\n'
+                else:
+                    p.returncode=0
+                    matched = next((d for path,d in correct_digests.items() if path in command), '')
+                    p.stdout=matched+'  remote\n'
+                return p
+            adb.shell = shell_correct
+            adb.copies = 0
+            with contextlib.redirect_stdout(io.StringIO()):
+                retry = r.acquire_storage_rows(adb, db, case, root, rows, 3, log)
+            self.assertEqual(retry['copied'], 2)
+            self.assertEqual(retry['failed'], 0)
+            self.assertEqual(db.storage_status('primary', rows[0][0]), 'done')
+            db.close(); log.close()

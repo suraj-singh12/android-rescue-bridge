@@ -47,6 +47,8 @@ from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 VERSION = "2.1.1"
 BATCH_SIZE = 32
 HASH_CHUNK = 4 * 1024 * 1024
+SOURCE_VERIFY_MAX_BYTES = int(os.environ.get("ANDROID_RESCUE_SOURCE_VERIFY_MAX_BYTES", str(8 * 1024 * 1024)))
+SOURCE_VERIFY_MAX_FILES = int(os.environ.get("ANDROID_RESCUE_SOURCE_VERIFY_MAX_FILES", "250"))
 
 IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp",
@@ -433,6 +435,99 @@ class Adb:
         yield from self._iter_nul_command(cmd, error_sink)
 
 
+class SourceVerifier:
+    """Bounded best-effort source hashing through ordinary shell-visible sha256sum.
+
+    This is intentionally scoped: very large files and files beyond the per-pass
+    budget remain locally verified rather than imposing unbounded device cost.
+    """
+
+    def __init__(self, adb: Adb, logger: Logger, max_bytes: int = SOURCE_VERIFY_MAX_BYTES, max_files: int = SOURCE_VERIFY_MAX_FILES):
+        self.adb = adb
+        self.logger = logger
+        self.max_bytes = max_bytes
+        self.max_files = max_files
+        self.used = 0
+        self._supported: Optional[bool] = None
+
+    def supported(self) -> bool:
+        if self._supported is None:
+            try:
+                p = self.adb.shell("command -v sha256sum", timeout=15)
+                self._supported = p.returncode == 0 and bool((p.stdout or "").strip())
+            except Exception:
+                self._supported = False
+            if not self._supported:
+                self.logger.log("Source-side sha256sum is unavailable; copied files will use local verification only", "WARN")
+        return self._supported
+
+    def remote_sha256(self, remote: str, size: int) -> Tuple[Optional[str], str]:
+        timeout = max(30, min(180, 20 + int(size / (256 * 1024))))
+        try:
+            p = self.adb.shell(f"sha256sum {shell_quote(remote)} 2>/dev/null", timeout=timeout)
+        except Exception as exc:
+            return None, f"source hash command failed: {exc}"
+        text = (p.stdout or "").strip()
+        if p.returncode != 0 or not text:
+            return None, ((p.stderr or "").strip() or "sha256sum produced no result")
+        digest = text.split()[0].lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return None, "sha256sum output was not a SHA-256 digest"
+        return digest, ""
+
+    def begin(self, remote: str) -> Dict[str, object]:
+        if not self.supported():
+            return {"status": "source-unavailable", "detail": "sha256sum is not available in the device shell"}
+        if self.used >= self.max_files:
+            return {"status": "locally-verified", "detail": f"outside source-verification file budget ({self.max_files} per pass)"}
+        try:
+            size = self.adb.file_size(remote)
+        except Exception:
+            size = None
+        if size is None:
+            return {"status": "source-unavailable", "detail": "source file size was not readable before copying"}
+        if size > self.max_bytes:
+            return {"status": "locally-verified", "detail": f"outside source-verification size scope ({human_bytes(self.max_bytes)} maximum)"}
+        before, error = self.remote_sha256(remote, size)
+        if before is None:
+            return {"status": "source-unavailable", "detail": f"source hash unavailable before copy: {error[:180]}"}
+        self.used += 1
+        return {"pending": True, "before": before, "size": size}
+
+    def finish(self, state: Dict[str, object], remote: str, local: Path) -> Dict[str, Optional[str]]:
+        if not state.get("pending"):
+            return {
+                "status": str(state.get("status") or "locally-verified"),
+                "remote_sha256": None,
+                "detail": str(state.get("detail") or "local SHA-256 recorded"),
+            }
+        before = str(state["before"])
+        size = int(state["size"])
+        after, error = self.remote_sha256(remote, size)
+        if after is None:
+            return {"status": "source-unavailable", "remote_sha256": before, "detail": f"source hash unavailable after copy: {error[:180]}"}
+        try:
+            local_digest = sha256_file(local)
+        except OSError as exc:
+            return {"status": "verification-failed", "remote_sha256": after, "detail": f"local digest failed: {exc}"}
+        if before != after:
+            return {"status": "source-changed", "remote_sha256": after, "detail": "source SHA-256 changed during acquisition"}
+        if after != local_digest:
+            return {"status": "verification-failed", "remote_sha256": after, "detail": "local SHA-256 does not match unchanged source hash"}
+        return {"status": "source-verified", "remote_sha256": after, "detail": "unchanged source hash matches local copy"}
+
+
+def write_source_verification_report(db: "StateDB", case: Path) -> None:
+    report = case / "reports" / "source-verification.csv"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with report.open("w", encoding="utf-8", newline="") as fp:
+        writer = csv.writer(fp)
+        writer.writerow(["local_path", "size_bytes", "local_sha256", "verification_status", "remote_sha256", "detail"])
+        writer.writerows(db.verification_rows())
+    atomic_json(case / "reports" / "source-verification-summary.json", db.verification_counts())
+
+
+
 class StateDB:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -460,7 +555,11 @@ class StateDB:
             CREATE TABLE IF NOT EXISTS file_integrity (
                 local_rel TEXT PRIMARY KEY,
                 size_bytes INTEGER NOT NULL,
-                sha256 TEXT NOT NULL
+                sha256 TEXT NOT NULL,
+                verification_status TEXT NOT NULL DEFAULT 'locally-verified',
+                remote_sha256 TEXT,
+                verification_detail TEXT,
+                verified_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_storage_status ON storage_files(status);
 
@@ -477,13 +576,36 @@ class StateDB:
             CREATE INDEX IF NOT EXISTS idx_app_status ON app_artifacts(status);
             """
         )
+        existing_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(file_integrity)")}
+        migrations = {
+            "verification_status": "ALTER TABLE file_integrity ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'locally-verified'",
+            "remote_sha256": "ALTER TABLE file_integrity ADD COLUMN remote_sha256 TEXT",
+            "verification_detail": "ALTER TABLE file_integrity ADD COLUMN verification_detail TEXT",
+            "verified_at": "ALTER TABLE file_integrity ADD COLUMN verified_at TEXT",
+        }
+        for column, statement in migrations.items():
+            if column not in existing_columns:
+                self.conn.execute(statement)
         self.conn.commit()
 
-    def remember_file(self, local_rel: str) -> None:
+    def remember_file(
+        self,
+        local_rel: str,
+        verification: Optional[Dict[str, Optional[str]]] = None,
+    ) -> None:
         local = self.case / local_rel
+        verification = verification or {}
         self.conn.execute(
-            "INSERT OR REPLACE INTO file_integrity VALUES(?,?,?)",
-            (local_rel, local.stat().st_size, sha256_file(local)),
+            "INSERT OR REPLACE INTO file_integrity(local_rel,size_bytes,sha256,verification_status,remote_sha256,verification_detail,verified_at) VALUES(?,?,?,?,?,?,?)",
+            (
+                local_rel,
+                local.stat().st_size,
+                sha256_file(local),
+                verification.get("status") or "locally-verified",
+                verification.get("remote_sha256"),
+                verification.get("detail"),
+                now_iso(),
+            ),
         )
 
     def verified_file(self, local_rel: str) -> bool:
@@ -496,6 +618,22 @@ class StateDB:
                         and sha256_file(local) == row[1])
         except OSError:
             return False
+
+    def verification_counts(self) -> Dict[str, int]:
+        return {
+            str(status): int(count)
+            for status, count in self.conn.execute(
+                "SELECT verification_status,COUNT(*) FROM file_integrity GROUP BY verification_status"
+            )
+        }
+
+    def verification_rows(self) -> List[Tuple[str, int, str, str, Optional[str], str]]:
+        return [
+            (str(a), int(b), str(c), str(d), None if e is None else str(e), str(f or ""))
+            for a, b, c, d, e, f in self.conn.execute(
+                "SELECT local_rel,size_bytes,sha256,verification_status,remote_sha256,verification_detail FROM file_integrity ORDER BY local_rel"
+            )
+        ]
 
     def add_storage(self, root_label: str, remote: str, local_rel: str) -> None:
         self.conn.execute(
@@ -548,11 +686,11 @@ class StateDB:
             candidate = str(p.with_name(stem + marker + suffix))
             attempt += 1
 
-    def set_storage(self, root_label: str, remote: str, status: str, error: Optional[str] = None) -> None:
+    def set_storage(self, root_label: str, remote: str, status: str, error: Optional[str] = None, verification: Optional[Dict[str, Optional[str]]] = None) -> None:
         if status == "done":
             row = self.storage_row(root_label, remote)
             if row:
-                self.remember_file(row[1])
+                self.remember_file(row[1], verification)
         self.conn.execute(
             "UPDATE storage_files SET status=?,error=?,updated_at=? WHERE root_label=? AND remote_path=?",
             (status, error, now_iso(), root_label, remote),
@@ -1164,6 +1302,19 @@ def acquire_storage_rows(
     staging_root = case / ".staging" / operation.replace(" ", "-")
     cleanup_staging(case)
     staging_root.mkdir(parents=True, exist_ok=True)
+    verifier = SourceVerifier(adb, logger)
+
+    def record_copy_result(remote: str, local_rel: str, local: Path, verification: Dict[str, Optional[str]]) -> bool:
+        if verification.get("status") == "verification-failed":
+            # Preserve the evidence/status but do not mark the row done: a later
+            # retry must replace a copy whose bytes do not match an unchanged source.
+            db.remember_file(local_rel, verification)
+            detail = verification.get("detail") or "source verification failed"
+            db.set_storage(label, remote, "error", detail)
+            logger.log(f"Verification failed for {remote}: {detail}", "WARN")
+            return False
+        db.set_storage(label, remote, "done", None, verification=verification)
+        return True
 
     for parent_rel in sorted(groups):
         items = groups[parent_rel]
@@ -1175,6 +1326,7 @@ def acquire_storage_rows(
             remotes = [db.storage_source(label, r) for r, _ in batch]
             extra = f"batch {batch_number}/{total_batches}: {Path(parent_rel).name or parent_rel}"
             progress_line(operation, attempted, total, extra)
+            verify_states = {remote: verifier.begin(db.storage_source(label, remote)) for remote, _ in batch}
 
             if live and sys.stdout.isatty():
                 end_progress(f"{operation}: copying batch {batch_number}/{total_batches} ({len(batch)} file(s))")
@@ -1188,8 +1340,11 @@ def acquire_storage_rows(
                     local = case / local_rel
                     staged = stage_dir / PurePosixPath(db.storage_source(label, remote)).name
                     if promote_staged_file(staged, local):
-                        db.set_storage(label, remote, "done", None)
-                        completed += 1
+                        verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
+                        if record_copy_result(remote, local_rel, local, verification):
+                            completed += 1
+                        else:
+                            errors += 1
                         attempted += 1
                     else:
                         retry.append((remote, local_rel))
@@ -1212,6 +1367,8 @@ def acquire_storage_rows(
                     pull_target.unlink()
                 except FileNotFoundError:
                     pass
+                if remote not in verify_states:
+                    verify_states[remote] = verifier.begin(db.storage_source(label, remote))
                 if live and sys.stdout.isatty():
                     end_progress(f"{operation}: copying {remote}")
                     ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
@@ -1220,8 +1377,11 @@ def acquire_storage_rows(
                 if ok1:
                     ok1 = promote_staged_file(pull_target, local)
                 if ok1:
-                    db.set_storage(label, remote, "done", None)
-                    completed += 1
+                    verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
+                    if record_copy_result(remote, local_rel, local, verification):
+                        completed += 1
+                    else:
+                        errors += 1
                 else:
                     err = msg1[-2000:] if msg1 else "adb pull failed"
                     db.set_storage(label, remote, "error", err)
@@ -1243,6 +1403,7 @@ def acquire_storage_rows(
             pull_target.unlink()
         except FileNotFoundError:
             pass
+        verify_state = verifier.begin(db.storage_source(label, remote))
         if live and sys.stdout.isatty():
             end_progress(f"{operation}: copying {remote} -> {Path(local_rel).name}")
             ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
@@ -1251,8 +1412,11 @@ def acquire_storage_rows(
         if ok1:
             ok1 = promote_staged_file(pull_target, local)
         if ok1:
-            db.set_storage(label, remote, "done", None)
-            completed += 1
+            verification = verifier.finish(verify_state, db.storage_source(label, remote), local)
+            if record_copy_result(remote, local_rel, local, verification):
+                completed += 1
+            else:
+                errors += 1
         else:
             err = msg1[-2000:] if msg1 else "adb pull failed"
             db.set_storage(label, remote, "error", err)
@@ -1669,6 +1833,11 @@ App artifacts failed:   {counts.get('app_error', 0):,}
 Recorded failures:      {failures:,}
 Hashed files:           {(f'{hash_count:,}' if hash_count is not None else 'hashing disabled')}
 Hashed bytes:           {(f'{hash_bytes / (1024**3):.2f} GiB' if hash_bytes is not None else 'hashing disabled')}
+Source verified:        {db.verification_counts().get('source-verified', 0):,}
+Source changed:         {db.verification_counts().get('source-changed', 0):,}
+Verification failed:    {db.verification_counts().get('verification-failed', 0):,}
+Source hash unavailable:{db.verification_counts().get('source-unavailable', 0):,}
+Locally verified only:  {db.verification_counts().get('locally-verified', 0):,}
 
 CONTENT PROVIDERS (best effort; varies by Android/OEM policy)
 ----------------------------------------------------------
@@ -2287,6 +2456,7 @@ def main() -> int:
                     logger.log("Final hashing skipped at operator request")
 
         write_storage_path_map(db, case)
+        write_source_verification_report(db, case)
         failures = write_failures_report(db, case, logger)
         completed = now_iso()
         write_summary(
@@ -2340,6 +2510,7 @@ def main() -> int:
     except KeyboardInterrupt:
         completed = now_iso()
         write_storage_path_map(db, case)
+        write_source_verification_report(db, case)
         failures = write_failures_report(db, case, logger)
         write_summary(
             case,
@@ -2371,6 +2542,7 @@ def main() -> int:
             (case / "manifests" / name).unlink(missing_ok=True)
         try:
             write_storage_path_map(db, case)
+            write_source_verification_report(db, case)
             failures = write_failures_report(db, case, logger)
             write_summary(
                 case,
