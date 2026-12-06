@@ -88,6 +88,15 @@ def prepare_context(
 def finalize_context(engine, db, case, logger, identity, provider_status=None, do_hash=False, status=None) -> Tuple[int, int]:
     """Write standard mappings/reports and update acquisition metadata."""
     provider_status = provider_status or {}
+    if not provider_status:
+        status_path = case / "providers" / "status.json"
+        try:
+            import json as _json
+            loaded = _json.loads(status_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                provider_status = loaded
+        except Exception:
+            pass
     engine.write_storage_path_map(db, case)
     failures = engine.write_failures_report(db, case, logger)
     completed = engine.now_iso()
