@@ -22,7 +22,8 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function fmtSize(n){if(n===null||n===undefined||n==='')return'';n=Number(n);if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB'}
 async function api(path,opts={}){opts.headers=Object.assign({'X-Rescue-Token':TOKEN,'Content-Type':'application/json'},opts.headers||{});let r=await fetch(path,opts);if(!r.ok)throw new Error(await r.text());return r.json()}
 async function post(path,obj={}){try{return await api(path,{method:'POST',body:JSON.stringify(obj)})}catch(e){status(e.message);throw e}}
-function status(t){document.getElementById('statusText').textContent=t}
+function humanError(t){try{let x=JSON.parse(t);return x.error||x.detail||t}catch(e){return t}}
+function status(t){document.getElementById('statusText').textContent=humanError(t)}
 function nav(){document.getElementById('nav').innerHTML=sections.map(s=>`<button class="nav ${s[0]===page?'active':''}" onclick="show('${s[0]}')">${s[1]}</button>`).join('')}
 function show(p){page=p;nav();render()}
 function card(title,sub,body){return `<section class="card"><h2>${title}</h2>${sub?`<div class="muted">${sub}</div>`:''}${body||''}</section>`}
