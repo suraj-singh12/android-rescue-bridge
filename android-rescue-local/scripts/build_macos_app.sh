@@ -15,9 +15,14 @@ cat > "$APP/MacOS/Android Rescue Local" <<'LAUNCH'
 set -euo pipefail
 cd "$(dirname "$0")/../Resources"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-PYTHON_BIN="$(command -v python3 || true)"
-if [ -z "$PYTHON_BIN" ] && [ -x /usr/bin/python3 ]; then PYTHON_BIN=/usr/bin/python3; fi
-if [ -z "$PYTHON_BIN" ]; then echo "Python 3 is required" >&2; exit 1; fi
+PYTHON_BIN=""
+for candidate in "$(command -v python3 || true)" /usr/bin/python3; do
+  if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -c 'import sys; raise SystemExit(sys.version_info < (3, 9))' 2>/dev/null; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+if [ -z "$PYTHON_BIN" ]; then echo "Python 3.9 or newer is required" >&2; exit 1; fi
 exec "$PYTHON_BIN" -m rescue_app.webapp
 LAUNCH
 chmod +x "$APP/MacOS/Android Rescue Local"
