@@ -34,7 +34,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn(text, INDEX_HTML)
         self.assertIn("I own this device or have explicit authorization", INDEX_HTML)
         self.assertNotIn("https://cdn", INDEX_HTML)
-        for text in ("Select visible", "Export visible", "storageBack()", "storageForward()", "Modified", "data-crumb", "not proof of source immutability", "Export redacted diagnostics", "const TOKEN=__RESCUE_TOKEN__", "runAdvanced"):
+        for text in ("Select visible", "Export visible", "storageBack()", "storageForward()", "Modified", "data-crumb", "not proof of source immutability", "Export redacted diagnostics", "const TOKEN=__RESCUE_TOKEN__", "runAdvanced", "data-serial"):
             self.assertIn(text, INDEX_HTML)
 
     def test_incremental_scan_reports_batches_and_completion(self):
@@ -64,6 +64,11 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(parent_within("/sdcard", "/sdcard"), "/sdcard")
         self.assertEqual(parent_within("/sdcard", "/sdcard/DCIM/Camera"), "/sdcard/DCIM")
         self.assertEqual(parent_within("/sdcard", "/"), "/sdcard")
+
+    def test_device_rows_do_not_embed_serials_in_inline_javascript(self):
+        from rescue_app.web_ui import INDEX_HTML
+        self.assertNotIn("onclick=\"selectDevice(", INDEX_HTML)
+        self.assertIn("tr[data-serial]", INDEX_HTML)
 
 
 if __name__ == "__main__":

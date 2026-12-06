@@ -204,6 +204,8 @@ class RescueServer:
             raise ValueError(f"Unsupported worker option from client: {item}")
         active_case = str(self.settings.get("active_case") or "").strip()
         case_name = str(self.settings.get("case_name") or "").strip()
+        if action == "hash" and not active_case:
+            raise ValueError("Hash manifest requires an explicit active case; open or resume the intended case first")
         requested_case = "case:" + str(Path(active_case).expanduser().resolve()) if active_case else ("name:" + case_name if case_name else "")
         self._refresh_worker_case_paths()
         active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
