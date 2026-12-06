@@ -142,6 +142,17 @@ class OperationTests(unittest.TestCase):
         self.assertTrue(wait_state(manager, op, {OperationState.FAILED, OperationState.COMPLETED}))
         self.assertEqual(op.progress.get("manual_retry_requested"), 1)
 
+    def test_process_output_is_sanitized_across_split_csi_reads(self):
+        manager = OperationManager(max_workers=1, journal_path=Path(tempfile.mkdtemp()) / "journal.json")
+        self.addCleanup(manager.shutdown)
+        op = manager.submit_process("test", "serial", "split control output", ["/bin/sh", "-c", "printf '\\033'; sleep 0.1; printf '[Kvisible\\n'"])
+        deadline = time.time() + 5
+        while op.state != OperationState.COMPLETED and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(op.state, OperationState.COMPLETED)
+        self.assertIn("visible", op.output_tail)
+        self.assertNotIn("[Kvisible", op.output_tail)
+
 
 if __name__ == "__main__":
     unittest.main()

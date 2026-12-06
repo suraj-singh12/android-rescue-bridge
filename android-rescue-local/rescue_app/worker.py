@@ -86,7 +86,7 @@ def run(args) -> int:
     failures = 0
     pending = 0
     try:
-        print(f"Case: {case}", flush=True)
+        print("Case: " + json.dumps(str(case)), flush=True)
         print(f"Device: {identity.get('manufacturer', '')} {identity.get('model', '')} ({args.serial})", flush=True)
         roots = engine.discover_storage_roots(adb, case, logger)
         print(f"Readable storage roots: {len(roots)}", flush=True)
