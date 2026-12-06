@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .connection import ConnectionManager
-from .operations import OperationManager, OperationState
+from .operations import ACTIVE_STATES, OperationManager, OperationState
 from .terminal import TerminalManager
 from .storage import StorageService
 from .web_ui import INDEX_HTML
@@ -97,20 +97,17 @@ class RescueServer:
         root = Path(os.path.expanduser(str(self.settings.get("output_dir") or "~/AndroidRescue")))
         rows = []
         try:
-            for meta in sorted(root.glob("*/metadata/acquisition-meta.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:50]:
+            for meta in sorted(root.glob("*/metadata/acquisition.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:50]:
                 case = meta.parent.parent
                 item = {"path": str(case), "device": "", "status": "unknown", "failures": 0}
                 try:
                     data = json.loads(meta.read_text(encoding="utf-8"))
-                    item["device"] = data.get("device", "")
+                    ident = data.get("device_identity") or {}
+                    item["device"] = data.get("device") or ident.get("model") or ident.get("ro.product.model", "")
+                    item["status"] = data.get("status", item["status"])
+                    item["failures"] = int(data.get("failure_count") or 0)
                 except Exception:
                     pass
-                try:
-                    summ = json.loads((case / "reports" / "acquisition-summary.json").read_text(encoding="utf-8"))
-                    item["status"] = summ.get("status", "unknown")
-                    item["failures"] = len(summ.get("failed_or_skipped", []))
-                except Exception:
-                    item["status"] = "interrupted or incomplete"
                 rows.append(item)
         except Exception:
             pass
@@ -140,6 +137,9 @@ class RescueServer:
 
     def submit_worker(self, action: str, extra=None):
         serial = self.require_serial()
+        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"}]
+        if active_writes:
+            raise ValueError("Another acquisition is already writing this device's case; wait for it or cancel it first")
         env = {"PYTHONPATH": str(LOCAL_ROOT)}
         op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), self.worker_command(action, extra), env=env)
         return {"id": op.id, "state": op.state.value}

@@ -93,9 +93,6 @@ def finalize_context(engine, db, case, logger, identity, provider_status=None, d
     completed = engine.now_iso()
     counts = db.counts()
     hash_count = hash_bytes = None
-    if do_hash:
-        hash_count, hash_bytes = engine.generate_hash_manifest(case, logger)
-    engine.write_summary(case, identity, db, provider_status, hash_count, hash_bytes, failures, "", completed)
     acquisition_path = case / "metadata" / "acquisition.json"
     try:
         meta = json.loads(acquisition_path.read_text(encoding="utf-8"))
@@ -110,6 +107,9 @@ def finalize_context(engine, db, case, logger, identity, provider_status=None, d
         "pending_count": pending,
     })
     engine.atomic_json(acquisition_path, meta)
+    if do_hash:
+        hash_count, hash_bytes = engine.generate_hash_manifest(case, logger)
+    engine.write_summary(case, identity, db, provider_status, hash_count, hash_bytes, failures, "", completed)
     return failures, pending
 
 

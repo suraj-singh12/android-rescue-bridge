@@ -7,6 +7,8 @@ process that can be cancelled by the operation engine without affecting others.
 from __future__ import annotations
 
 import argparse
+import posixpath
+import signal
 import sys
 from typing import Dict
 
@@ -31,7 +33,7 @@ def parse_args(argv=None):
     parser.add_argument("--serial", required=True)
     parser.add_argument("--authorized", action="store_true", help="Confirm the operator explicitly authorized this selected operation")
     parser.add_argument("--action", required=True, choices=["auto", "fetch", "apks", "appdata", "providers", "metadata", "bugreport", "hash"] + sorted(CATEGORY_EXTENSIONS) + sorted(NAMED_CATEGORIES))
-    parser.add_argument("--remote", help="Remote file/folder for fetch")
+    parser.add_argument("--remote", action="append", help="Remote file/folder for fetch; may be repeated")
     parser.add_argument("--output", default="~/AndroidRescue")
     parser.add_argument("--case-name")
     parser.add_argument("--resume")
@@ -48,6 +50,7 @@ def parse_args(argv=None):
 def run(args) -> int:
     if not args.authorized:
         raise RuntimeError("worker requires --authorized after explicit operator confirmation")
+    signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
     engine, adb, db, case, logger, identity = prepare_context(
         args.serial,
         output=args.output,
@@ -89,19 +92,23 @@ def run(args) -> int:
         elif args.action == "fetch":
             if not args.remote:
                 raise RuntimeError("--remote is required for fetch")
-            matching = None
-            for root in roots:
-                remote_root = root["remote"].rstrip("/") or "/"
-                if args.remote == remote_root or args.remote.startswith(remote_root.rstrip("/") + "/"):
-                    matching = root
-                    break
-            if matching is None:
-                raise RuntimeError(f"Remote path is outside discovered readable storage roots: {args.remote}")
-            rows = engine.queue_subtree(adb, db, case, matching, args.remote, logger, label="targeted-fetch")
-            if not rows:
-                print("No copyable files were found at the requested path", flush=True)
-            else:
-                engine.acquire_storage_rows(adb, db, case, matching, rows, args.pull_timeout, logger, operation_name="Targeted fetch", live=False)
+            for requested in args.remote:
+                remote = posixpath.normpath(requested)
+                if not remote.startswith("/"):
+                    raise RuntimeError(f"Remote path must be absolute: {requested}")
+                matching = None
+                for root in roots:
+                    remote_root = root["remote"].rstrip("/") or "/"
+                    if remote == remote_root or remote.startswith(remote_root.rstrip("/") + "/"):
+                        matching = root
+                        break
+                if matching is None:
+                    raise RuntimeError(f"Remote path is outside discovered readable storage roots: {requested}")
+                rows = engine.queue_subtree(adb, db, case, matching, remote, logger, label="targeted-fetch")
+                if not rows:
+                    print(f"No copyable files were found at the requested path: {remote}", flush=True)
+                else:
+                    engine.acquire_storage_rows(adb, db, case, matching, rows, args.pull_timeout, logger, operation_name="Targeted fetch", live=False)
         elif args.action == "apks":
             engine.acquire_apks(adb, db, case, args.apk_mode, args.pull_timeout, logger)
         elif args.action == "appdata":
@@ -123,7 +130,7 @@ def run(args) -> int:
             logger,
             identity,
             provider_status=provider_status,
-            do_hash=(args.action == "auto" and not args.no_hash),
+            do_hash=(args.action in ("auto", "hash") and not args.no_hash),
         )
         print(f"Worker complete: failures={failures} pending={pending}", flush=True)
         return 2 if failures or pending else 0
