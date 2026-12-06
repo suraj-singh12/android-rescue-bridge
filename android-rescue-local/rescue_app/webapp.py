@@ -54,6 +54,7 @@ class RescueServer:
         self.lock = threading.Lock()
         self.scan_rows = []
         self.scan_status = "No scan has run."
+        self.scan_stats = {}
         self.scan_operation = None
         self.scan_cancel = threading.Event()
         self.storage_error = ""
@@ -166,11 +167,16 @@ class RescueServer:
         if self.scan_operation and self.scan_operation.state in {OperationState.QUEUED, OperationState.RUNNING, OperationState.PREPARING}:
             raise ValueError("A scan is already active")
         self.scan_rows = []
+        self.scan_stats = {}
         self.scan_status = "Starting scan…"
 
         self.scan_cancel.clear()
 
         def target(op, cancel_event, operation_progress):
+            def propagate_cancel():
+                cancel_event.wait()
+                self.scan_cancel.set()
+            threading.Thread(target=propagate_cancel, daemon=True).start()
             service = self.storage()
 
             def progress(message, payload):
@@ -191,6 +197,7 @@ class RescueServer:
                 result = service.scan_files(remote, cancel=self.scan_cancel, progress=progress)
                 complete = bool(result.get("complete"))
                 count = int(result.get("files") or 0)
+                self.scan_stats = dict(result)
                 self.scan_status = ("Complete: " if complete else "Partial or interrupted: ") + f"{count} files"
                 errors = result.get("errors") or []
                 if errors and not complete:
@@ -289,14 +296,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"roots": roots})
             elif path == "/api/storage/list":
                 service = self.app.storage()
-                entries = service.list_directory(qs.get("path", ["/sdcard"])[0])
+                import posixpath
+                requested = posixpath.normpath(qs.get("path", ["/sdcard"])[0])
+                if not requested.startswith("/"):
+                    raise ValueError("Storage path must be absolute")
+                entries = service.list_directory(requested)
                 partial = any(e.error for e in entries)
                 service.close()
                 self.json({"entries": [e.__dict__ for e in entries], "partial": partial})
             elif path == "/api/scan/results":
                 with self.app.lock:
                     rows = list(self.app.scan_rows)
-                self.json({"rows": rows, "status": self.app.scan_status})
+                self.json({"rows": rows, "status": self.app.scan_status, "stats": self.app.scan_stats})
             elif path == "/api/terminal/list":
                 self.json(self.app.terminal_payload())
             elif path == "/api/diagnostics":

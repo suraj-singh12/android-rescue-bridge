@@ -34,6 +34,8 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn(text, INDEX_HTML)
         self.assertIn("I own this device or have explicit authorization", INDEX_HTML)
         self.assertNotIn("https://cdn", INDEX_HTML)
+        for text in ("Select visible", "Export visible", "rootSel onchange"):
+            self.assertIn(text, INDEX_HTML)
 
     def test_incremental_scan_reports_batches_and_completion(self):
         svc = self.service(["/sdcard/a.jpg", "/sdcard/b.jpg"])
