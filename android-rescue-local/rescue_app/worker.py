@@ -120,6 +120,11 @@ def run(args) -> int:
                 remote = posixpath.normpath(requested)
                 if not remote.startswith("/"):
                     raise RuntimeError(f"Remote path must be absolute: {requested}")
+                # Operators and older saved requests commonly use /sdcard while
+                # discovery records canonical roots such as /storage/emulated/0.
+                # Canonicalize through the device before enforcing root scope so
+                # equivalent aliases are accepted without widening the boundary.
+                remote = posixpath.normpath(adb.canonical_path(remote) or remote)
                 matching = None
                 for root in roots:
                     remote_root = root["remote"].rstrip("/") or "/"
