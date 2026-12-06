@@ -60,6 +60,22 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual([e.kind for e in entries], ["D", "F"])
         self.assertEqual(entries[1].size, 12)
 
+
+    def test_shallow_listing_uses_batched_metadata_when_available(self):
+        class BatchingAdb(FakeAdb):
+            def __init__(self, paths):
+                super().__init__(paths)
+                self.metadata_calls = 0
+            def metadata_batch(self, paths):
+                self.metadata_calls += 1
+                return [("D" if p.endswith("dir") else "F", 12, "2026-01-01 00:00:00") for p in paths]
+        svc = object.__new__(StorageService)
+        svc.adb = BatchingAdb(["/sdcard/dir", "/sdcard/file.txt"])
+        entries = svc.list_directory("/sdcard")
+        self.assertEqual(svc.adb.metadata_calls, 1)
+        self.assertEqual(entries[1].modified, "2026-01-01 00:00:00")
+        self.assertEqual(entries[1].size, 12)
+
     def test_parent_navigation_cannot_escape_storage_root(self):
         self.assertEqual(parent_within("/sdcard", "/sdcard"), "/sdcard")
         self.assertEqual(parent_within("/sdcard", "/sdcard/DCIM/Camera"), "/sdcard/DCIM")

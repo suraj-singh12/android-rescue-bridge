@@ -66,28 +66,44 @@ class StorageService:
             paths.append(path)
             if len(paths) >= limit:
                 break
+        ordered = sorted(paths, key=lambda p: PurePosixPath(p).name.casefold())
         entries: List[StorageEntry] = []
-        for path in sorted(paths, key=lambda p: PurePosixPath(p).name.casefold()):
-            name = PurePosixPath(path).name or path
-            entry = StorageEntry(path=path, name=name)
+
+        def fallback_metadata(path: str) -> tuple:
+            kind = self.adb.path_kind(path)
+            size = self.adb.file_size(path) if kind == "F" else None
+            modified = ""
             try:
-                entry.kind = self.adb.path_kind(path)
+                quoted = self.engine.shell_quote(path)
+                stat = self.adb.shell(f"stat -c '%s|%y' {quoted} 2>/dev/null", timeout=15)
+                text = (stat.stdout or "").strip().splitlines()
+                if text and "|" in text[0]:
+                    size_text, modified_text = text[0].split("|", 1)
+                    size = int(size_text) if size_text.isdigit() else size
+                    modified = modified_text.strip()[:32]
+            except Exception:
+                pass
+            return kind, size, modified
+
+        for offset in range(0, len(ordered), 100):
+            chunk = ordered[offset:offset + 100]
+            rows = None
+            if hasattr(self.adb, "metadata_batch"):
                 try:
-                    quoted = self.engine.shell_quote(path) if hasattr(self.engine, "shell_quote") else "'" + path.replace("'", "'\''") + "'"
-                    stat = self.adb.shell(f"stat -c '%s|%y' {quoted} 2>/dev/null", timeout=15)
-                    text = (stat.stdout or "").strip().splitlines()
-                    if text and "|" in text[0]:
-                        size_text, modified = text[0].split("|", 1)
-                        entry.size = int(size_text) if size_text.isdigit() else None
-                        entry.modified = modified.strip()[:32]
-                    elif entry.kind == "F":
-                        entry.size = self.adb.file_size(path)
+                    rows = self.adb.metadata_batch(chunk)
                 except Exception:
-                    if entry.kind == "F":
-                        entry.size = self.adb.file_size(path)
-            except Exception as exc:
-                entry.error = str(exc)
-            entries.append(entry)
+                    rows = None
+            for index, path in enumerate(chunk):
+                name = PurePosixPath(path).name or path
+                entry = StorageEntry(path=path, name=name)
+                try:
+                    if rows is not None:
+                        entry.kind, entry.size, entry.modified = rows[index]
+                    else:
+                        entry.kind, entry.size, entry.modified = fallback_metadata(path)
+                except Exception as exc:
+                    entry.error = str(exc)
+                entries.append(entry)
         if errors:
             # Surface partial-list truth on every row set rather than pretending completeness.
             for entry in entries:

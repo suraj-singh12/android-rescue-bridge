@@ -347,6 +347,40 @@ class Adb:
         except ValueError:
             return None
 
+    def metadata_batch(self, paths: Sequence[str]) -> List[Tuple[str, Optional[int], str]]:
+        """Return `(kind, size, modified)` for paths using one shell round trip per batch.
+
+        Unit separators preserve whitespace-significant names because paths are not
+        emitted at all: result order is the caller's input order.
+        """
+        if not paths:
+            return []
+        words = " ".join(shell_quote(p) for p in paths)
+        script = (
+            "for p in " + words + "; do "
+            'if [ -d "$p" ]; then k=D; elif [ -f "$p" ]; then k=F; elif [ -e "$p" ]; then k=O; else k=M; fi; '
+            's=$(stat -c %s "$p" 2>/dev/null); m=$(stat -c %y "$p" 2>/dev/null); '
+            "printf '\\036%s\\036%s\\036%s' \"$k\" \"$s\" \"$m\"; "
+            "done"
+        )
+        proc = self.run(["shell", script], timeout=max(30, len(paths) * 2), text=False, capture=True)
+        data = proc.stdout or b""
+        parts = data.split(b"\x1e")
+        values = [x.decode("utf-8", "surrogateescape") for x in parts[1:]]
+        rows: List[Tuple[str, Optional[int], str]] = []
+        for i in range(0, len(values), 3):
+            group = values[i:i + 3]
+            if len(group) < 3:
+                break
+            try:
+                size = int(group[1]) if group[1].isdigit() else None
+            except Exception:
+                size = None
+            rows.append((group[0][:1] or "M", size, group[2].strip()[:32]))
+        if len(rows) != len(paths):
+            raise RuntimeError("metadata batch returned incomplete results")
+        return rows
+
     def canonical_path(self, remote: str) -> str:
         """Resolve a device path without corrupting whitespace-significant names.
 

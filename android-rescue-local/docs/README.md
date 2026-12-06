@@ -13,7 +13,8 @@ Recommended reading order:
 9. `ADVANCED_OPERATIONS.md` — advanced operations, history and diagnostics
 10. `TESTING.md` — validation commands and evidence rules
 11. `STATEFUL_SIMULATION.md` — connected-workflow simulation boundary and reproduction
-12. `SOURCE_VERIFICATION.md` — scoped source-side checksum verification statuses and boundaries
-13. `IMPLEMENTATION_AUDIT.md` — cross-layer closure audit, findings and constraints
-14. `TROUBLESHOOTING.md` — operator recovery guidance
-15. `adr/` — architecture decision records
+12. `PERFORMANCE.md` — quantitative synthetic performance/stress validation and limits
+13. `SOURCE_VERIFICATION.md` — scoped source-side checksum verification statuses and boundaries
+14. `IMPLEMENTATION_AUDIT.md` — cross-layer closure audit, findings and constraints
+15. `TROUBLESHOOTING.md` — operator recovery guidance
+16. `adr/` — architecture decision records
