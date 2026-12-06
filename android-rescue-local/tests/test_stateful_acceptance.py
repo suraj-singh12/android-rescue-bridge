@@ -1,9 +1,11 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,6 +39,25 @@ class StatefulAcceptanceHarnessTest(unittest.TestCase):
                 "rescue-history-verification",
             }:
                 self.assertIn(required, steps)
+
+    def test_worker_refuses_changed_connected_device_identity(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "device"
+            (root / "sdcard").mkdir(parents=True)
+            (root / "sim-state.json").write_text('{"visible":true,"authorized":true}')
+            fake = Path(td) / "adb"
+            fake.write_text((ROOT / "tests" / "stateful_adb.py").read_text())
+            fake.chmod(0o755)
+            env = {
+                "ANDROID_RESCUE_SIM_ROOT": str(root),
+                "ANDROID_RESCUE_SIM_STATE": str(root / "sim-state.json"),
+                "ANDROID_RESCUE_EXPECTED_FINGERPRINT": "different-build",
+                "ANDROID_RESCUE_SIM_EMPTY_PROPS": "1",
+            }
+            from rescue_app.backend import prepare_context
+            with patch("rescue_app.backend.shutil.which", return_value=str(fake)), patch.dict(os.environ, env):
+                with self.assertRaisesRegex(RuntimeError, "Device identity changed"):
+                    prepare_context("SIMULATOR-001", output=str(Path(td) / "cases"), case_name="identity")
 
 
 if __name__ == "__main__":

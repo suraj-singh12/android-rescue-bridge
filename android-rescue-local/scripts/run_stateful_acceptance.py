@@ -92,12 +92,12 @@ def main() -> int:
         # it intentionally resolves local settings and adb at construction time.
         sys.path.insert(0, str(LOCAL_ROOT))
         from http.server import ThreadingHTTPServer
-        from rescue_app.webapp import Handler, RescueServer, find_port
+        from rescue_app.webapp import Handler, RescueServer
 
         app = RescueServer()
         app.settings["output_dir"] = str(work / "cases")
-        port = find_port(9100)
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = httpd.server_address[1]
         httpd.app = app
         token = secrets.token_urlsafe(24)
         httpd.token = token

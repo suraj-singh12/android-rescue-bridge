@@ -220,7 +220,13 @@ class RescueServer:
                 request_path.write_text(json.dumps(remotes), encoding="utf-8")
                 extra = ["--remote-list", str(request_path)]
         cmd = self.worker_command(action, extra)
-        env = {"PYTHONPATH": str(LOCAL_ROOT)}
+        identity = self.conn.active_identity or {}
+        env = {
+            "PYTHONPATH": str(LOCAL_ROOT),
+            "ANDROID_RESCUE_EXPECTED_FINGERPRINT": str(identity.get("ro.build.fingerprint") or ""),
+            "ANDROID_RESCUE_EXPECTED_SERIALNO": str(identity.get("ro.serialno") or ""),
+            "ANDROID_RESCUE_EXPECTED_MODEL": str(identity.get("ro.product.model") or ""),
+        }
         op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd, case_path=requested_case, env=env)
         if "--remote-list" in extra:
             manifest_text = extra[extra.index("--remote-list") + 1]
@@ -286,7 +292,7 @@ class RescueServer:
     def terminal_payload(self):
         rows = []
         for s in self.terms.list():
-            rows.append({"id": s.id, "title": s.title, "state": s.state.value, "scrollback": s.scrollback[-120000:], "created_at": s.created_at})
+            rows.append({"id": s.id, "title": s.title, "state": s.state.value, "scrollback": s.scrollback[-120000:], "created_at": s.created_at, "command_history": list(s.command_history[-100:]), "truncated": s.truncated})
         return {"sessions": rows}
 
     def diagnostics(self) -> str:
@@ -345,6 +351,15 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def authorized(self) -> bool:
+        host = (self.headers.get("Host") or "").split("@")[-1].lower()
+        host_name = host.rsplit(":", 1)[0].strip("[]") if ":" in host else host
+        if host_name not in {"127.0.0.1", "localhost", "::1"}:
+            return False
+        origin = self.headers.get("Origin") or ""
+        if origin:
+            origin_host = urllib.parse.urlsplit(origin).hostname or ""
+            if origin_host.lower() not in {"127.0.0.1", "localhost", "::1"}:
+                return False
         if self.headers.get("X-Rescue-Token") == self.server.token:  # type: ignore[attr-defined]
             return True
         qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -403,6 +418,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"rows": rows, "status": self.app.scan_status, "stats": self.app.scan_stats})
             elif path == "/api/terminal/list":
                 self.json(self.app.terminal_payload())
+            elif path == "/api/terminal/search":
+                session_id = qs.get("id", [""])[0]
+                query = qs.get("q", [""])[0]
+                self.json({"matches": self.app.terms.search_scrollback(session_id, query)[:200]})
             elif path == "/api/diagnostics":
                 self.send(self.app.diagnostics().encode())
             elif path == "/api/diagnostics/export":
@@ -485,6 +504,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"ok": True})
             elif path == "/api/terminal/interrupt":
                 ok = app.terms.interrupt(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
+            elif path == "/api/terminal/resize":
+                session_id = str(data.get("id") or "")
+                columns = int(data.get("columns") or 0)
+                rows = int(data.get("rows") or 0)
+                if session_id not in {s.id for s in app.terms.list()} or columns <= 0 or rows <= 0:
+                    raise ValueError("Valid terminal session and positive dimensions are required")
+                app.terms.resize(session_id, columns, rows)
+                self.json({"ok": True})
             elif path == "/api/terminal/close":
                 ok = app.terms.close_session(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/terminal/clear_history":

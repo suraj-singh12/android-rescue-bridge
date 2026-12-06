@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -42,6 +43,18 @@ def prepare_context(
     try:
         probe = engine.Adb(adb_bin, serial, temp_logger)
         identity = engine.case_identity(probe)
+        expected = {
+            "build_fingerprint": os.environ.get("ANDROID_RESCUE_EXPECTED_FINGERPRINT", ""),
+            "ro_serialno": os.environ.get("ANDROID_RESCUE_EXPECTED_SERIALNO", ""),
+            "model": os.environ.get("ANDROID_RESCUE_EXPECTED_MODEL", ""),
+        }
+        mismatches = [
+            f"{key}: connected identity changed before worker start"
+            for key, wanted in expected.items()
+            if wanted and identity.get(key) != wanted
+        ]
+        if mismatches:
+            raise RuntimeError("Device identity changed before operation start; refusing to bind work to a different device")
     finally:
         temp_logger.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
