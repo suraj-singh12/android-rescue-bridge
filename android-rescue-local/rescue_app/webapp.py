@@ -63,9 +63,11 @@ class RescueServer:
         self.stop_event = threading.Event()
         orphaned = SETTINGS_PATH.parent / "transfer-requests"
         if orphaned.is_dir():
+            cutoff = time.time() - 24 * 3600
             for stale in orphaned.glob("*.json"):
                 try:
-                    stale.unlink()
+                    if stale.stat().st_mtime < cutoff:
+                        stale.unlink()
                 except OSError:
                     pass
         threading.Thread(target=self._monitor, daemon=True).start()
