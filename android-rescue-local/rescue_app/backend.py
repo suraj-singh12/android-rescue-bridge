@@ -111,6 +111,7 @@ def finalize_context(engine, db, case, logger, identity, provider_status=None, d
         except Exception:
             pass
     engine.write_storage_path_map(db, case)
+    engine.write_source_verification_report(db, case)
     failures = engine.write_failures_report(db, case, logger)
     completed = engine.now_iso()
     counts = db.counts()
@@ -127,6 +128,7 @@ def finalize_context(engine, db, case, logger, identity, provider_status=None, d
         "counts": counts,
         "failure_count": failures,
         "pending_count": pending,
+        "source_verification": db.verification_counts(),
     })
     engine.atomic_json(acquisition_path, meta)
     if do_hash:

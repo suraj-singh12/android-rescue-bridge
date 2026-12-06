@@ -150,6 +150,7 @@ class RescueServer:
                         # Metadata is rewritten when a worker finalizes new work; using it
                         # keeps Rescue History O(1) instead of walking large acquired trees.
                         item["verification"] = "stale-hash-manifest" if meta.stat().st_mtime > manifest.stat().st_mtime else "hash-manifest"
+                    item["source_verification"] = data.get("source_verification") or {}
                     item["reports"] = sorted(p.name for p in (case / "reports").glob("*")) if (case / "reports").is_dir() else []
                 except Exception:
                     pass

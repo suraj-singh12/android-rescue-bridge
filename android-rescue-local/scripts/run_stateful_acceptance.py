@@ -234,7 +234,11 @@ def main() -> int:
         final_cases = state()["cases"]
         reports = final_cases[0].get("reports", []) if final_cases else []
         manifest = case / "manifests" / "SHA256SUMS.txt"
-        note("rescue-history-verification", hash_state=hash_op["state"], verification=final_cases[0].get("verification") if final_cases else None, reports=reports, manifest_exists=manifest.exists())
+        verification_summary_path = case / "reports" / "source-verification-summary.json"
+        verification_summary = json.loads(verification_summary_path.read_text(encoding="utf-8")) if verification_summary_path.exists() else {}
+        if os.environ.get("ANDROID_RESCUE_SOURCE_VERIFY_MAX_FILES", "250") != "0" and not verification_summary.get("source-verified"):
+            raise AssertionError("stateful source-side verification produced no source-verified files")
+        note("rescue-history-verification", hash_state=hash_op["state"], verification=final_cases[0].get("verification") if final_cases else None, reports=reports, manifest_exists=manifest.exists(), source_verification=verification_summary)
 
         summary = {
             "boundary": "Stateful local ADB simulation only; not physical-device or emulator evidence.",
