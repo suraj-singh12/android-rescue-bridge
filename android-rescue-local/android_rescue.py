@@ -1023,18 +1023,10 @@ def promote_staged_file(staged: Path, final: Path) -> bool:
     if not staged.exists() or not staged.is_file():
         return False
     final.parent.mkdir(parents=True, exist_ok=True)
-    tmp_final = final.with_name(final.name + ".promote")
     try:
-        if tmp_final.exists():
-            tmp_final.unlink()
-        shutil.move(str(staged), str(tmp_final))
-        os.replace(tmp_final, final)
+        os.replace(staged, final)
         return True
     except OSError:
-        try:
-            tmp_final.unlink()
-        except OSError:
-            pass
         return False
 
 

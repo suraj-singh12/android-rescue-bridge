@@ -412,6 +412,14 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     op = app.ops.get(opid)
                     cmd = list((op.progress.get("command") if op else []) or [])
+                    if op and op.case_path.startswith("case:"):
+                        resume_path = op.case_path[5:]
+                        while "--case-name" in cmd:
+                            idx = cmd.index("--case-name")
+                            del cmd[idx:idx + 2]
+                        if "--resume" not in cmd:
+                            cmd += ["--resume", resume_path]
+                        op.progress["command"] = cmd
                     if "--remote-list" in cmd:
                         idx = cmd.index("--remote-list") + 1
                         manifest = Path(cmd[idx])
