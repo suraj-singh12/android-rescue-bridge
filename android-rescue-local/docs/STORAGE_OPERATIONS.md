@@ -30,3 +30,8 @@ Scanning uses the operation scheduler and does not occupy the UI thread. A termi
 - Scan search indexes paths, not file contents.
 - Symlink behavior is Android/ADB dependent. Canonical root discovery avoids common aliases but cannot make unreadable or protected data available.
 - No physical-device performance claim is made without an authorized attached device.
+
+
+## Large-directory metadata batching
+
+Directory browsing uses batched kind/size/modified metadata requests (up to 100 paths per shell round trip) and falls back to per-entry metadata if a limited shell cannot complete the batch. The display remains bounded at 2,000 entries; partial or failed listings are surfaced rather than represented as complete.

@@ -114,6 +114,21 @@ def shell_once(command: str) -> int:
     if "echo __android_rescue_ok__" in command:
         print("__android_rescue_ok__")
         return 0
+    if command.startswith("for p in ") and "stat -c %s" in command and "printf" in command:
+        try:
+            words = command[len("for p in "):].split("; do", 1)[0]
+            for raw in shlex.split(words):
+                p = host_path(raw)
+                kind = "D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M"
+                if p.exists():
+                    size = str(p.stat().st_size)
+                    modified = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(p.stat().st_mtime))
+                else:
+                    size = modified = ""
+                sys.stdout.write("" + kind + "" + size + "" + modified)
+            return 0
+        except Exception:
+            return 1
     if command.strip() == "command -v sha256sum":
         print("/system/bin/sha256sum")
         return 0
