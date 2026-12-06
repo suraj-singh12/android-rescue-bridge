@@ -140,6 +140,17 @@ class RescueServer:
                     item["device"] = data.get("device") or ident.get("model") or ident.get("ro.product.model", "")
                     item["status"] = data.get("status", item["status"])
                     item["failures"] = int(data.get("failure_count") or 0)
+                    item["pending"] = int(data.get("pending_count") or 0)
+                    item["operation"] = data.get("operation", "")
+                    item["completed"] = data.get("completed", "")
+                    item["resumable"] = bool(item["pending"] or item["failures"] or data.get("status") in {"interrupted", "failed", "complete_with_errors", "selective_complete_with_open_items"})
+                    manifest = case / "manifests" / "SHA256SUMS.txt"
+                    item["verification"] = "not-run"
+                    if manifest.exists():
+                        # Metadata is rewritten when a worker finalizes new work; using it
+                        # keeps Rescue History O(1) instead of walking large acquired trees.
+                        item["verification"] = "stale-hash-manifest" if meta.stat().st_mtime > manifest.stat().st_mtime else "hash-manifest"
+                    item["reports"] = sorted(p.name for p in (case / "reports").glob("*")) if (case / "reports").is_dir() else []
                 except Exception:
                     pass
                 rows.append(item)
@@ -288,9 +299,33 @@ class RescueServer:
             "",
             "Operations:",
         ]
-        for op in self.ops.list_operations():
+        for op in self.ops.list():
             lines.append(f"- {op.id} {op.kind} {op.state.value}: {op.error or op.description}")
+        detail = "\n".join(lines).lower()
+        guidance = []
+        if "unauthorized" in detail:
+            guidance.append("The phone is visible but not authorized: unlock it and accept the USB debugging prompt for this Mac.")
+        if "offline" in detail:
+            guidance.append("The ADB transport went offline: reconnect the cable or wireless endpoint, then use Scan devices.")
+        if "no devices" in detail or "no verified" in detail:
+            guidance.append("No verified device is available: connect USB or pair wireless debugging, then confirm authorization.")
+        if "permission" in detail or "inaccessible" in detail:
+            guidance.append("Some Android data is permission-protected; ordinary authorized ADB cannot bypass that restriction.")
+        if "not installed" in detail:
+            guidance.append("An optional helper is missing; install it only if that feature is needed.")
+        if guidance:
+            lines.extend(["", "Operator guidance:"] + ["- " + x for x in guidance])
         return "\n".join(lines)
+
+    @staticmethod
+    def redact_diagnostics(text: str) -> str:
+        import re
+        text = re.sub(r"\[[0-9A-Fa-f:]+\](?::\d+)?", "[endpoint-redacted]", text)
+        text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b", "[endpoint-redacted]", text)
+        text = re.sub(r"\b[A-Za-z0-9._-]+:\d{2,5}\b", "[endpoint-redacted]", text)
+        text = re.sub(r"(?i)\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{8,}\b", "[identifier-redacted]", text)
+        return text
+
 
     def shutdown(self):
         self.stop_event.set()
@@ -368,6 +403,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(self.app.terminal_payload())
             elif path == "/api/diagnostics":
                 self.send(self.app.diagnostics().encode())
+            elif path == "/api/diagnostics/export":
+                self.send(self.app.redact_diagnostics(self.app.diagnostics()).encode())
             else:
                 self.send(b"Not found", 404)
         except Exception as exc:

@@ -73,6 +73,15 @@ def run(args) -> int:
         resume=args.resume,
         force_resume=args.force_resume,
     )
+    try:
+        import json as _json
+        acquisition = case / "metadata" / "acquisition.json"
+        meta = _json.loads(acquisition.read_text(encoding="utf-8")) if acquisition.exists() else {}
+        meta["operation"] = args.action
+        meta.setdefault("operation_history", []).append({"operation": args.action, "started": meta.get("last_run_started"), "remotes": list(args.remote or [])})
+        engine.atomic_json(acquisition, meta)
+    except Exception:
+        pass
     provider_status: Dict[str, Dict[str, object]] = {}
     failures = 0
     pending = 0
