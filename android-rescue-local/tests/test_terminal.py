@@ -26,6 +26,15 @@ class TerminalTests(unittest.TestCase):
     def test_sanitize_removes_escape_sequences_preserving_text(self):
         self.assertEqual(sanitize_output("\x1b[31mred\x1b[0m\nnext\x07"), "red\nnext")
 
+    def test_split_csi_sequence_does_not_leave_visible_residue(self):
+        manager = self.make_manager()
+        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session.append("\x1b")
+        session.append("[Kprogress\n")
+        self.assertIn("progress", session.scrollback)
+        self.assertNotIn("[Kprogress", session.scrollback)
+        manager.close_session(session.id)
+
     def test_interactive_shell_input_output_history_and_search(self):
         manager = self.make_manager()
         session = manager.create_session("synthetic", command=["/bin/sh"])
