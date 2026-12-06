@@ -79,6 +79,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("10:43:37", redacted)
         self.assertNotIn("192.168.1.20:5555", redacted)
         self.assertNotIn("ABCD12345", redacted)
+        self.assertNotIn("phone.local:555", RescueServer.redact_diagnostics("connect phone.local:555 failed"))
 
 
 if __name__ == "__main__":
