@@ -308,3 +308,54 @@ class SourceVerificationTests(unittest.TestCase):
             self.assertIn("verification_status", cols)
             self.assertIn("remote_sha256", cols)
             db.close()
+
+class VerificationFailureRetryTests(unittest.TestCase):
+    def test_failed_checksum_is_error_and_recopied_on_retry(self):
+        import hashlib
+        import io, contextlib
+        with tempfile.TemporaryDirectory() as td:
+            case = Path(td) / 'case'
+            log = r.Logger(case / 'logs/acquisition.log')
+            db = r.StateDB(case / '.state/rescue.sqlite3')
+            root = {'label': 'primary', 'remote': '/sdcard'}
+            class ChecksumFake(FakeAdb):
+                def __init__(self):
+                    super().__init__()
+                    self.digest = hashlib.sha256(b'wrong').hexdigest()
+                def shell(self, command, timeout=120):
+                    class P: pass
+                    p=P(); p.stderr=''
+                    if command == 'command -v sha256sum':
+                        p.returncode=0; p.stdout='/system/bin/sha256sum\n'
+                    else:
+                        p.returncode=0; p.stdout=self.digest+'  remote\n'
+                    return p
+                def file_size(self, remote):
+                    return len(self.files[remote])
+            adb = ChecksumFake()
+            rows = r.queue_extension_category(adb, db, [root], r.IMAGE_EXTENSIONS, log, 'photos', {})['primary']
+            with contextlib.redirect_stdout(io.StringIO()):
+                first = r.acquire_storage_rows(adb, db, case, root, rows, 3, log)
+            self.assertEqual(first['copied'], 0)
+            self.assertEqual(first['failed'], 2)
+            self.assertEqual(db.storage_status('primary', rows[0][0]), 'error')
+            adb.files = {k: v for k, v in adb.files.items()}
+            correct_digests = {k: hashlib.sha256(v).hexdigest() for k, v in adb.files.items()}
+            def shell_correct(command, timeout=120):
+                class P: pass
+                p=P(); p.stderr=''
+                if command == 'command -v sha256sum':
+                    p.returncode=0; p.stdout='/system/bin/sha256sum\n'
+                else:
+                    p.returncode=0
+                    matched = next((d for path,d in correct_digests.items() if path in command), '')
+                    p.stdout=matched+'  remote\n'
+                return p
+            adb.shell = shell_correct
+            adb.copies = 0
+            with contextlib.redirect_stdout(io.StringIO()):
+                retry = r.acquire_storage_rows(adb, db, case, root, rows, 3, log)
+            self.assertEqual(retry['copied'], 2)
+            self.assertEqual(retry['failed'], 0)
+            self.assertEqual(db.storage_status('primary', rows[0][0]), 'done')
+            db.close(); log.close()

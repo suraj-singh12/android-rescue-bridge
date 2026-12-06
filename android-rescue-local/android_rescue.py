@@ -1304,6 +1304,18 @@ def acquire_storage_rows(
     staging_root.mkdir(parents=True, exist_ok=True)
     verifier = SourceVerifier(adb, logger)
 
+    def record_copy_result(remote: str, local_rel: str, local: Path, verification: Dict[str, Optional[str]]) -> bool:
+        if verification.get("status") == "verification-failed":
+            # Preserve the evidence/status but do not mark the row done: a later
+            # retry must replace a copy whose bytes do not match an unchanged source.
+            db.remember_file(local_rel, verification)
+            detail = verification.get("detail") or "source verification failed"
+            db.set_storage(label, remote, "error", detail)
+            logger.log(f"Verification failed for {remote}: {detail}", "WARN")
+            return False
+        db.set_storage(label, remote, "done", None, verification=verification)
+        return True
+
     for parent_rel in sorted(groups):
         items = groups[parent_rel]
         for raw_batch in batched(items, BATCH_SIZE):
@@ -1329,8 +1341,10 @@ def acquire_storage_rows(
                     staged = stage_dir / PurePosixPath(db.storage_source(label, remote)).name
                     if promote_staged_file(staged, local):
                         verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
-                        db.set_storage(label, remote, "done", None, verification=verification)
-                        completed += 1
+                        if record_copy_result(remote, local_rel, local, verification):
+                            completed += 1
+                        else:
+                            errors += 1
                         attempted += 1
                     else:
                         retry.append((remote, local_rel))
@@ -1364,8 +1378,10 @@ def acquire_storage_rows(
                     ok1 = promote_staged_file(pull_target, local)
                 if ok1:
                     verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
-                    db.set_storage(label, remote, "done", None, verification=verification)
-                    completed += 1
+                    if record_copy_result(remote, local_rel, local, verification):
+                        completed += 1
+                    else:
+                        errors += 1
                 else:
                     err = msg1[-2000:] if msg1 else "adb pull failed"
                     db.set_storage(label, remote, "error", err)
@@ -1397,8 +1413,10 @@ def acquire_storage_rows(
             ok1 = promote_staged_file(pull_target, local)
         if ok1:
             verification = verifier.finish(verify_state, db.storage_source(label, remote), local)
-            db.set_storage(label, remote, "done", None, verification=verification)
-            completed += 1
+            if record_copy_result(remote, local_rel, local, verification):
+                completed += 1
+            else:
+                errors += 1
         else:
             err = msg1[-2000:] if msg1 else "adb pull failed"
             db.set_storage(label, remote, "error", err)
