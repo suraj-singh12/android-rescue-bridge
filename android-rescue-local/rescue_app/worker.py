@@ -7,6 +7,7 @@ process that can be cancelled by the operation engine without affecting others.
 from __future__ import annotations
 
 import argparse
+import json
 import posixpath
 import signal
 import sys
@@ -34,6 +35,7 @@ def parse_args(argv=None):
     parser.add_argument("--authorized", action="store_true", help="Confirm the operator explicitly authorized this selected operation")
     parser.add_argument("--action", required=True, choices=["auto", "fetch", "apks", "appdata", "providers", "metadata", "bugreport", "hash"] + sorted(CATEGORY_EXTENSIONS) + sorted(NAMED_CATEGORIES))
     parser.add_argument("--remote", action="append", help="Remote file/folder for fetch; may be repeated")
+    parser.add_argument("--remote-list", help="JSON file containing targeted remote paths; removed after reading")
     parser.add_argument("--output", default="~/AndroidRescue")
     parser.add_argument("--case-name")
     parser.add_argument("--resume")
@@ -51,6 +53,17 @@ def run(args) -> int:
     if not args.authorized:
         raise RuntimeError("worker requires --authorized after explicit operator confirmation")
     signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
+    if args.remote_list:
+        from pathlib import Path
+        list_path = Path(args.remote_list)
+        try:
+            listed = json.loads(list_path.read_text(encoding="utf-8"))
+            args.remote = list(args.remote or []) + [str(x) for x in listed]
+        finally:
+            try:
+                list_path.unlink()
+            except OSError:
+                pass
     engine, adb, db, case, logger, identity = prepare_context(
         args.serial,
         output=args.output,

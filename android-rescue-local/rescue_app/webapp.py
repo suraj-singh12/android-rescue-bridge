@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -150,6 +151,15 @@ class RescueServer:
 
     def submit_worker(self, action: str, extra=None):
         serial = self.require_serial()
+        extra = list(extra or [])
+        if action == "fetch":
+            remotes = [str(extra[i + 1]) for i in range(len(extra) - 1) if extra[i] == "--remote"]
+            if remotes:
+                request_dir = SETTINGS_PATH.parent / "transfer-requests"
+                request_dir.mkdir(parents=True, exist_ok=True)
+                request_path = request_dir / (uuid.uuid4().hex + ".json")
+                request_path.write_text(json.dumps(remotes), encoding="utf-8")
+                extra = ["--remote-list", str(request_path)]
         cmd = self.worker_command(action, extra)
         active_case = str(self.settings.get("active_case") or "").strip()
         case_name = str(self.settings.get("case_name") or "").strip()
