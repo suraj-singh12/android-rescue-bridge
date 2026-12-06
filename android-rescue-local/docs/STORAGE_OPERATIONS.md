@@ -5,6 +5,8 @@
 The workspace exposes three related but distinct storage operations:
 
 1. **Browse** direct children of a readable directory. Rows include name, type, size when Android permits `stat`, and exact remote path. Navigating Up is constrained to the selected storage root.
+Browsing includes explicit roots, breadcrumbs, parent/back/forward navigation, refresh, filtering and sorting. Date metadata is displayed when Android permits `stat`; unavailable metadata is labelled rather than invented.
+
 2. **Scan** recursively enumerate files below a chosen root. Scanning is an operation-centre job, streams batches incrementally, reports time-to-first-result/duration where available, and can be cancelled without affecting terminals or unrelated operations.
 3. **Search/select/fetch** filter the visible scan catalog locally, select one or many paths, and submit one targeted acquisition worker for the batch.
 

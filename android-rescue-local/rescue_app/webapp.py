@@ -58,9 +58,28 @@ class RescueServer:
         self.scan_stats = {}
         self.scan_operation = None
         self.scan_cancel = threading.Event()
+        self.transfer_manifests = {}
         self.storage_error = ""
         self.stop_event = threading.Event()
+        orphaned = SETTINGS_PATH.parent / "transfer-requests"
+        if orphaned.is_dir():
+            for stale in orphaned.glob("*.json"):
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
         threading.Thread(target=self._monitor, daemon=True).start()
+
+    def _cleanup_transfer_manifests(self) -> None:
+        for op_id, path_text in list(self.transfer_manifests.items()):
+            op = self.ops.get(op_id)
+            if op and op.state in ACTIVE_STATES:
+                continue
+            try:
+                Path(path_text).unlink()
+            except OSError:
+                pass
+            self.transfer_manifests.pop(op_id, None)
 
     def _monitor(self) -> None:
         while not self.stop_event.is_set():
@@ -75,17 +94,7 @@ class RescueServer:
                         self.conn.scan(verify_active=True)
                 except Exception:
                     pass
-            try:
-                request_dir = SETTINGS_PATH.parent / "transfer-requests"
-                cutoff = time.time() - 600
-                for stale in request_dir.glob("*.json") if request_dir.is_dir() else []:
-                    try:
-                        if stale.stat().st_mtime < cutoff:
-                            stale.unlink()
-                    except OSError:
-                        pass
-            except Exception:
-                pass
+            self._cleanup_transfer_manifests()
             self.stop_event.wait(4.0)
 
     def _refresh_worker_case_paths(self) -> None:
@@ -198,6 +207,8 @@ class RescueServer:
         cmd = self.worker_command(action, extra)
         env = {"PYTHONPATH": str(LOCAL_ROOT)}
         op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd, case_path=requested_case, env=env)
+        if "--remote-list" in extra:
+            self.transfer_manifests[op.id] = extra[extra.index("--remote-list") + 1]
         return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
