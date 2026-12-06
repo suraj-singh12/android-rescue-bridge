@@ -8,7 +8,7 @@ This tracker is the durable handoff point for the complete product-engineering p
 | --- | --- |
 | Initial `origin/main` SHA | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
 | Initial integration baseline (`origin/dev`) | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
-| Current integrated `dev` SHA | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
+| Current integrated `dev` SHA | `268efd5569e9477bc58cb21fb75a8eeb0caffe2a` |
 | `main` mutation policy | No commits, pushes, merges, force-pushes, release PRs or protection changes targeting `main` |
 
 `dev` did not exist at programme start and was created from the recorded `main` baseline without additional changes. Because a branch named `dev` cannot also be a Git ref namespace containing `dev/issue-*` children, implementation branches use `issue-<number>-<milestone>-<short-description>` while preserving the required one-branch-per-issue workflow.
@@ -18,8 +18,8 @@ This tracker is the durable handoff point for the complete product-engineering p
 | Milestone | Issue | Branch | PR | Status |
 | --- | ---: | --- | --- | --- |
 | Parent programme | #3 | n/a | n/a | open |
-| M0 baseline audit and architecture | #10 | `issue-10-m0-baseline-architecture` | pending | in progress |
-| M1 connection reliability | #5 | pending | pending | pending |
+| M0 baseline audit and architecture | #10 | `issue-10-m0-baseline-architecture` | #12, merged | complete |
+| M1 connection reliability | #5 | `issue-5-m1-connection-reliability` | pending | in progress |
 | M2 operations and terminal | #8 | pending | pending | pending |
 | M3 operator interface | #7 | pending | pending | pending |
 | M4 storage/scan/fetch | #11 | pending | pending | pending |

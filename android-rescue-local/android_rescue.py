@@ -615,31 +615,48 @@ def parse_devices(adb_bin: str) -> List[Tuple[str, str, str]]:
 
 
 def choose_device(adb_bin: str, requested: Optional[str]) -> str:
-    devices = parse_devices(adb_bin)
-    if requested:
-        for serial, state, _ in devices:
-            if serial == requested:
-                if state != "device":
-                    raise RuntimeError(f"Device {serial} is in state '{state}', not ready. Check the phone's ADB authorization prompt.")
-                return serial
-        raise RuntimeError(f"Requested ADB device not found: {requested}")
+    """Select a device through the centralized connection manager.
 
-    ready = [(s, d) for s, state, d in devices if state == "device"]
-    blocked = [(s, state) for s, state, _ in devices if state != "device"]
+    The CLI remains compatible with the historical interactive serial picker,
+    but a row in `adb devices` is no longer treated as proof of usability: the
+    manager performs a bounded shell round-trip before returning the serial.
+    """
+    from rescue_app.connection import ConnectionManager
+
+    manager = ConnectionManager(adb_bin)
+    devices = manager.scan(verify_active=False)
+    if requested:
+        if manager.connect(requested):
+            return requested
+        raise RuntimeError(f"Device {requested} is not ready: {manager.detail}")
+
+    ready = [d for d in devices if d.adb_state == "device"]
+    blocked = [(d.serial, d.adb_state) for d in devices if d.adb_state != "device"]
     if not ready:
         detail = ", ".join(f"{s}({st})" for s, st in blocked) or "none"
-        raise RuntimeError(f"No authorized ADB device is ready. Other states: {detail}")
+        raise RuntimeError(
+            "No authorized ADB device passed discovery. Other states: "
+            + detail
+            + ". Unlock the phone, approve authorization if prompted, and check USB debugging/local network reachability."
+        )
     if len(ready) == 1:
-        return ready[0][0]
+        serial = ready[0].serial
+        if manager.connect(serial):
+            return serial
+        raise RuntimeError(f"Device {serial} failed verification: {manager.detail}")
     if not sys.stdin.isatty():
-        raise RuntimeError("Multiple ADB devices are connected. Re-run with --serial DEVICE_SERIAL.")
-    print("Multiple authorized devices are connected:")
-    for i, (serial, details) in enumerate(ready, 1):
-        print(f"  {i}. {serial}  {details}")
+        raise RuntimeError("Multiple ADB devices are connected. Re-run with --serial DEVICE_SERIAL; active work is never switched implicitly.")
+    print("Multiple authorized devices are connected; choose explicitly:")
+    for i, device in enumerate(ready, 1):
+        details = " ".join(x for x in [device.model, device.device, device.transport_id] if x)
+        print(f"  {i}. {device.serial}  {details}")
     while True:
         choice = input("Select device number: ").strip()
         if choice.isdigit() and 1 <= int(choice) <= len(ready):
-            return ready[int(choice) - 1][0]
+            serial = ready[int(choice) - 1].serial
+            if manager.connect(serial):
+                return serial
+            raise RuntimeError(f"Device {serial} failed verification: {manager.detail}")
 
 
 def require_authorization(noninteractive_ok: bool) -> None:
