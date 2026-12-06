@@ -6,14 +6,15 @@ import time
 import unittest
 from pathlib import Path
 
-from rescue_app.operations import OperationManager, OperationState
+from rescue_app.operations import OperationManager, OperationState, TERMINAL_STATES
 
 
 def wait_state(manager, op, states, timeout=5):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if op.state in states:
-            return True
+            if op.state not in TERMINAL_STATES or op.worker is None or not op.worker.is_alive():
+                return True
         time.sleep(0.02)
     return False
 
