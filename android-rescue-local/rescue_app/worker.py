@@ -61,7 +61,9 @@ def run(args) -> int:
             args.remote = list(args.remote or []) + [str(x) for x in listed]
         finally:
             try:
-                list_path.unlink()
+                approved_dir = (Path.home() / "Library" / "Application Support" / "AndroidRescue" / "transfer-requests").resolve()
+                if list_path.resolve().parent == approved_dir and list_path.suffix == ".json":
+                    list_path.unlink()
             except OSError:
                 pass
     engine, adb, db, case, logger, identity = prepare_context(
