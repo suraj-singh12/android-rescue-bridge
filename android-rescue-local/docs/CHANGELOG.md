@@ -9,3 +9,5 @@
 - Hardened transfer staging, atomic promotion, truthful progress and verified file-level resume.
 - Added operation-aware Rescue History, advanced-operation disclosures and redacted diagnostics.
 - Added unsigned local macOS app-bundle build tooling and consolidated operator documentation.
+- Closure hardening added stateful full-stack validation, implementation-audit regression fixes, bounded source-side checksum verification and quantitative synthetic performance validation.
+- Documentation closure added repository/project onboarding, contributor development guidance, comprehensive operator/testing guidance and documentation audit evidence.

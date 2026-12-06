@@ -1,16 +1,52 @@
 # Android Rescue Bridge
 
-Two complementary tools for authorized Android data rescue and remote support from macOS. Built on Android Debug Bridge (ADB), with optional scrcpy screen control.
+Android Rescue Bridge is a macOS-centered repository for **authorized** Android rescue and device-support workflows. It contains two deliberately separate products:
 
-| Tool | Purpose | Get started |
+| Project | Purpose | Status |
 | --- | --- | --- |
-| **Android Rescue Local** | Save accessible phone files to your Mac over USB or local Wi-Fi. Includes selective copying, resumable sessions, integrity checks and acquisition reports. | [Local guide](android-rescue-local/README.md) |
-| **Android Rescue Remote** | Reach an authorized phone across networks through a self-hosted TLS relay, then use ADB or scrcpy from your Mac. | [Remote guide](android-rescue-remote/README.md) |
+| [Android Rescue Local](android-rescue-local/README.md) | Local loopback operator workbench and compatibility CLI for preserving ADB-readable data on a Mac | Inspection candidate on `dev`; synthetic/stateful validation only, physical-device acceptance pending |
+| [Android Rescue Remote](android-rescue-remote/README.md) | Self-hosted remote-access bridge and Android agent prototype | Separate prototype scope; not part of the Local closure validation |
 
-Use **Local** to collect data. Use **Remote** to establish a distant connection. They are separate projects; their combined workflow has not yet been verified end to end.
+Use **Local** when the device is connected by USB or reachable local wireless ADB. Use **Remote** only for its separately documented authorized remote-access workflow. The projects are not currently validated as one end-to-end composition.
 
-Both require Android's normal ADB authorization. Neither bypasses screen locks, encrypted vaults or app protections, and neither provides a complete phone clone.
+## Quick start — Android Rescue Local
 
-Implementation details: [Local architecture](android-rescue-local/ARCHITECTURE.md) · [Remote architecture](android-rescue-remote/ARCHITECTURE.md).
+```bash
+brew install --cask android-platform-tools
+brew install scrcpy   # optional
+cd android-rescue-local
+./android-rescue.command
+```
 
-**Status:** Local has synthetic regression coverage; real-device acceptance remains pending. The remote Android app still requires build and device validation.
+The launcher opens a local browser workspace at a loopback address with a random per-launch token. Connect an authorized Android device, approve Android's normal debugging prompt, choose a case and start a targeted, selective or broad rescue operation.
+
+Detailed entry points:
+
+- [Operator installation](android-rescue-local/docs/INSTALLATION.md)
+- [Operator guide](android-rescue-local/docs/USER_GUIDE.md)
+- [Project understanding](android-rescue-local/docs/PROJECT_UNDERSTANDING.md)
+- [Architecture](android-rescue-local/ARCHITECTURE.md)
+- [Testing and evidence rules](android-rescue-local/docs/TESTING.md)
+- [Performance evidence](android-rescue-local/docs/PERFORMANCE.md)
+- [Contributor guide](android-rescue-local/docs/DEVELOPMENT.md)
+
+## Safety and authorization boundaries
+
+Both tools require normal device-owner authorization. Neither bypasses screen locks, encrypted vaults, Android sandboxing, Private Space/Secure Folder, hardware-backed keys or app authentication. Android Rescue Local does not expose ADB as an internet-facing service and does not implement stealth collection, credential extraction or hidden background access.
+
+Recovered data can be highly sensitive. Case directories, device logs, personal path inventories and real diagnostics must never be committed to this repository.
+
+## Validation position
+
+The current Local inspection candidate has:
+
+- 54/54 local regression tests passing on the integrated post-performance `dev` tree;
+- a stateful full-stack ADB simulation harness;
+- quantitative synthetic performance/stress evidence;
+- scoped source-side checksum verification with explicit status boundaries.
+
+The inspection environment had no Android emulator or physical device. Therefore all current connected evidence is **stateful simulator evidence**, not physical-device evidence. Hardware transport, OEM behavior, real Android permission prompts and physical throughput remain owner acceptance items listed in [TESTING.md](android-rescue-local/docs/TESTING.md).
+
+## Contributing
+
+Read the repository instructions in [AGENTS.md](AGENTS.md), then the local project instructions in [android-rescue-local/AGENTS.md](android-rescue-local/AGENTS.md). The closure programme uses issue-specific branches targeting `dev`; do not commit directly to or merge into `main`.

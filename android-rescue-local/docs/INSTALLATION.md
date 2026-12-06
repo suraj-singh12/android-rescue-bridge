@@ -4,7 +4,7 @@
 
 - macOS on Apple Silicon or Intel (the operator workspace is Python/macOS portable; Apple Silicon is supported)
 - Python 3.9 or newer at `/usr/bin/python3` or on `PATH`
-- Android platform-tools providing `adb` on `PATH`; Homebrew install: `brew install android-platform-tools`
+- Android platform-tools providing `adb` on `PATH`; Homebrew install: `brew install --cask android-platform-tools`
 - Optional `scrcpy` only for interactive screen control: `brew install scrcpy`
 - An authorized Android device with USB debugging or wireless debugging enabled
 

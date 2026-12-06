@@ -1,22 +1,119 @@
-# Testing
+# Testing and validation
 
-Run all local checks from `android-rescue-local`:
+This document defines how Android Rescue Local is validated and how evidence must be labelled. It is the authoritative testing guide; historical notes in other documents do not supersede it.
+
+## Evidence labels
+
+| Label | Permitted claim |
+| --- | --- |
+| Unit/synthetic | Code behavior against local fixtures only |
+| Stateful simulator | Complete local application stack exercised through a host-backed simulated ordinary-ADB command surface |
+| Emulator | Android emulator behavior; currently unavailable in the inspection environment |
+| Physical device | Authorized real-device behavior; the only valid evidence for transport, hardware throughput, Android permission prompts and OEM behavior |
+
+Never present unit, synthetic or stateful simulator results as emulator or physical-device results.
+
+## Fast local regression suite
+
+From `android-rescue-local`:
 
 ```bash
 python3 -B -m unittest discover -s tests -v
-python3 -B -m py_compile rescue_app/*.py android_rescue.py
-bash -n android-rescue.command scripts/build_macos_app.sh
 ```
 
-The tests use synthetic ADB fixtures and do not contact a physical phone. They cover connection state, operation lifecycle, cancellation, retry, journal recovery, terminal behavior, storage parsing/navigation, acquisition state, collision handling and workspace UI regression markers.
+Current integrated closure baseline: **54/54 tests passed** on the post-performance-merge `dev` tree. The suite includes:
 
-Physical-device validation requires an authorized device and must be labelled as such. Emulator or mock evidence must never be represented as physical-device evidence.
+- connection parsing, shell-round-trip verification, multiple-device selection, unauthorized state, wireless endpoint verification, identity mismatch and redacted diagnostics;
+- operation scheduling, bounded concurrency, cancellation isolation, subprocess output backpressure, crash/interruption journal restoration and manual retry;
+- terminal lifecycle, independent sessions, Ctrl-C isolation, scrollback/history/search, resize support, UTF-8 incremental decoding and ANSI sanitization;
+- workspace UI regression markers, humanized errors, storage navigation confinement, scan batching/cancellation and terminal controls;
+- storage shallow listing metadata and batched metadata fallback;
+- acquisition registration, exact path mapping, collisions, copy retries, local verified resume, archive truncation/interruption, provider failure reporting and final manifest consistency;
+- SQLite migration for verification columns;
+- bounded source checksum verification statuses and retry behavior after verification failure;
+- stateful full-stack acceptance smoke and device-identity refusal before worker start;
+- reduced stateful performance harness regression.
 
-
-## Performance validation
+## Syntax and packaging checks
 
 ```bash
-python3 scripts/run_performance_validation.py --output /tmp/android-rescue-performance
+python3 -B -m py_compile rescue_app/*.py android_rescue.py
+bash -n android-rescue.command scripts/build_macos_app.sh
+./scripts/build_macos_app.sh /tmp/android-rescue-app-build
 ```
 
-This is stateful simulator evidence only. See `PERFORMANCE.md` for measurements and interpretation limits.
+The resulting bundle is unsigned/unnotarized. A successful build is packaging evidence only, not distribution or Gatekeeper acceptance evidence.
+
+## Stateful full-stack acceptance
+
+```bash
+python3 scripts/run_stateful_acceptance.py --output /tmp/android-rescue-stateful-evidence
+```
+
+The harness launches the real loopback workspace and acquisition worker path while putting the stateful simulated `adb` executable first in `PATH`. It covers initial/repeat verified connection, storage browsing, scanning/searching, concurrent scans/transfers, targeted file/folder fetch, independent terminals, interruption/closure, navigation during operations, disconnection/reconnection, retry/resume, copied-data checks, reports, Rescue History and successful/unsuccessful workflows.
+
+Read `STATEFUL_SIMULATION.md` for the exact boundary. The simulator uses the host filesystem and does not test USB/wireless transport, Android authorization UX, real permissions, OEM shell behavior, source immutability or physical throughput.
+
+## Quantitative performance validation
+
+Reduced smoke used in regression tests:
+
+```bash
+python3 scripts/run_performance_validation.py \
+  --output /tmp/android-rescue-perf-small \
+  --catalog-files 300 --small-files 20 --large-mib 4
+```
+
+Full synthetic profile:
+
+```bash
+python3 scripts/run_performance_validation.py --output /tmp/android-rescue-perf
+```
+
+Measured dimensions include scan duration/time-to-first-result, large-directory browsing, many-small-file and large-file transfer throughput, sustained/concurrent jobs, cancellation cleanup, queue behavior, peak memory/CPU sampling, worker-process cleanup and terminal responsiveness during transfer. Recorded results and interpretation limits are in `PERFORMANCE.md`. All throughput there is synthetic host-backed throughput.
+
+## Controlled failure injection and security checks
+
+The test suite and harness intentionally exercise:
+
+- unauthorized device rows and shell verification failure;
+- wrong-device identity before worker start;
+- simulated transport close/reconnect of the same identity;
+- scan cancellation and outside-root targeted fetch failure;
+- symlink alias pinning, same-root symlinked sources and outside-root symlink rejection;
+- whitespace-significant and control-character filenames;
+- corrupt local copies, missing files, legacy unverified rows and checksum mismatch;
+- interrupted archive payloads and stale manifests;
+- terminal interruption/closure without cross-session cancellation;
+- loopback host/origin constraints and token protection regression markers.
+
+The workspace must remain bound to loopback, require the per-launch token and reject non-loopback Host/Origin use. Do not expose ADB through a network relay in this product.
+
+## Database and migration checks
+
+Tests cover additive verification-column migration, case-state reopening, pending/done/error accounting, operation journal restoration and completion-state truthfulness. When changing schema, include migration coverage using a legacy database fixture and preserve existing case compatibility.
+
+## Packaging/installation checks
+
+The packaging test verifies that the build script declares unsigned prerequisites and that shell entrypoints parse. A physical installation check on a clean macOS user account remains part of owner acceptance because the inspection environment cannot prove Gatekeeper, Homebrew or first-run behavior universally.
+
+## Physical-device owner checklist
+
+Physical validation must be performed by the owner with an authorized device and labelled separately. Minimum checklist:
+
+1. Confirm `adb devices -l` shows the intended device and Android authorization is approved.
+2. Connect by USB; repeat by wireless debugging if in scope.
+3. Verify device identity in the workspace and test explicit selection with only one device attached.
+4. Browse a small known directory; compare names, sizes and modified times manually.
+5. Scan a small test tree; cancel a scan once and confirm it is reported partial.
+6. Fetch one small file, one folder and one deliberately unavailable path; verify content, reports and failure visibility.
+7. Start a larger transfer and use a terminal concurrently; interrupt only the terminal command.
+8. Open a second terminal, navigate in the UI, close one terminal and confirm the other survives.
+9. Disconnect/reconnect the same device and confirm reconnection state; do not substitute another device.
+10. Interrupt a transfer, resume it and verify completed files are skipped while corrupt/missing files are recopied.
+11. Review Rescue History, source-verification statuses and failure reports.
+12. Measure physical throughput separately; do not reuse synthetic performance numbers.
+13. Test shutdown/restart behavior and confirm no orphan worker processes remain after controlled cancellation.
+14. Test the packaged `.command` bundle from a clean user-facing install location.
+
+Record date, device model, Android version/build, transport, host macOS version, candidate commit SHA and command/log artifacts for every physical run.

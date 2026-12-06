@@ -1,78 +1,99 @@
-# Android Rescue for macOS architecture
+# Android Rescue Local architecture
 
 ## Purpose and boundaries
 
-Rescue ADB-readable data from an authorized Android phone into an organized Mac case directory. This tool orchestrates ordinary ADB commands; it does not implement a remote relay, Android app, rooting, deleted-file recovery or a full-device restore system.
+Android Rescue Local preserves data that ordinary, authorized ADB can read from an Android device into an organized macOS case directory. It orchestrates documented ADB behavior; it is not a remote relay, Android service, rooting system, lock bypass, deleted-file recovery tool, forensic imager or full-device restore product.
 
-USB and already reachable wireless ADB devices work through the same serial-based interface. `--pair` and `--connect` invoke Android's normal wireless pairing/connection commands. Local Wi-Fi/hotspot use needs no internet. A separately established Rescue Bridge endpoint could be selected with `--serial 127.0.0.1:15555`; that composition has not been tested in this review.
+USB and already reachable wireless ADB endpoints use the same serial-scoped interface. `--pair` and `--connect` invoke Android's normal wireless pairing/connection commands. Compatibility with a separately established Rescue Bridge endpoint is preserved in principle, but that composition is outside current validated scope.
 
-## Files and dependencies
+## Component map
 
-| File/component | Responsibility |
+| Component | Responsibility |
 | --- | --- |
-| `android-rescue.command` | Locate the adjacent script, add common Homebrew paths and forward arguments to Python |
-| `android_rescue.py` | Standard-library Python compatibility CLI and acquisition engine, currently version 2.1.1 |
-| `rescue_app/connection.py` | Centralized explicit connection state, device verification, identity binding, bounded reconnection and redacted diagnostics |
-| `rescue_app/operations.py` | Bounded concurrent operation scheduler, cancellation/pause support, subprocess supervision, output backpressure and operation journal |
-| `rescue_app/terminal.py` | Independent PTY-backed interactive shell sessions with scrollback, Ctrl-C isolation, resizing and safe host output rendering |
-| `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the proven acquisition engine |
-| `rescue_app/storage.py` | ADB storage browsing, shallow listing, incremental scanning and cancellation-friendly result streaming |
-| `rescue_app/webapp.py` / `rescue_app/web_ui.py` | Loopback-only operator workspace, per-launch token protection, JSON control API and embedded offline UI |
-| `Adb` | Serial-scoped subprocess commands, directory probes, NUL-delimited scans, pulls and transfer timeout wrappers |
-| `StateDB` | Local SQLite WAL state for storage files and APK artifacts |
-| Discovery/selection functions | Find readable roots, index paths, filter extensions/subtrees and register destinations |
-| Acquisition functions | Batched storage copies, individual retries, APK copies, run-as archives, provider exports and diagnostics |
-| Report functions | SHA-256 manifests, path mappings, failure CSV and human-readable summary |
+| `android-rescue.command` | Locate the adjacent project, add common Homebrew paths and launch the workspace or forward CLI arguments |
+| `android_rescue.py` | Standard-library compatibility CLI and acquisition engine (reported engine version remains `2.1.1` for CLI compatibility) |
+| `rescue_app/connection.py` | Explicit connection state, device verification, identity binding, bounded reconnection and redacted diagnostics |
+| `rescue_app/operations.py` | Bounded concurrent operation scheduler, cancellation/pause support, process-group supervision, output backpressure and operation journal |
+| `rescue_app/terminal.py` | Independent PTY-backed shells with scrollback, command history/search support, Ctrl-C isolation, resizing and safe host rendering |
+| `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
+| `rescue_app/storage.py` | ADB storage browsing, shallow listing, batched metadata, incremental scanning and cancellation-friendly result streaming |
+| `rescue_app/webapp.py` / `rescue_app/web_ui.py` | Loopback-only token-protected workspace API and embedded offline browser UI |
+| `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |
+| `StateDB` | SQLite WAL state for storage files, app artifacts, integrity and verification metadata |
+| Discovery/selection/acquisition functions | Find readable roots, index paths, register exact destinations, copy files/APKs/app archives/providers/metadata/diagnostics |
+| Report functions | Local SHA-256 manifests, path mappings, failures, source-verification reports and human-readable summaries |
 
-Requires Python 3 and external `adb`; `scrcpy` is optional. There are no third-party Python imports. The launcher itself does not install prerequisites or establish a relay.
+Python uses only the standard library. External executables are `adb` and optional `scrcpy`.
 
-## Session flow
+## Operator workspace trust model
 
-1. Parse CLI options and obtain authorization confirmation (or explicit `--authorized`). Start ADB; optionally pair/connect; select one authorized device through the centralized connection manager. A device row alone is insufficient: selection requires a bounded shell round-trip, and multiple devices require explicit operator choice.
-2. Read device identity, create or reopen a case and open its SQLite database. Resume compares available build fingerprint, hardware serial and model; explicit `--force-resume` overrides mismatches.
-3. Choose Auto or Selective mode. Optionally launch scrcpy independently.
-4. Discover readable emulated/user-profile and removable-storage roots. Resolve canonical paths to avoid duplicate aliases.
-5. Register selected files, assign local paths, copy, and commit status after batches/individual attempts.
-6. Generate requested exports/manifests and final path map, failures report, summary and acquisition metadata. On interruption, commit resumable state and write reports where possible.
+The initial Tkinter shell was abandoned after deviceless macOS inspection showed Tk text content failing to render even in a minimal reproduction. The replacement is a standard-library loopback web application: Python owns state and privileged subprocess work; the browser is only a rendering/control surface.
 
-Auto collects metadata, all discovered readable storage, selected APK coverage (all by default), permitted private app archives, best-effort provider queries, a bugreport and local hashes, subject to flags.
+The server binds to `127.0.0.1`, uses a random per-launch token, validates loopback Host/Origin values and does not expose ADB to the network. It is not a relay. Closing a browser tab does not inherently stop worker processes; authoritative lifecycle state is in the operation manager.
 
-Selective mode lets the operator prioritize photos, videos, audio, documents, downloads, messaging media, archives, APKs, permitted app data, providers, metadata or diagnostics. A manual browser copies chosen files/subtrees. Its extension catalog is cached in memory; Refresh clears it so new exports can be found. The catalog and copy queues are not fully memory-bounded for very large collections.
+## Connection and identity flow
 
-## Copy and resume mechanism
+1. Discover `adb devices -l` rows without treating a row alone as connectivity.
+2. Require explicit selection when multiple devices are present.
+3. Verify the selected endpoint with a bounded ordinary shell round trip.
+4. Capture available build fingerprint, hardware serial and model.
+5. Bind case resume and worker start to that identity. A mismatch refuses to bind new work rather than silently transferring responsibility to another device.
+6. Reconnection is bounded and explicit. Existing terminal input/history is not automatically replayed after transport loss.
 
-`storage_files` is keyed by storage-root label and remote path. `app_artifacts` is keyed by kind, package and remote path. Both record local destination, pending/done/error, error text and update time. An additive `file_integrity` table records each successfully copied local file’s size and SHA-256 without changing the existing tables.
+## Operation execution model
 
-Storage transfers group paths by local parent and copy up to 32 files per ADB invocation. Failed batches retry individually. Files with collision-renamed basenames use exact destination pulls. SQLite's case-insensitive destination lookup handles common filename case collisions by adding a stable source-path-derived suffix; this is not a guarantee against every directory/Unicode filesystem collision.
+Substantial acquisitions run in isolated worker subprocesses. The scheduler bounds concurrent workers, tracks queued/running/completed/failed/cancelled states, captures bounded output and writes a crash-safe journal. Cancellation targets the selected process group only. Completed operations are not restored as interrupted after clean shutdown; genuinely interrupted operations remain truthful and retryable.
 
-On resume, done rows are skipped only when the local file matches its saved size and SHA-256. Missing, modified or legacy unverified files are recopied. There is no byte-offset resume or source-change detection; the integrity baseline describes local content after successful ADB transfer, not a source-side checksum. Resume is continuing a live collection, not synchronizing a mirror or restoring an atomic snapshot.
+Targeted-fetch path manifests are retained in operation state so queued/retried operations preserve the operator's exact selections. A retry starts the operation again, but file state prevents already verified completed files from being copied again.
 
-When usable `find -print0` is unavailable, Auto/all-storage can fall back to a recursive ADB pull. That fallback does not populate per-file SQLite status/path mappings, so its completeness is explicitly reported as unverified. Partial or failed scans are recorded as operation errors even when usable discovered files are copied.
+Independent terminals are separate PTY processes rather than operation workers. Ctrl-C affects only the foreground command in that shell.
+
+## Storage browsing and scanning
+
+Shallow browsing resolves canonical storage aliases, prevents parent navigation outside the storage root and returns bounded browser rows. Metadata collection uses one shell round trip for batches of up to 100 paths when supported, falling back to per-entry metadata without losing kind/size/modified fields. Names are carried positionally or with control delimiters so whitespace/control characters are not corrupted.
+
+Recursive scans stream results incrementally, expose time-to-first-result/duration in the UI and can be cancelled. Cancelled scans are partial. Browser display is capped even when the scan catalog is larger; filtering/search is the intended large-catalog interaction.
+
+## Copy, staging and resume mechanism
+
+`storage_files` is keyed by storage-root label and remote path. `app_artifacts` is keyed by kind, package and remote path. Rows record local destination, pending/done/error, error text and update time. Additive `file_integrity` records local size, SHA-256, verification status/details and optional bounded remote digest without replacing existing tables.
+
+Storage transfers group paths by local parent and copy up to 32 files per ADB invocation. Failed batches retry individually. Collision-renamed basenames use exact destination pulls. SQLite's case-insensitive destination lookup handles common filename case collisions by adding a stable source-path-derived suffix; exact evidence remains in remote-to-local mappings.
+
+Transfers use a `.staging` area and atomic promotion into final case paths. On resume, done rows are skipped only when the local file matches its saved size and SHA-256. Missing, modified, corrupt or legacy unverified files are recopied. Resume is file-level, not byte-offset continuation and not synchronization of a mirror.
+
+## Source and local verification
+
+Every recorded copied file receives local size/SHA-256 integrity state. In addition, when the device shell supports `sha256sum`, Android Rescue performs bounded best-effort source-side SHA-256 comparison before and after in-scope copies. Defaults are capped by file count and bytes; larger sets fall back to local verification.
+
+Statuses are deliberately distinct: `source-verified`, `locally-verified`, `source-unavailable`, `source-changed` and `verification-failed`. A checksum-mismatched copy is not marked done; it remains retryable. See `docs/SOURCE_VERIFICATION.md` for exact semantics and overhead. This is not immutable forensic acquisition and does not prove a live source remained unchanged outside the measurement interval.
+
+When usable `find -print0` is unavailable, broad acquisition can fall back to recursive ADB pull. That fallback lacks per-file indexing and is explicitly reported as completeness-unverified.
 
 ## Other acquisition paths
 
-- APKs: query package paths and preserve base/split installers. These are not the user's app account/session data.
-- Private data: test third-party packages with `run-as`; archive only those Android permits, normally debuggable apps. Archives use `.partial` staging, full member/payload TAR reads and atomic promotion. Resume requires a completion receipt with matching size and SHA-256; old or interrupted archives are retried.
-- Providers: text queries for call logs, SMS, MMS records, phone contacts and calendar events; permissions vary. MMS queries do not themselves download every attachment.
-- Bugreport: optional Android diagnostic export, potentially large and sensitive.
-- scrcpy: independent screen viewing/control for legitimate unlock/export work. The tool leaves it running at acquisition exit. scrcpy deploys/runs its own phone-side server; this is not hardware write blocking.
+- APKs: query package paths and preserve base/split installers. These are not app account/session data.
+- Private data: use `run-as` only where Android permits it, normally debuggable apps. Archives use `.partial` staging, full member/payload reads and completion receipts.
+- Providers: best-effort call log, SMS, MMS, contacts and calendar queries; permissions vary and denials are explicit.
+- Bugreport: optional large sensitive Android diagnostic export.
+- scrcpy: independent interactive screen control for legitimate unlock/export workflows. It can change device state and is not write blocking.
 
-## Output and interpretation
+## Output and failure interpretation
 
-Default base: `~/AndroidRescue`; each case contains `storage/`, `apps/`, `providers/`, `metadata/`, `bugreport/`, `manifests/`, `reports/`, `logs/` and `.state/rescue.sqlite3`.
+Default output base is `~/AndroidRescue`. Cases contain `storage/`, `apps/`, `providers/`, `metadata/`, `bugreport/`, `manifests/`, `reports/`, `logs/` and `.state/rescue.sqlite3` as applicable.
 
-SHA-256 hashes describe local files at hashing time; they are not a source-versus-copy verification. Final hashing occurs after acquisition metadata is finalized. Interrupted/failed sessions remove stale manifests. Reports include SQLite file errors and current-run operation errors for incomplete scans and failed requested exports. Open items produce an error completion status and exit code 2. Android access restrictions still bound discovery; completion does not mean a physical image or universal recovery.
+Final manifests are generated after acquisition metadata is finalized; interrupted/failed sessions remove stale manifests. Reports include SQLite file errors and current-run operation errors for incomplete scans and failed exports. Open items produce a non-clean completion state. Completion means the requested ordinary-ADB workflow reached its recorded end state; it does not mean physical imaging, universal recovery or complete application state transfer.
 
-Android sandboxing, locked profiles, vaults and hardware-bound keys remain effective. This cannot clone a phone's authenticated state into another phone/emulator. Keep the source until important recovered files have been opened and checked independently.
+Android sandboxing, locked profiles, encrypted vaults and hardware-bound keys remain effective. Keep the source device until critical recovered files are opened and checked independently.
 
-## Operator workspace shell
+## Persistence and privacy
 
-M0 originally selected Tkinter for a lightweight desktop shell. During M3 deviceless inspection on the target macOS host, Tk `Label`/`Text` content did not render at all while native buttons did, making a terminal and evidence-oriented workspace untrustworthy. The implementation therefore pivoted to a standard-library local web application: the Python backend owns connection, operation, storage and terminal state; the browser supplies a robust accessible rendering surface. This preserves the no-third-party-dependency constraint and avoids exposing a service: the server binds only to `127.0.0.1`, requires an unguessable per-launch token and is not a remote relay. The pivot is recorded as a correction to the initial architecture decision rather than hidden compatibility debt.
+Case state uses SQLite WAL so interruption does not depend on a final in-memory flush. Workspace operation journals are local JSON state. Diagnostics redact device serials and sensitive values where practical, but operators remain responsible for protecting case output. Real personal case data must not enter source control or synthetic test fixtures.
 
-Worker acquisitions are independent subprocesses. The operation manager bounds concurrency and captures bounded output; terminals are separate PTY processes. The browser is only a control/display surface, so closing a tab does not kill already running worker processes. Closing the Python server does shut down terminals and operation management.
+## Performance architecture
 
-## Validation evidence
+Scalability depends on bounded browser rows, incremental scan streaming, batched shell metadata, grouped ADB pulls, worker concurrency limits and bounded output capture. Quantitative stateful-simulator measurements and known limits are maintained in `docs/PERFORMANCE.md`; physical throughput requires device evidence.
 
-The README records historical simulated checks for selective copying, resume, subtree acquisition, filename collisions and child-process timeouts. Those checks were not rerun as part of this documentation task.
+## Current validation summary
 
-On 2026-10-21 this review read all three supplied files and checked Python syntax, CLI help/version and launcher shell syntax. No acquisition, real-device test or parent-relay integration was performed. A synthetic regression suite was subsequently added under `tests/`. Nine tests passed for the v2.1.1 reliability fixes, covering corrupt/legacy resume, archive interruption/truncation, failed scans and provider exports, and finalized checksum consistency. Real-device acceptance remains outstanding.
+The integrated closure `dev` tree passes 54/54 local tests after the performance merge. Stateful acceptance and performance evidence use the host-backed simulator and are clearly labelled synthetic. No emulator or physical-device validation was available in the inspection environment. See `docs/TESTING.md` for exact reproduction commands and the physical-device owner checklist.
