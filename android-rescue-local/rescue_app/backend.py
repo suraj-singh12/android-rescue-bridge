@@ -51,7 +51,7 @@ def prepare_context(
         mismatches = [
             f"{key}: connected identity changed before worker start"
             for key, wanted in expected.items()
-            if wanted and identity.get(key) and identity.get(key) != wanted
+            if wanted and identity.get(key) != wanted
         ]
         if mismatches:
             raise RuntimeError("Device identity changed before operation start; refusing to bind work to a different device")

@@ -52,6 +52,7 @@ class StatefulAcceptanceHarnessTest(unittest.TestCase):
                 "ANDROID_RESCUE_SIM_ROOT": str(root),
                 "ANDROID_RESCUE_SIM_STATE": str(root / "sim-state.json"),
                 "ANDROID_RESCUE_EXPECTED_FINGERPRINT": "different-build",
+                "ANDROID_RESCUE_SIM_EMPTY_PROPS": "1",
             }
             from rescue_app.backend import prepare_context
             with patch("rescue_app.backend.shutil.which", return_value=str(fake)), patch.dict(os.environ, env):

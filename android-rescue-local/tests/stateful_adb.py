@@ -102,6 +102,8 @@ def extract_quoted_path(command: str) -> str:
 
 
 def prop_value(key: str) -> str:
+    if os.environ.get("ANDROID_RESCUE_SIM_EMPTY_PROPS") == "1":
+        return ""
     return PROPS.get(key, "")
 
 
