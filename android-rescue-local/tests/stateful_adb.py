@@ -51,7 +51,7 @@ def fail(msg: str, rc: int = 1) -> int:
 
 
 def host_path(remote: str) -> Path:
-    remote = remote.strip()
+    remote = remote
     aliases = ("/storage/emulated/0", "/sdcard", "/storage/self/primary")
     for alias in aliases:
         if remote == alias or remote.startswith(alias + "/"):

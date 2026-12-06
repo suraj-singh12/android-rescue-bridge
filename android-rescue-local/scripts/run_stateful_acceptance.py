@@ -38,6 +38,7 @@ def make_fixture(root: Path, small_files: int = 180) -> None:
         (sd / rel).mkdir(parents=True, exist_ok=True)
     (sd / "Documents" / "report.txt").write_text("synthetic incident report\n" * 80, encoding="utf-8")
     (sd / "Documents" / "notes for operator.txt").write_text("path with spaces\n", encoding="utf-8")
+    (sd / "Documents" / "trailing-name.txt ").write_text("filename ending in space\n", encoding="utf-8")
     (sd / "DCIM" / "Camera" / "photo one.jpg").write_bytes(b"JPEGSIM" + bytes(range(256)) * 40)
     (sd / "DCIM" / "Camera" / "Photo One.JPG").write_bytes(b"collision-case-variant")
     (sd / "Downloads" / "large-video.mp4").write_bytes(os.urandom(4 * 1024 * 1024))
@@ -141,7 +142,7 @@ def main() -> int:
 
         # Concurrent scan and targeted transfer; query application state while both are active.
         scan = req("POST", "/api/scan/start", {"path": "/storage/emulated/0"})
-        transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt", "--remote", "/sdcard/DCIM/Camera"]})
+        transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt", "--remote", "/sdcard/Documents/trailing-name.txt ", "--remote", "/sdcard/DCIM/Camera"]})
         mid = state()
         note("concurrent-submission", scan_id=scan["id"], transfer_id=transfer["id"], operations_seen=len(mid["operations"]))
         scan_op = wait_op(scan["id"])
@@ -157,6 +158,7 @@ def main() -> int:
             raise AssertionError("Rescue History did not expose the completed case")
         case = Path(cases[0]["path"])
         copied = case / "storage" / "user_0_primary" / "Documents" / "report.txt"
+        trailing_copied = case / "storage" / "user_0_primary" / "Documents" / "trailing-name.txt "
         source = fixture / "device" / "sdcard" / "Documents" / "report.txt"
         copied_hash = sha256(copied)
         source_hash = sha256(source)
@@ -164,6 +166,8 @@ def main() -> int:
         note("copied-data-verification", copied=str(copied), source_sha256=source_hash, copied_sha256=copied_hash, match=copied_hash == source_hash, collision_entries=len(list(collision_copy.glob('*'))))
         if copied_hash != source_hash:
             raise AssertionError("copied report hash mismatch")
+        if not trailing_copied.is_file():
+            raise AssertionError("targeted file whose name ends in a space was not copied")
 
         # Multiple independent terminals while other state remains inspectable.
         t1 = req("POST", "/api/terminal/new", {})["id"]
