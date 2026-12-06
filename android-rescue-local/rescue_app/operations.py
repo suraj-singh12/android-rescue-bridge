@@ -15,6 +15,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Deque, Dict, Optional, Sequence
 
+from rescue_app.terminal import INCOMPLETE_CSI_TAIL_RE, sanitize_output
+
 
 class OperationState(str, Enum):
     QUEUED = "queued"
@@ -50,6 +52,7 @@ class Operation:
     attempt: int = 0
     output_tail: str = ""
     output_truncated: bool = False
+    output_escape_pending: str = field(default="", repr=False)
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
     process: Optional[subprocess.Popen] = field(default=None, repr=False)
     worker: Optional[threading.Thread] = field(default=None, repr=False)
@@ -421,6 +424,16 @@ class OperationManager:
                 pass
 
     def _append_output(self, op: Operation, chunk: str) -> None:
+        raw = op.output_escape_pending + chunk
+        incomplete = INCOMPLETE_CSI_TAIL_RE.search(raw)
+        if incomplete:
+            op.output_escape_pending = incomplete.group(0)[:4096]
+            raw = raw[: incomplete.start()]
+        else:
+            op.output_escape_pending = ""
+        chunk = sanitize_output(raw)
+        if not chunk:
+            return
         with self._lock:
             combined = op.output_tail + chunk
             if len(combined) > self.output_limit:
