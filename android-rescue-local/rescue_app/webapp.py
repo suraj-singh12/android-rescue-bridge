@@ -210,7 +210,12 @@ class RescueServer:
         env = {"PYTHONPATH": str(LOCAL_ROOT)}
         op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd, case_path=requested_case, env=env)
         if "--remote-list" in extra:
-            self.transfer_manifests[op.id] = extra[extra.index("--remote-list") + 1]
+            manifest_text = extra[extra.index("--remote-list") + 1]
+            self.transfer_manifests[op.id] = manifest_text
+            try:
+                op.progress["remote_paths"] = json.loads(Path(manifest_text).read_text(encoding="utf-8"))
+            except Exception:
+                op.progress["remote_paths"] = []
         return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
@@ -396,14 +401,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.start_scan(str(data.get("path") or "/sdcard")))
             elif path == "/api/scan/cancel":
                 app.cancel_scan(); self.json({"ok": True})
-            elif path in ("/api/operation/cancel", "/api/operation/pause", "/api/operation/resume"):
+            elif path in ("/api/operation/cancel", "/api/operation/pause", "/api/operation/resume", "/api/operation/retry"):
                 opid = str(data.get("id") or "")
                 if path.endswith("cancel"):
                     ok = app.ops.cancel(opid)
                 elif path.endswith("pause"):
                     ok = app.ops.pause(opid)
-                else:
+                elif path.endswith("resume"):
                     ok = app.ops.resume(opid)
+                else:
+                    op = app.ops.get(opid)
+                    cmd = list((op.progress.get("command") if op else []) or [])
+                    if "--remote-list" in cmd:
+                        idx = cmd.index("--remote-list") + 1
+                        manifest = Path(cmd[idx])
+                        paths = (op.progress.get("remote_paths") if op else None) or []
+                        manifest.parent.mkdir(parents=True, exist_ok=True)
+                        manifest.write_text(json.dumps(paths), encoding="utf-8")
+                        app.transfer_manifests[opid] = str(manifest)
+                    ok = app.ops.retry(opid)
                 self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/terminal/new":
                 serial = app.require_serial()
