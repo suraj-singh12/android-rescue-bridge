@@ -427,7 +427,14 @@ class Handler(BaseHTTPRequestHandler):
                         manifest.parent.mkdir(parents=True, exist_ok=True)
                         manifest.write_text(json.dumps(paths), encoding="utf-8")
                         app.transfer_manifests[opid] = str(manifest)
-                    ok = app.ops.retry(opid)
+                    if op and op.case_path.startswith("case:"):
+                        conflict = any(
+                            other.id != opid and other.state in ACTIVE_STATES and other.case_path == op.case_path
+                            for other in app.ops.list()
+                        )
+                    else:
+                        conflict = False
+                    ok = False if conflict else app.ops.retry(opid)
                 self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/terminal/new":
                 serial = app.require_serial()
