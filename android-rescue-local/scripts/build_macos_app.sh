@@ -2,6 +2,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$ROOT/dist/Android Rescue Local.app}"
+if [ -e "$OUT" ] && [[ "$OUT" != *.app ]]; then
+  echo "Refusing to overwrite non-app-bundle path: $OUT" >&2
+  exit 2
+fi
 APP="$OUT/Contents"
 rm -rf "$OUT"
 mkdir -p "$APP/MacOS" "$APP/Resources"
@@ -10,7 +14,11 @@ cat > "$APP/MacOS/Android Rescue Local" <<'LAUNCH'
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../Resources"
-exec /usr/bin/python3 -m rescue_app.webapp
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+PYTHON_BIN="$(command -v python3 || true)"
+if [ -z "$PYTHON_BIN" ] && [ -x /usr/bin/python3 ]; then PYTHON_BIN=/usr/bin/python3; fi
+if [ -z "$PYTHON_BIN" ]; then echo "Python 3 is required" >&2; exit 1; fi
+exec "$PYTHON_BIN" -m rescue_app.webapp
 LAUNCH
 chmod +x "$APP/MacOS/Android Rescue Local"
 cat > "$APP/Info.plist" <<'PLIST'
