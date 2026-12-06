@@ -143,8 +143,16 @@ class RescueServer:
                     item["pending"] = int(data.get("pending_count") or 0)
                     item["operation"] = data.get("operation", "")
                     item["completed"] = data.get("completed", "")
-                    item["resumable"] = bool(item["pending"] or data.get("status") in {"interrupted", "failed", "complete_with_errors"})
-                    item["verification"] = "hash-manifest" if (case / "manifests" / "SHA256SUMS.txt").exists() else "not-run"
+                    item["resumable"] = bool(item["pending"] or item["failures"] or data.get("status") in {"interrupted", "failed", "complete_with_errors", "selective_complete_with_open_items"})
+                    manifest = case / "manifests" / "SHA256SUMS.txt"
+                    item["verification"] = "not-run"
+                    if manifest.exists():
+                        newest = 0.0
+                        for root_name in ("storage", "apps", "providers", "metadata", "bugreport"):
+                            root_dir = case / root_name
+                            if root_dir.exists():
+                                newest = max([newest] + [p.stat().st_mtime for p in root_dir.rglob("*") if p.is_file()])
+                        item["verification"] = "stale-hash-manifest" if newest > manifest.stat().st_mtime else "hash-manifest"
                     item["reports"] = sorted(p.name for p in (case / "reports").glob("*")) if (case / "reports").is_dir() else []
                 except Exception:
                     pass
@@ -315,10 +323,12 @@ class RescueServer:
     @staticmethod
     def redact_diagnostics(text: str) -> str:
         import re
-        text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}:\d+\b", "[endpoint-redacted]", text)
-        text = re.sub(r"\b[A-Za-z0-9._-]{8,}(?=:5555)\b", "[wireless-serial-redacted]", text)
-        text = re.sub(r"(emulator-\d+|[A-Z0-9]{8,})", "[serial-redacted]", text)
+        text = re.sub(r"\[[0-9A-Fa-f:]+\](?::\d+)?", "[endpoint-redacted]", text)
+        text = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b", "[endpoint-redacted]", text)
+        text = re.sub(r"\b[A-Za-z0-9._-]+:\d{2,5}\b", "[endpoint-redacted]", text)
+        text = re.sub(r"(?i)\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{8,}\b", "[identifier-redacted]", text)
         return text
+
 
     def shutdown(self):
         self.stop_event.set()
