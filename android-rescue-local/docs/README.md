@@ -13,5 +13,6 @@ Recommended reading order:
 9. `ADVANCED_OPERATIONS.md` — advanced operations, history and diagnostics
 10. `TESTING.md` — validation commands and evidence rules
 11. `STATEFUL_SIMULATION.md` — connected-workflow simulation boundary and reproduction
-12. `TROUBLESHOOTING.md` — operator recovery guidance
-13. `adr/` — architecture decision records
+12. `IMPLEMENTATION_AUDIT.md` — cross-layer closure audit, findings and constraints
+13. `TROUBLESHOOTING.md` — operator recovery guidance
+14. `adr/` — architecture decision records
