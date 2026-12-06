@@ -75,7 +75,17 @@ class RescueServer:
                     pass
             self.stop_event.wait(4.0)
 
+    def _refresh_worker_case_paths(self) -> None:
+        for op in self.ops.list():
+            if op.case_path.startswith("case:") or op.kind in {"storage-scan", "scrcpy"}:
+                continue
+            for line in op.output_tail.splitlines():
+                if line.startswith("Case: "):
+                    op.case_path = "case:" + line[6:].strip()
+                    break
+
     def state(self) -> Dict[str, Any]:
+        self._refresh_worker_case_paths()
         conn = self.conn
         active = conn.active_identity or {}
         device_label = None
@@ -140,7 +150,10 @@ class RescueServer:
     def submit_worker(self, action: str, extra=None):
         serial = self.require_serial()
         cmd = self.worker_command(action, extra)
-        requested_case = str(self.settings.get("active_case") or self.settings.get("case_name") or "").strip()
+        active_case = str(self.settings.get("active_case") or "").strip()
+        case_name = str(self.settings.get("case_name") or "").strip()
+        requested_case = "case:" + str(Path(active_case).expanduser().resolve()) if active_case else ("name:" + case_name if case_name else "")
+        self._refresh_worker_case_paths()
         active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
         if active_writes:
             raise ValueError("Another acquisition is already writing this case; wait for it or cancel it first")
