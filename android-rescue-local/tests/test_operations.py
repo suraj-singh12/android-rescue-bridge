@@ -1,4 +1,5 @@
 """Synthetic operation-engine tests; no Android device is contacted."""
+import json
 import sys
 import tempfile
 import time
@@ -88,6 +89,44 @@ class OperationTests(unittest.TestCase):
         self.assertIn(op.id, restored.operations)
         self.assertNotEqual(restored.operations[op.id].state, OperationState.COMPLETED)
         manager.shutdown()
+
+    def test_completed_concurrent_operations_are_not_restored_as_interrupted(self):
+        manager = self.make_manager(max_workers=2, max_per_device=2)
+        ops = [
+            manager.submit_process("diagnostic", "synthetic", f"quick-{idx}", [sys.executable, "-u", "-c", "print('ok')"])
+            for idx in range(2)
+        ]
+        for op in ops:
+            self.assertTrue(wait_state(manager, op, {OperationState.COMPLETED, OperationState.FAILED}))
+            self.assertEqual(op.state, OperationState.COMPLETED)
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            try:
+                journal = json.loads(manager.journal_path.read_text())
+                if all(journal.get(op.id, {}).get("state") == "completed" for op in ops):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.02)
+        restored = OperationManager(journal_path=manager.journal_path)
+        self.addCleanup(restored.shutdown)
+        self.assertTrue(all(restored.operations[op.id].state == OperationState.COMPLETED for op in ops))
+
+    def test_restored_failed_operation_preserves_failure_reason(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        journal = Path(tmp.name) / "operations.json"
+        journal.write_text(json.dumps({
+            "failed-op": {
+                "kind": "transfer", "device_serial": "synthetic", "description": "copy",
+                "state": "failed", "error": "destination disk full", "created_at": 1,
+                "progress": {}, "output_tail": "", "output_truncated": False,
+            }
+        }))
+        restored = OperationManager(journal_path=journal)
+        self.addCleanup(restored.shutdown)
+        self.assertEqual(restored.operations["failed-op"].state, OperationState.FAILED)
+        self.assertEqual(restored.operations["failed-op"].error, "destination disk full")
 
 
 if __name__ == "__main__":

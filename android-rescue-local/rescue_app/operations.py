@@ -104,6 +104,7 @@ class OperationManager:
         self.operations: Dict[str, Operation] = {}
         self._queue: Deque[str] = deque()
         self._lock = threading.RLock()
+        self._persist_lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
         self._shutdown = False
         self._scheduler = threading.Thread(target=self._schedule_loop, name="rescue-operation-scheduler", daemon=True)
@@ -406,11 +407,15 @@ class OperationManager:
 
     def _persist(self, op: Operation) -> None:
         try:
-            self.journal_path.parent.mkdir(parents=True, exist_ok=True)
-            records = {op_id: item.public_dict() for op_id, item in self.operations.items()}
-            tmp = self.journal_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
-            os.replace(tmp, self.journal_path)
+            # Snapshot and replace the journal as one serialized critical section.
+            # Without this ordering, two operations finishing together can write
+            # overlapping whole-file snapshots and an older snapshot can win.
+            with self._persist_lock:
+                self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+                records = {op_id: item.public_dict() for op_id, item in self.operations.items()}
+                tmp = self.journal_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(records, indent=2), encoding="utf-8")
+                os.replace(tmp, self.journal_path)
         except Exception:
             pass
 
@@ -437,7 +442,8 @@ class OperationManager:
             except ValueError:
                 old_state = OperationState.INTERRUPTED
             op.state = old_state if old_state in TERMINAL_STATES else OperationState.INTERRUPTED
-            if op.state == OperationState.INTERRUPTED:
+            op.error = str(raw.get("error", ""))
+            if op.state == OperationState.INTERRUPTED and not op.error:
                 op.error = "Application exited before this operation completed; inspect the case and retry eligible work"
             op.created_at = float(raw.get("created_at", time.time()))
             op.started_at = raw.get("started_at")
