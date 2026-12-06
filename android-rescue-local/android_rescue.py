@@ -509,6 +509,12 @@ class StateDB:
             (root_label, remote, source_remote),
         )
 
+    def clear_storage_alias(self, root_label: str, remote: str) -> None:
+        self.conn.execute(
+            "DELETE FROM storage_aliases WHERE root_label=? AND remote_path=?",
+            (root_label, remote),
+        )
+
     def storage_source(self, root_label: str, remote: str) -> str:
         row = self.conn.execute(
             "SELECT source_remote FROM storage_aliases WHERE root_label=? AND remote_path=?",
@@ -856,6 +862,10 @@ def register_storage_file(
     db.add_storage(root["label"], key_remote, local_rel)
     if remote != key_remote:
         db.add_storage_alias(root["label"], key_remote, remote)
+    else:
+        # A later registration may observe that a former symlink is now a regular
+        # file or directory. Do not let its stale pinned target redirect repair.
+        db.clear_storage_alias(root["label"], key_remote)
     status = db.storage_status(root["label"], key_remote) or "pending"
     return key_remote, local_rel, status
 
