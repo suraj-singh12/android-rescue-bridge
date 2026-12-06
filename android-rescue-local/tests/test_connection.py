@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from rescue_app.connection import ConnectionManager, ConnectionState, parse_devices
+from rescue_app.connection import ConnectionManager, ConnectionState, DeviceInfo, parse_devices
 
 
 def cp(stdout="", stderr="", rc=0):
@@ -139,6 +139,22 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(manager.selected_serial, "192.0.2.10:5555")
         self.assertEqual(manager.state, ConnectionState.CONNECTED)
         self.assertEqual(manager.devices[manager.selected_serial].connection_kind, "wireless")
+
+    def test_same_build_devices_do_not_overwrite_repeat_metadata(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        base_identity = {
+            "ro.build.fingerprint": "same-build",
+            "ro.product.model": "Pixel 8",
+        }
+        first_identity = dict(base_identity); first_identity["ro.serialno"] = "hardware-a"
+        second_identity = dict(base_identity); second_identity["ro.serialno"] = "hardware-b"
+        first = DeviceInfo("SERIAL-A", "device", identity=first_identity)
+        second = DeviceInfo("SERIAL-B", "device", identity=second_identity)
+        manager._remember_device(first)
+        manager._remember_device(second)
+        self.assertEqual(manager.known_devices["hardware-a"]["last_serial"], "SERIAL-A")
+        self.assertEqual(manager.known_devices["hardware-b"]["last_serial"], "SERIAL-B")
 
     def test_diagnostics_redacts_serial(self):
         runner = FakeRunner()

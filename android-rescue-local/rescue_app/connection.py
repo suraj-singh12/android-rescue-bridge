@@ -482,8 +482,11 @@ class ConnectionManager:
 
     def _remember_device(self, device: DeviceInfo) -> None:
         identity = device.identity or self.active_identity
-        fingerprint = identity.get("ro.build.fingerprint") or identity.get("ro.serialno") or device.serial
-        self.known_devices[fingerprint] = {
+        # Prefer the hardware serial when Android exposes it: many devices of the
+        # same model run an identical build fingerprint, so fingerprint-first
+        # keys would overwrite one phone's repeat-connection metadata with another's.
+        device_key = identity.get("ro.serialno") or identity.get("ro.build.fingerprint") or device.serial
+        self.known_devices[device_key] = {
             "last_serial": device.serial,
             "model": identity.get("ro.product.model", device.model),
             "connection_kind": device.connection_kind,
