@@ -20,7 +20,7 @@ jobs:
       - name: Check Python syntax and CLI version
         working-directory: android-rescue-local
         run: |
-          python3 -B -m py_compile android_rescue.py
+          python3 -B -m py_compile android_rescue.py rescue_app/*.py
           python3 -B android_rescue.py --version
 
   remote-compile:

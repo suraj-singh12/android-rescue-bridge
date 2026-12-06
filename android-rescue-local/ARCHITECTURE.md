@@ -11,7 +11,8 @@ USB and already reachable wireless ADB devices work through the same serial-base
 | File/component | Responsibility |
 | --- | --- |
 | `android-rescue.command` | Locate the adjacent script, add common Homebrew paths and forward arguments to Python |
-| `android_rescue.py` | Standard-library Python CLI, currently version 2.1.1 |
+| `android_rescue.py` | Standard-library Python compatibility CLI and acquisition engine, currently version 2.1.1 |
+| `rescue_app/connection.py` | Centralized explicit connection state, device verification, identity binding, bounded reconnection and redacted diagnostics |
 | `Adb` | Serial-scoped subprocess commands, directory probes, NUL-delimited scans, pulls and transfer timeout wrappers |
 | `StateDB` | Local SQLite WAL state for storage files and APK artifacts |
 | Discovery/selection functions | Find readable roots, index paths, filter extensions/subtrees and register destinations |
@@ -22,7 +23,7 @@ Requires Python 3 and external `adb`; `scrcpy` is optional. There are no third-p
 
 ## Session flow
 
-1. Parse CLI options and obtain authorization confirmation (or explicit `--authorized`). Start ADB; optionally pair/connect; select one authorized device.
+1. Parse CLI options and obtain authorization confirmation (or explicit `--authorized`). Start ADB; optionally pair/connect; select one authorized device through the centralized connection manager. A device row alone is insufficient: selection requires a bounded shell round-trip, and multiple devices require explicit operator choice.
 2. Read device identity, create or reopen a case and open its SQLite database. Resume compares available build fingerprint, hardware serial and model; explicit `--force-resume` overrides mismatches.
 3. Choose Auto or Selective mode. Optionally launch scrcpy independently.
 4. Discover readable emulated/user-profile and removable-storage roots. Resolve canonical paths to avoid duplicate aliases.
