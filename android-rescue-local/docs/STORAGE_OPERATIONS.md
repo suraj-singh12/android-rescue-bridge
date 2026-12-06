@@ -26,7 +26,7 @@ Scanning uses the operation scheduler and does not occupy the UI thread. A termi
 
 ## Known boundaries
 
-- Directory metadata is gathered per row with ordinary Android shell commands, so very large directories can be slow. The row cap prevents unbounded work.
+- Directory metadata is gathered with ordinary Android shell commands. Where supported, metadata is batched (up to 100 paths per shell round trip) to avoid the earlier large-directory bottleneck; fallback remains per-entry. The browser row cap prevents unbounded UI work, while scans can index larger catalogs incrementally.
 - Scan search indexes paths, not file contents.
 - Symlink behavior is Android/ADB dependent. Canonical root discovery avoids common aliases but cannot make unreadable or protected data available.
 - No physical-device performance claim is made without an authorized attached device.

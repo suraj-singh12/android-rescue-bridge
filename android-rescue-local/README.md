@@ -6,7 +6,7 @@ Rescue accessible Android data to your Mac over USB or local Wi-Fi. Prioritize i
 
 - **Automatic or selective collection:** photos, videos, audio, documents, downloads and other ADB-readable shared or removable storage.
 - **Manual storage browser:** choose individual files or entire folders.
-- **Verified resume:** check saved local file sizes and SHA-256 hashes before skipping completed storage files and APKs.
+- **Verified resume:** check saved local file sizes and SHA-256 hashes before skipping completed storage files and APKs, with bounded source-side comparison where Android shell support is available.
 - **App and device exports:** preserve APKs, device inventories and diagnostics; attempt contacts, messages and private app data only where Android permits access.
 - **Traceable results:** structured case folders, checksum manifests, source-to-destination mappings and failure reports.
 - **Optional screen control:** launch scrcpy alongside collection for authorized interaction and app exports.
@@ -53,7 +53,7 @@ See [installation](docs/INSTALLATION.md) for exact requirements and unsigned-bun
 
 Use only with devices you own or are explicitly authorized to access. Android's normal ADB permissions remain in force: this tool does not bypass locks, encrypted vaults or app sandboxing, recover deleted files, or create a complete phone clone.
 
-Resume operates at file level. Local integrity checks do not verify source-side hashes or detect later changes on the phone. Collection happens on a live device; independently open and verify important recovered files before retiring the source phone. Operator actions through scrcpy can change phone data.
+Resume operates at file level; there is no byte-offset continuation. Local integrity checks validate the saved copy, while bounded source-side checksum comparison is performed only for in-scope files where ordinary shell `sha256sum` is available. Collection happens on a live device, so no result proves the source remained frozen. Independently open and verify important recovered files before retiring the source phone. Operator actions through scrcpy can change phone data.
 
 ## Documentation and validation
 
@@ -63,7 +63,10 @@ Resume operates at file level. Local integrity checks do not verify source-side 
 - [Security](docs/SECURITY.md) — authorization and privacy boundaries.
 - [Legacy CLI operator guide](ANDROID_RESCUE_README.md) — detailed CLI workflows.
 - [Architecture](ARCHITECTURE.md) — implementation, state and integrity handling.
-- [Contributor guidance](docs/CONTRIBUTING.md) — development expectations.
+- [Project understanding](docs/PROJECT_UNDERSTANDING.md) — product model, trust boundaries and evidence classes.
+- [Contributor development guide](docs/DEVELOPMENT.md) — setup, test harnesses and debugging.
+- [Testing guide](docs/TESTING.md) — validation commands, evidence labels and physical-device checklist.
+- [Contributor rules](docs/CONTRIBUTING.md) — repository workflow expectations.
 - [Android Rescue Remote](../android-rescue-remote/README.md) — the separate tool for connections across networks.
 
 Run the synthetic regression suite from this directory:
@@ -72,4 +75,4 @@ Run the synthetic regression suite from this directory:
 python3 -B -m unittest discover -s tests -v
 ```
 
-**Status:** the dev candidate has synthetic regression coverage and packaging checks. No physical-device acceptance is claimed unless separately evidenced.
+**Status:** the dev inspection candidate has 54/54 local regression tests, stateful full-stack simulation, quantitative synthetic performance evidence and packaging checks. No emulator or physical-device acceptance is claimed unless separately evidenced.

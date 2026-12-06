@@ -41,4 +41,4 @@ cat > "$APP/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 echo "Built unsigned local app bundle: $OUT"
-echo "Install prerequisite: adb on PATH (for example: brew install android-platform-tools). Optional: scrcpy."
+echo "Install prerequisite: adb on PATH (for example: brew install --cask android-platform-tools). Optional: scrcpy."
