@@ -356,8 +356,11 @@ class Adb:
         quoted = shell_quote(remote)
         marker = "\x1f"
         cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || printf '%s\\n' {quoted}; printf '\\037'"
-        p = self.shell(cmd, timeout=30)
-        out = p.stdout or ""
+        # Capture bytes and decode manually: text-mode subprocess pipes normalize
+        # a carriage return in a legitimate filename to a newline before Python
+        # can distinguish it.
+        p = self.run(["shell", cmd], timeout=30, text=False, capture=True)
+        out = (p.stdout or b"").decode("utf-8", "surrogateescape")
         if marker in out:
             parts = out.split(marker)
             if len(parts) >= 3:
