@@ -376,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
             path = urllib.parse.urlsplit(self.path).path
             qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if path in ("/", "/index.html"):
-                html = INDEX_HTML.replace("TOKEN", json.dumps(self.server.token), 1)  # type: ignore[attr-defined]
+                html = INDEX_HTML.replace("__RESCUE_TOKEN__", json.dumps(self.server.token), 1)  # type: ignore[attr-defined]
                 self.send(html.encode(), ctype="text/html; charset=utf-8")
             elif path == "/api/state":
                 self.json(self.app.state())
