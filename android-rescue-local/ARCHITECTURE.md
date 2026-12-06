@@ -13,6 +13,8 @@ USB and already reachable wireless ADB devices work through the same serial-base
 | `android-rescue.command` | Locate the adjacent script, add common Homebrew paths and forward arguments to Python |
 | `android_rescue.py` | Standard-library Python compatibility CLI and acquisition engine, currently version 2.1.1 |
 | `rescue_app/connection.py` | Centralized explicit connection state, device verification, identity binding, bounded reconnection and redacted diagnostics |
+| `rescue_app/operations.py` | Bounded concurrent operation scheduler, cancellation/pause support, subprocess supervision, output backpressure and operation journal |
+| `rescue_app/terminal.py` | Independent PTY-backed interactive shell sessions with scrollback, Ctrl-C isolation, resizing and safe host output rendering |
 | `Adb` | Serial-scoped subprocess commands, directory probes, NUL-delimited scans, pulls and transfer timeout wrappers |
 | `StateDB` | Local SQLite WAL state for storage files and APK artifacts |
 | Discovery/selection functions | Find readable roots, index paths, filter extensions/subtrees and register destinations |
