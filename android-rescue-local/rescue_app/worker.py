@@ -120,8 +120,7 @@ def run(args) -> int:
         elif args.action == "bugreport":
             engine.run_bugreport(adb, case, args.pull_timeout, logger)
         elif args.action == "hash":
-            count, total = engine.generate_hash_manifest(case, logger)
-            print(f"SHA-256 manifest complete: {count} files, {total} bytes", flush=True)
+            pass
 
         failures, pending = finalize_context(
             engine,
@@ -132,6 +131,8 @@ def run(args) -> int:
             provider_status=provider_status,
             do_hash=(args.action in ("auto", "hash") and not args.no_hash),
         )
+        if args.action == "hash":
+            print("SHA-256 manifest complete", flush=True)
         print(f"Worker complete: failures={failures} pending={pending}", flush=True)
         return 2 if failures or pending else 0
     except KeyboardInterrupt:

@@ -132,16 +132,20 @@ class RescueServer:
         active_case = str(self.settings.get("active_case") or "").strip()
         if active_case:
             cmd += ["--resume", active_case]
+        elif not case_name:
+            cmd += ["--case-name", "operator-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)]
         cmd += list(extra or [])
         return cmd
 
     def submit_worker(self, action: str, extra=None):
         serial = self.require_serial()
-        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"}]
+        cmd = self.worker_command(action, extra)
+        requested_case = str(self.settings.get("active_case") or self.settings.get("case_name") or "").strip()
+        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
         if active_writes:
-            raise ValueError("Another acquisition is already writing this device's case; wait for it or cancel it first")
+            raise ValueError("Another acquisition is already writing this case; wait for it or cancel it first")
         env = {"PYTHONPATH": str(LOCAL_ROOT)}
-        op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), self.worker_command(action, extra), env=env)
+        op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd, case_path=requested_case, env=env)
         return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
