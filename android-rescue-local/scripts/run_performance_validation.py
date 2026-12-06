@@ -223,8 +223,14 @@ def main() -> int:
         scan_results = req("GET", "/api/scan/results")
         scan_files = int(scan_results["stats"].get("files") or 0)
         measure("large-catalog-scan", seconds=round(scan_seconds, 3), time_to_first_result=round(first or scan_seconds, 3), files=scan_files, rows_reported=len(scan_results["rows"]), complete=scan_results["stats"].get("complete"))
-        if scan_files < args.catalog_files:
-            raise AssertionError("catalog scan did not enumerate the fixture")
+        expected_browse = min(args.catalog_files, 2000)
+        if len(entries) != expected_browse:
+            raise AssertionError(f"catalog browse returned {len(entries)} entries, expected {expected_browse}")
+        if scan_files < args.catalog_files or not scan_results["stats"].get("complete"):
+            raise AssertionError("catalog scan did not completely enumerate the fixture")
+        expected_rows = min(args.catalog_files, 10000)
+        if len(scan_results["rows"]) != expected_rows:
+            raise AssertionError(f"scan row cap returned {len(scan_results['rows'])} rows, expected {expected_rows}")
 
         # Many-small-files transfer while a scan and terminal activity run concurrently.
         term = req("POST", "/api/terminal/new", {})["id"]
@@ -241,7 +247,7 @@ def main() -> int:
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:
                 sessions = {x["id"]: x for x in req("GET", "/api/terminal/list")["sessions"]}
-                if marker in sessions.get(term, {}).get("scrollback", ""):
+                if sessions.get(term, {}).get("scrollback", "").count(marker) >= 2:
                     terminal_latencies.append(time.monotonic() - one)
                     break
                 time.sleep(0.05)
@@ -293,6 +299,8 @@ def main() -> int:
         measure("cancellation-and-recovery", cancelled_state=cancelled["state"], cleanup_processes=cleanup_sample.get("worker_processes", 0), retry_accepted=bool(retry.get("ok")), retry_state=(retried or {}).get("state"))
         if cancelled["state"] not in {"cancelled", "interrupted", "failed"}:
             raise AssertionError("cancellation did not reach a terminal non-complete state")
+        if not retry.get("ok") or not retried or retried.get("state") != "completed":
+            raise AssertionError("retry recovery was rejected or did not complete")
 
         time.sleep(1.0)
         process_summary = sampler.finish()
