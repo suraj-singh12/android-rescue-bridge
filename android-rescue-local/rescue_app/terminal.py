@@ -29,6 +29,8 @@ class TerminalState(str, Enum):
 CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 OSC_RE = re.compile(r"\x1b\].*?(?:\x07|\x1b\\)", re.DOTALL)
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+INCOMPLETE_CSI_TAIL_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*)?\Z")
+MAX_PENDING_ESCAPE_CHARS = 4096
 
 
 def sanitize_output(text: str) -> str:
@@ -62,10 +64,25 @@ class TerminalSession:
     reader: Optional[threading.Thread] = field(default=None, repr=False)
     command_history: List[str] = field(default_factory=list)
     _input_line: str = field(default="", repr=False)
+    _pending_escape: str = field(default="", repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def append(self, text: str, *, max_chars: int = 500_000) -> None:
-        clean = sanitize_output(text)
+        # PTY reads can split ESC from the remainder of a CSI sequence. Hold an
+        # incomplete trailing sequence until the next chunk so `[K`-style control
+        # fragments are not misrendered as user-visible text.
+        raw = self._pending_escape + text
+        incomplete = INCOMPLETE_CSI_TAIL_RE.search(raw)
+        if incomplete:
+            pending = incomplete.group(0)
+            raw = raw[: incomplete.start()]
+            # A malformed/compromised shell can emit an endless unfinished CSI.
+            # Real CSI sequences are tiny; beyond a small bound, discard the
+            # control tail instead of letting it grow host memory without limit.
+            self._pending_escape = pending if len(pending) <= MAX_PENDING_ESCAPE_CHARS else ""
+        else:
+            self._pending_escape = ""
+        clean = sanitize_output(raw)
         if not clean:
             return
         with self._lock:
@@ -288,6 +305,9 @@ class TerminalManager:
                     self.output_callback(session, sanitize_output(trailing))
                 except Exception:
                     pass
+        # At transport end an incomplete escape has no completion coming; discard
+        # it rather than exposing control residue as printable text.
+        session._pending_escape = ""
         proc = session.process
         rc = proc.poll() if proc else None
         if rc is None and proc:
