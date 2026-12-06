@@ -1,0 +1,166 @@
+"""Isolated acquisition worker invoked by the operator application.
+
+The graphical application intentionally does not run large blocking acquisition
+passes in its UI thread. Each invocation of this module is an independent
+process that can be cancelled by the operation engine without affecting others.
+"""
+from __future__ import annotations
+
+import argparse
+import posixpath
+import signal
+import sys
+from typing import Dict
+
+from .backend import close_context, finalize_context, prepare_context
+
+
+CATEGORY_EXTENSIONS = {
+    "photos": "IMAGE_EXTENSIONS",
+    "videos": "VIDEO_EXTENSIONS",
+    "audio": "AUDIO_EXTENSIONS",
+    "documents": "DOCUMENT_EXTENSIONS",
+    "backups": "BACKUP_ARCHIVE_EXTENSIONS",
+}
+NAMED_CATEGORIES = {
+    "downloads": ["Download", "Downloads"],
+    "app-media": ["Android/media", "WhatsApp", "Telegram", "Signal", "Viber", "LINE", "Kik", "WeChat"],
+}
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Android Rescue isolated worker")
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--authorized", action="store_true", help="Confirm the operator explicitly authorized this selected operation")
+    parser.add_argument("--action", required=True, choices=["auto", "fetch", "apks", "appdata", "providers", "metadata", "bugreport", "hash"] + sorted(CATEGORY_EXTENSIONS) + sorted(NAMED_CATEGORIES))
+    parser.add_argument("--remote", action="append", help="Remote file/folder for fetch; may be repeated")
+    parser.add_argument("--output", default="~/AndroidRescue")
+    parser.add_argument("--case-name")
+    parser.add_argument("--resume")
+    parser.add_argument("--force-resume", action="store_true")
+    parser.add_argument("--apk-mode", choices=["none", "third-party", "all"], default="all")
+    parser.add_argument("--pull-timeout", type=int, default=3600)
+    parser.add_argument("--no-debuggable-data", action="store_true")
+    parser.add_argument("--no-providers", action="store_true")
+    parser.add_argument("--no-bugreport", action="store_true")
+    parser.add_argument("--no-hash", action="store_true")
+    return parser.parse_args(argv)
+
+
+def run(args) -> int:
+    if not args.authorized:
+        raise RuntimeError("worker requires --authorized after explicit operator confirmation")
+    signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
+    engine, adb, db, case, logger, identity = prepare_context(
+        args.serial,
+        output=args.output,
+        case_name=args.case_name,
+        resume=args.resume,
+        force_resume=args.force_resume,
+    )
+    provider_status: Dict[str, Dict[str, object]] = {}
+    failures = 0
+    pending = 0
+    try:
+        print(f"Case: {case}", flush=True)
+        print(f"Device: {identity.get('manufacturer', '')} {identity.get('model', '')} ({args.serial})", flush=True)
+        roots = engine.discover_storage_roots(adb, case, logger)
+        print(f"Readable storage roots: {len(roots)}", flush=True)
+
+        if args.action == "auto":
+            engine.collect_metadata(adb, case, logger)
+            for root in roots:
+                indexed = engine.discover_storage_files(adb, db, case, root, logger)
+                if indexed:
+                    engine.acquire_storage_root(adb, db, case, root, args.pull_timeout, logger)
+                else:
+                    engine.fallback_pull_root(adb, case, root, args.pull_timeout, logger)
+            engine.acquire_apks(adb, db, case, args.apk_mode, args.pull_timeout, logger)
+            if not args.no_debuggable_data:
+                engine.archive_debuggable_private_data(adb, case, args.pull_timeout, logger)
+            if not args.no_providers:
+                provider_status = engine.export_content_providers(adb, case, logger)
+            if not args.no_bugreport:
+                engine.run_bugreport(adb, case, args.pull_timeout, logger)
+        elif args.action in CATEGORY_EXTENSIONS:
+            extensions = getattr(engine, CATEGORY_EXTENSIONS[args.action])
+            selected = engine.queue_extension_category(adb, db, roots, extensions, logger, args.action, {})
+            engine.acquire_selected_map(adb, db, case, roots, selected, args.pull_timeout, logger, args.action)
+        elif args.action in NAMED_CATEGORIES:
+            selected = engine.queue_named_subtrees(adb, db, case, roots, NAMED_CATEGORIES[args.action], logger, args.action)
+            engine.acquire_selected_map(adb, db, case, roots, selected, args.pull_timeout, logger, args.action)
+        elif args.action == "fetch":
+            if not args.remote:
+                raise RuntimeError("--remote is required for fetch")
+            for requested in args.remote:
+                remote = posixpath.normpath(requested)
+                if not remote.startswith("/"):
+                    raise RuntimeError(f"Remote path must be absolute: {requested}")
+                matching = None
+                for root in roots:
+                    remote_root = root["remote"].rstrip("/") or "/"
+                    if remote == remote_root or remote.startswith(remote_root.rstrip("/") + "/"):
+                        matching = root
+                        break
+                if matching is None:
+                    raise RuntimeError(f"Remote path is outside discovered readable storage roots: {requested}")
+                rows = engine.queue_subtree(adb, db, case, matching, remote, logger, label="targeted-fetch")
+                if not rows:
+                    print(f"No copyable files were found at the requested path: {remote}", flush=True)
+                else:
+                    engine.acquire_storage_rows(adb, db, case, matching, rows, args.pull_timeout, logger, operation_name="Targeted fetch", live=False)
+        elif args.action == "apks":
+            engine.acquire_apks(adb, db, case, args.apk_mode, args.pull_timeout, logger)
+        elif args.action == "appdata":
+            engine.archive_debuggable_private_data(adb, case, args.pull_timeout, logger)
+        elif args.action == "providers":
+            provider_status = engine.export_content_providers(adb, case, logger)
+        elif args.action == "metadata":
+            engine.collect_metadata(adb, case, logger)
+        elif args.action == "bugreport":
+            engine.run_bugreport(adb, case, args.pull_timeout, logger)
+        elif args.action == "hash":
+            pass
+
+        failures, pending = finalize_context(
+            engine,
+            db,
+            case,
+            logger,
+            identity,
+            provider_status=provider_status,
+            do_hash=(args.action in ("auto", "hash") and not args.no_hash),
+        )
+        if args.action == "hash":
+            print("SHA-256 manifest complete", flush=True)
+        print(f"Worker complete: failures={failures} pending={pending}", flush=True)
+        return 2 if failures or pending else 0
+    except KeyboardInterrupt:
+        try:
+            finalize_context(engine, db, case, logger, identity, provider_status=provider_status, status="interrupted")
+        except Exception:
+            pass
+        print("Worker interrupted safely; eligible completed files remain resumable", flush=True)
+        return 130
+    except Exception as exc:
+        logger.log(f"Worker failed: {exc}", "ERROR")
+        try:
+            finalize_context(engine, db, case, logger, identity, provider_status=provider_status, status="failed")
+        except Exception:
+            pass
+        print(f"ERROR: {exc}", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        close_context(db, logger)
+
+
+def main(argv=None) -> int:
+    return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)

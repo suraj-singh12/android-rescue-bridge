@@ -53,6 +53,7 @@ class Operation:
     process: Optional[subprocess.Popen] = field(default=None, repr=False)
     worker: Optional[threading.Thread] = field(default=None, repr=False)
     callable_func: object = field(default=None, repr=False)
+    env_overlay: Optional[Dict[str, str]] = field(default=None, repr=False)
 
     def public_dict(self) -> Dict[str, object]:
         return {
@@ -122,6 +123,7 @@ class OperationManager:
         env: Optional[Dict[str, str]] = None,
     ) -> Operation:
         op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path)
+        op.env_overlay = dict(env or {})
         with self._wake:
             self.operations[op.id] = op
             self._queue.append(op.id)
@@ -304,6 +306,8 @@ class OperationManager:
         op.state = OperationState.RUNNING
         op.attempt += 1
         self._emit(op)
+        child_env = os.environ.copy()
+        child_env.update(op.env_overlay or {})
         proc = subprocess.Popen(
             list(command),
             stdout=subprocess.PIPE,
@@ -313,6 +317,7 @@ class OperationManager:
             errors="replace",
             bufsize=1,
             start_new_session=True,
+            env=child_env,
         )
         op.process = proc
         op.pid = proc.pid
