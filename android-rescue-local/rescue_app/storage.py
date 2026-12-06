@@ -18,6 +18,7 @@ class StorageEntry:
     name: str
     kind: str = "unknown"
     size: Optional[int] = None
+    modified: str = ""
     error: str = ""
 
     @property
@@ -71,8 +72,19 @@ class StorageService:
             entry = StorageEntry(path=path, name=name)
             try:
                 entry.kind = self.adb.path_kind(path)
-                if entry.kind == "F":
-                    entry.size = self.adb.file_size(path)
+                try:
+                    quoted = self.engine.shell_quote(path) if hasattr(self.engine, "shell_quote") else "'" + path.replace("'", "'\''") + "'"
+                    stat = self.adb.shell(f"stat -c '%s|%y' {quoted} 2>/dev/null", timeout=15)
+                    text = (stat.stdout or "").strip().splitlines()
+                    if text and "|" in text[0]:
+                        size_text, modified = text[0].split("|", 1)
+                        entry.size = int(size_text) if size_text.isdigit() else None
+                        entry.modified = modified.strip()[:32]
+                    elif entry.kind == "F":
+                        entry.size = self.adb.file_size(path)
+                except Exception:
+                    if entry.kind == "F":
+                        entry.size = self.adb.file_size(path)
             except Exception as exc:
                 entry.error = str(exc)
             entries.append(entry)
