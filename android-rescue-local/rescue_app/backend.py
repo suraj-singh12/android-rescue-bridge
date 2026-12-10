@@ -38,10 +38,11 @@ def prepare_context(
     adb_bin = shutil.which("adb")
     if not adb_bin:
         raise RuntimeError("Required program not found: adb")
+    transport_id = os.environ.get("ANDROID_RESCUE_EXPECTED_TRANSPORT_ID") or None
     temp_dir = Path(tempfile.mkdtemp(prefix="android_rescue_case_"))
     temp_logger = engine.Logger(temp_dir / "acquisition.log")
     try:
-        probe = engine.Adb(adb_bin, serial, temp_logger)
+        probe = engine.Adb(adb_bin, serial, temp_logger, transport_id=transport_id)
         identity = engine.case_identity(probe)
         expected = {
             "build_fingerprint": os.environ.get("ANDROID_RESCUE_EXPECTED_FINGERPRINT", ""),
@@ -68,7 +69,7 @@ def prepare_context(
         case.mkdir(parents=True, exist_ok=False)
 
     logger = engine.Logger(case / "logs" / "acquisition.log")
-    adb = engine.Adb(adb_bin, serial, logger)
+    adb = engine.Adb(adb_bin, serial, logger, transport_id=transport_id)
     db = engine.StateDB(case / ".state" / "rescue.sqlite3")
     acquisition_path = case / "metadata" / "acquisition.json"
     existing: Dict[str, object] = {}

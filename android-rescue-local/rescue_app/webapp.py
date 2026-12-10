@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .connection import ConnectionManager
+from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
 from .terminal import TerminalManager
 from .storage import StorageService
@@ -49,18 +49,17 @@ class RescueServer:
     def __init__(self) -> None:
         self.settings = load_json(SETTINGS_PATH, {"output_dir": "~/AndroidRescue", "max_workers": 3, "case_name": "", "active_case": ""})
         self.adb_path = shutil.which("adb") or "adb"
-        self.conn = ConnectionManager(self.adb_path)
-        self.ops = OperationManager(max_workers=int(self.settings.get("max_workers", 3)))
-        self.terms = TerminalManager()
+        self.conn = ConnectionManager(self.adb_path, callback=self._connection_changed)
+        self.ops = OperationManager(max_workers=int(self.settings.get("max_workers", 3)),
+                                    connection_guard=self.conn.verified)
+        self.terms = TerminalManager(input_guard=self.conn.verified)
         self.lock = threading.Lock()
         self.scan_rows = []
         self.scan_status = "No scan has run."
         self.scan_stats = {}
         self.scan_operation = None
-        self.scan_cancel = threading.Event()
         self.transfer_manifests = {}
         self.storage_error = ""
-        self.stop_event = threading.Event()
         orphaned = SETTINGS_PATH.parent / "transfer-requests"
         if orphaned.is_dir():
             cutoff = time.time() - 24 * 3600
@@ -70,34 +69,25 @@ class RescueServer:
                         stale.unlink()
                 except OSError:
                     pass
-        threading.Thread(target=self._monitor, daemon=True).start()
+        self.conn.start_monitoring()
 
     def _cleanup_transfer_manifests(self) -> None:
-        for op_id, path_text in list(self.transfer_manifests.items()):
-            op = self.ops.get(op_id)
-            if op and op.state in ACTIVE_STATES:
-                continue
-            try:
-                Path(path_text).unlink()
-            except OSError:
-                pass
-            self.transfer_manifests.pop(op_id, None)
+        with self.lock:
+            for op_id, paths in list(self.transfer_manifests.items()):
+                op = self.ops.get(op_id)
+                if op and op.state in ACTIVE_STATES:
+                    continue
+                for path in paths:
+                    try:
+                        Path(path).unlink()
+                    except OSError:
+                        pass
+                del self.transfer_manifests[op_id]
 
-    def _monitor(self) -> None:
-        while not self.stop_event.is_set():
-            if self.conn.selected_serial is None:
-                try:
-                    self.conn.scan(verify_active=False)
-                except Exception:
-                    pass
-            else:
-                try:
-                    if self.conn.selected_serial and not self.conn.verify_usable(self.conn.selected_serial):
-                        self.conn.scan(verify_active=True)
-                except Exception:
-                    pass
-            self._cleanup_transfer_manifests()
-            self.stop_event.wait(4.0)
+    def _connection_changed(self, event):
+        if event.retired_generation is not None:
+            self.terms.disconnect_generation(event.retired_generation)
+            self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
 
     def _refresh_worker_case_paths(self) -> None:
         for op in self.ops.list():
@@ -110,17 +100,10 @@ class RescueServer:
 
     def state(self) -> Dict[str, Any]:
         self._refresh_worker_case_paths()
-        conn = self.conn
-        active = conn.active_identity or {}
-        device_label = None
-        if conn.selected_serial:
-            device_label = active.get("ro.product.model") or active.get("ro.product.device") or conn.selected_serial
+        self._cleanup_transfer_manifests()
         return {
-            "state": conn.state.value,
-            "detail": conn.detail,
-            "guidance": conn.first_time_guidance(),
-            "device_label": device_label,
-            "devices": [d.__dict__ for d in conn.devices.values()],
+            **self.conn.snapshot(),
+            "guidance": self.conn.first_time_guidance(),
             "active_case": self.settings.get("active_case", ""),
             "settings": self.settings,
             "operations": [op.public_dict() for op in self.ops.list()],
@@ -159,16 +142,23 @@ class RescueServer:
             pass
         return rows
 
-    def storage(self) -> StorageService:
-        return StorageService(self.require_serial(), self.adb_path)
+    def storage(self, binding=None) -> StorageService:
+        if binding is not None:
+            return StorageService(binding.serial, self.adb_path, transport_id=binding.transport_id)
+        with self.conn.verified() as binding:
+            return StorageService(binding.serial, self.adb_path, transport_id=binding.transport_id)
 
-    def require_serial(self) -> str:
-        if not self.conn.selected_serial or self.conn.state.value != "connected":
-            raise ValueError("No verified connected device")
-        return self.conn.selected_serial
+    @staticmethod
+    def worker_environment(binding):
+        return {
+            "PYTHONPATH": str(LOCAL_ROOT),
+            "ANDROID_RESCUE_EXPECTED_FINGERPRINT": binding.identity["ro.build.fingerprint"],
+            "ANDROID_RESCUE_EXPECTED_SERIALNO": binding.identity["ro.serialno"],
+            "ANDROID_RESCUE_EXPECTED_MODEL": binding.identity["ro.product.model"],
+            "ANDROID_RESCUE_EXPECTED_TRANSPORT_ID": binding.transport_id,
+        }
 
-    def worker_command(self, action: str, extra=None):
-        serial = self.require_serial()
+    def worker_command(self, serial, action: str, extra=None):
         cmd = [sys.executable, "-m", "rescue_app.worker", "--serial", serial, "--authorized", "--action", action]
         out = os.path.expanduser(str(self.settings.get("output_dir") or "~/AndroidRescue"))
         cmd += ["--output", out]
@@ -184,7 +174,11 @@ class RescueServer:
         return cmd
 
     def submit_worker(self, action: str, extra=None):
-        serial = self.require_serial()
+        with self.conn.verified() as binding:
+            return self._submit_worker(binding, action, extra)
+
+    def _submit_worker(self, binding, action: str, extra=None):
+        serial = binding.serial
         extra = list(extra or [])
         if "--remote-list" in extra:
             raise ValueError("Remote-list manifests are generated by the server, not accepted from clients")
@@ -212,6 +206,7 @@ class RescueServer:
         active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
         if active_writes:
             raise ValueError("Another acquisition is already writing this case; wait for it or cancel it first")
+        remotes = []
         if action == "fetch":
             remotes = [str(extra[i + 1]) for i in range(len(extra) - 1) if extra[i] == "--remote"]
             if remotes:
@@ -220,40 +215,30 @@ class RescueServer:
                 request_path = request_dir / (uuid.uuid4().hex + ".json")
                 request_path.write_text(json.dumps(remotes), encoding="utf-8")
                 extra = ["--remote-list", str(request_path)]
-        cmd = self.worker_command(action, extra)
-        identity = self.conn.active_identity or {}
-        env = {
-            "PYTHONPATH": str(LOCAL_ROOT),
-            "ANDROID_RESCUE_EXPECTED_FINGERPRINT": str(identity.get("ro.build.fingerprint") or ""),
-            "ANDROID_RESCUE_EXPECTED_SERIALNO": str(identity.get("ro.serialno") or ""),
-            "ANDROID_RESCUE_EXPECTED_MODEL": str(identity.get("ro.product.model") or ""),
-        }
-        op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd, case_path=requested_case, env=env)
+        cmd = self.worker_command(serial, action, extra)
+        op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd,
+                                     case_path=requested_case, env=self.worker_environment(binding),
+                                     initial_progress={"remote_paths": remotes} if remotes else None,
+                                     connection_generation=binding.generation)
         if "--remote-list" in extra:
             manifest_text = extra[extra.index("--remote-list") + 1]
-            self.transfer_manifests[op.id] = manifest_text
-            try:
-                op.progress["remote_paths"] = json.loads(Path(manifest_text).read_text(encoding="utf-8"))
-            except Exception:
-                op.progress["remote_paths"] = []
+            with self.lock:
+                self.transfer_manifests[op.id] = [manifest_text]
         return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
-        serial = self.require_serial()
+        with self.conn.verified() as binding:
+            return self._start_scan(binding, remote)
+
+    def _start_scan(self, binding, remote: str):
         if self.scan_operation and self.scan_operation.state in {OperationState.QUEUED, OperationState.RUNNING, OperationState.PREPARING}:
             raise ValueError("A scan is already active")
         self.scan_rows = []
         self.scan_stats = {}
         self.scan_status = "Starting scan…"
 
-        self.scan_cancel.clear()
-
         def target(op, cancel_event, operation_progress):
-            def propagate_cancel():
-                cancel_event.wait()
-                self.scan_cancel.set()
-            threading.Thread(target=propagate_cancel, daemon=True).start()
-            service = self.storage()
+            service = self.storage(binding)
 
             def progress(message, payload):
                 batch = payload.get("batch") or []
@@ -270,7 +255,7 @@ class RescueServer:
                 self.scan_status = f"{message}: {count} files"
 
             try:
-                result = service.scan_files(remote, cancel=self.scan_cancel, progress=progress)
+                result = service.scan_files(remote, cancel=cancel_event, progress=progress)
                 complete = bool(result.get("complete"))
                 count = int(result.get("files") or 0)
                 self.scan_stats = dict(result)
@@ -281,20 +266,57 @@ class RescueServer:
             finally:
                 service.close()
 
-        op = self.ops.submit_callable("storage-scan", serial, "Scan " + remote, target)
+        op = self.ops.submit_callable("storage-scan", binding.serial, "Scan " + remote, target,
+                                      connection_generation=binding.generation)
         self.scan_operation = op
         return {"id": op.id}
 
     def cancel_scan(self):
-        self.scan_cancel.set()
         if self.scan_operation:
             self.ops.cancel(self.scan_operation.id)
 
     def terminal_payload(self):
-        rows = []
-        for s in self.terms.list():
-            rows.append({"id": s.id, "title": s.title, "state": s.state.value, "scrollback": s.scrollback[-120000:], "created_at": s.created_at, "command_history": list(s.command_history[-100:]), "truncated": s.truncated})
-        return {"sessions": rows}
+        return {"sessions": [session.snapshot() for session in self.terms.list()]}
+
+    def retry_operation(self, op_id):
+        with self.conn.verified() as binding:
+            op = self.ops.get(op_id)
+            if not op or op.state in ACTIVE_STATES or op.device_serial != binding.serial:
+                raise StaleConnection("Retry requires the original verified device and an ended operation")
+            env = self.worker_environment(binding)
+            old_env = op.env_overlay or {}
+            fields = {
+                "ANDROID_RESCUE_EXPECTED_FINGERPRINT": "build_fingerprint",
+                "ANDROID_RESCUE_EXPECTED_SERIALNO": "ro_serialno",
+                "ANDROID_RESCUE_EXPECTED_MODEL": "model",
+            }
+            if not old_env and op.case_path.startswith("case:"):
+                identity = load_json(Path(op.case_path[5:]) / "metadata" / "acquisition.json", {}).get("device_identity") or {}
+                old_env = {key: identity.get(field) for key, field in fields.items()}
+            if any(old_env.get(key) != env[key] for key in fields):
+                raise StaleConnection("Retry identity could not be verified against the original operation")
+            cmd = list(op.progress.get("command") or [])
+            if op.case_path.startswith("case:"):
+                resume_path = op.case_path[5:]
+                while "--case-name" in cmd:
+                    index = cmd.index("--case-name")
+                    del cmd[index:index + 2]
+                if "--resume" not in cmd:
+                    cmd += ["--resume", resume_path]
+                if any(other.id != op.id and other.state in ACTIVE_STATES and other.case_path == op.case_path
+                       for other in self.ops.list()):
+                    return False
+            with self.lock:
+                if "--remote-list" in cmd:
+                    index = cmd.index("--remote-list") + 1
+                    # A fresh server-owned name avoids racing cleanup of the previous attempt.
+                    manifest = Path(cmd[index]).with_name(uuid.uuid4().hex + ".json")
+                    manifest.parent.mkdir(parents=True, exist_ok=True)
+                    manifest.write_text(json.dumps(op.progress.get("remote_paths") or []), encoding="utf-8")
+                    cmd[index] = str(manifest)
+                    self.transfer_manifests.setdefault(op.id, []).append(str(manifest))
+                op.progress["command"] = cmd
+                return self.ops.retry(op_id, connection_generation=binding.generation, env=env)
 
     def diagnostics(self) -> str:
         lines = [
@@ -337,8 +359,10 @@ class RescueServer:
 
 
     def shutdown(self):
-        self.stop_event.set()
+        self.conn.stop_monitoring()
+        self.conn.disconnect()
         self.terms.shutdown()
+        self.ops.shutdown()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -467,52 +491,40 @@ class Handler(BaseHTTPRequestHandler):
                 elif path.endswith("pause"):
                     ok = app.ops.pause(opid)
                 elif path.endswith("resume"):
-                    ok = app.ops.resume(opid)
-                else:
                     op = app.ops.get(opid)
-                    cmd = list((op.progress.get("command") if op else []) or [])
-                    if op and op.case_path.startswith("case:"):
-                        resume_path = op.case_path[5:]
-                        while "--case-name" in cmd:
-                            idx = cmd.index("--case-name")
-                            del cmd[idx:idx + 2]
-                        if "--resume" not in cmd:
-                            cmd += ["--resume", resume_path]
-                        op.progress["command"] = cmd
-                    if "--remote-list" in cmd:
-                        idx = cmd.index("--remote-list") + 1
-                        manifest = Path(cmd[idx])
-                        paths = (op.progress.get("remote_paths") if op else None) or []
-                        manifest.parent.mkdir(parents=True, exist_ok=True)
-                        manifest.write_text(json.dumps(paths), encoding="utf-8")
-                        app.transfer_manifests[opid] = str(manifest)
-                    if op and op.case_path.startswith("case:"):
-                        conflict = any(
-                            other.id != opid and other.state in ACTIVE_STATES and other.case_path == op.case_path
-                            for other in app.ops.list()
-                        )
-                    else:
-                        conflict = False
-                    ok = False if conflict else app.ops.retry(opid)
+                    if not op or op.connection_generation is None:
+                        raise StaleConnection("No running process on a verified connection to resume")
+                    with app.conn.verified(op.connection_generation):
+                        ok = app.ops.resume(opid)
+                else:
+                    ok = app.retry_operation(opid)
                 self.json({"ok": ok}, 200 if ok else 400)
-            elif path == "/api/terminal/new":
-                serial = app.require_serial()
-                s = app.terms.create_session(serial, adb_path=app.adb_path, command=[app.adb_path, "-s", serial, "shell"])
-                self.json({"id": s.id})
-            elif path == "/api/terminal/input":
-                if not app.terms.write(str(data.get("id") or ""), str(data.get("data") or "")):
-                    raise ValueError("Terminal session unavailable")
-                self.json({"ok": True})
-            elif path == "/api/terminal/interrupt":
-                ok = app.terms.interrupt(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
-            elif path == "/api/terminal/resize":
-                session_id = str(data.get("id") or "")
-                columns = int(data.get("columns") or 0)
-                rows = int(data.get("rows") or 0)
-                if session_id not in {s.id for s in app.terms.list()} or columns <= 0 or rows <= 0:
-                    raise ValueError("Valid terminal session and positive dimensions are required")
-                app.terms.resize(session_id, columns, rows)
-                self.json({"ok": True})
+            elif path in {"/api/terminal/new", "/api/terminal/input", "/api/terminal/interrupt", "/api/terminal/resize"}:
+                generation = data.get("generation")
+                if type(generation) is not int:
+                    raise ValueError("A verified connection generation is required")
+                if path.endswith("/new"):
+                    with app.conn.verified(generation):
+                        pass
+                    app.conn.scan()
+                with app.conn.verified(generation) as binding:
+                    session_id = str(data.get("id") or "")
+                    if path.endswith("/new"):
+                        session = app.terms.create_session(binding.serial, adb_path=app.adb_path,
+                                                           generation=binding.generation, transport_id=binding.transport_id)
+                        result = {"id": session.id, "connection_generation": binding.generation}
+                    else:
+                        if path.endswith("/input"):
+                            ok = app.terms.write(session_id, str(data.get("data") or ""), generation)
+                        elif path.endswith("/interrupt"):
+                            ok = app.terms.interrupt(session_id, generation)
+                        else:
+                            ok = app.terms.resize(session_id, int(data.get("columns") or 0),
+                                                  int(data.get("rows") or 0), generation)
+                        if not ok:
+                            raise StaleConnection("Phone Shell is not ready, is read-only, or cannot accept this input")
+                        result = {"ok": True}
+                self.json(result)
             elif path == "/api/terminal/close":
                 ok = app.terms.close_session(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/terminal/clear_history":
@@ -525,14 +537,19 @@ class Handler(BaseHTTPRequestHandler):
                 subprocess.Popen(["open", str(data.get("path") or "")])
                 self.json({"ok": True})
             elif path == "/api/scrcpy":
-                serial = app.require_serial()
                 exe = shutil.which("scrcpy")
                 if not exe:
                     raise ValueError("scrcpy is not installed")
-                op = app.ops.submit_process("scrcpy", serial, "Screen control (scrcpy)", [exe, "-s", serial])
+                with app.conn.verified() as binding:
+                    op = app.ops.submit_process("scrcpy", binding.serial, "Screen control (scrcpy)",
+                                                [exe, "-s", binding.serial],
+                                                connection_generation=binding.generation,
+                                                env=app.worker_environment(binding))
                 self.json({"id": op.id})
             else:
                 self.send(b"Not found", 404)
+        except StaleConnection as exc:
+            self.json({"error": str(exc)}, 409)
         except Exception as exc:
             self.error(exc)
 

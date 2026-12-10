@@ -9,6 +9,7 @@ INDEX_HTML = r'''<!doctype html>
 :root{--bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#d8d8de;--accent:#007aff;--danger:#ff3b30;--ok:#30b455;--warn:#ff9500;--side:#ececf1;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}button,input,select{font:inherit}button{border:0;border-radius:9px;background:#e8e8ed;color:var(--text);padding:7px 12px;cursor:pointer}button:hover{background:#dcdce2}button.primary{background:var(--accent);color:white}button.danger{background:var(--danger);color:white}button:disabled{opacity:.45;cursor:not-allowed}input,select{border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:white;color:var(--text)}input[type=checkbox]{width:auto}table{width:100%;border-collapse:collapse}th{font-size:12px;text-align:left;color:var(--muted);padding:7px;border-bottom:1px solid var(--line)}td{padding:7px;border-bottom:1px solid #eee;vertical-align:top}tr[onclick]{cursor:pointer}tr[onclick]:hover{background:#f6f6f8}.shell{display:grid;grid-template-columns:220px 1fr;height:100vh}.sidebar{background:var(--side);padding:18px 10px;overflow:auto}.brand{font-size:18px;font-weight:700;margin:0 8px 2px}.subtitle{font-size:12px;color:var(--muted);margin:0 8px 20px}.nav{display:block;width:100%;text-align:left;margin:2px 0;background:transparent;border-radius:9px;padding:9px 10px}.nav.active{background:#d9d9e0;font-weight:650}.main{display:grid;grid-template-rows:auto 1fr auto;min-width:0}.topbar{display:flex;gap:10px;align-items:center;padding:13px 22px;border-bottom:1px solid var(--line);background:var(--bg)}.dot{width:11px;height:11px;border-radius:50%;background:#8e8e93;display:inline-block}.dot.connected{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--danger)}.spacer{flex:1}.content{padding:20px 24px;overflow:auto}.status{display:flex;gap:12px;padding:8px 22px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.page{display:none}.page.active{display:block}.hero{font-size:28px;font-weight:750;margin:4px 0}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:16px}.card{background:var(--card);border:1px solid #e7e7eb;border-radius:16px;padding:17px;box-shadow:0 1px 2px rgba(0,0,0,.025);margin-bottom:14px}.card h2{font-size:17px;margin:0 0 5px}.card h3{font-size:14px;margin:14px 0 5px}.toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:10px 0}.grow{flex:1}.pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:12px;background:#e8e8ed}.pill.ok{background:#ddf5e3;color:#147332}.pill.warn{background:#fff0d6;color:#8a5200}.pill.bad{background:#ffdddd;color:#9d1d16}.scrollbox{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:11px;background:white}.terminal{background:#101014;color:#f5f5f7;border-radius:12px;padding:12px;height:430px;overflow:auto;font:12px/1.4 var(--mono);white-space:pre-wrap;outline:none;user-select:text;resize:vertical;min-height:220px;max-height:75vh}.term-tabs{display:flex;gap:5px;flex-wrap:wrap}.term-tab{border-radius:8px}.term-tab.active{background:#0a84ff;color:white}.log{background:#111114;color:#eee;border-radius:10px;padding:10px;min-height:180px;max-height:390px;overflow:auto;font:11px/1.45 var(--mono);white-space:pre-wrap}.small{font-size:12px}.warning{background:#fff8e6;border:1px solid #f2d38a}.empty{padding:28px;text-align:center;color:var(--muted)}
 @media(max-width:800px){.shell{grid-template-columns:170px 1fr}.content{padding:14px}}
+.terminal:focus{outline:2px solid #60a5fa;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -18,6 +19,12 @@ INDEX_HTML = r'''<!doctype html>
 const TOKEN=__RESCUE_TOKEN__;
 const sections=[['overview','Overview'],['connection','Connection'],['rescue','Rescue'],['storage','Storage'],['scan','Scan & Search'],['operations','Operations'],['terminal','Terminal'],['history','Rescue History'],['advanced','Advanced'],['diagnostics','Diagnostics'],['settings','Settings']];
 let page='overview', selectedScan=new Set(), state={}, terminals={}, activeTerm=null, scanRows=[], scanFilter='', storagePath='/sdcard', storageHist=[], storageFwd=[], storageEntries=[], storageSort='name', storageFilterText='', selectedOp=null, authChecked=false, termSearch='', splitTerminal=false, termResizeObserver=null;
+let terminalPoll=0, terminalSignature='', refreshing=false, focusShellOnReady=null;
+const terminalDrafts={}, terminalChannels=new Map();
+function terminalCanInput(session){
+  return session?.state==='ready'&&state.state==='connected'&&session.connection_generation===state.connection_generation;
+}
+const shellLabels={starting:'Starting…',ready:'Ready',failed:'Failed to start',disconnected:'Disconnected · read-only',closed:'Closed · read-only'};
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function fmtSize(n){if(n===null||n===undefined||n==='')return'';n=Number(n);if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB'}
 async function api(path,opts={}){opts.headers=Object.assign({'X-Rescue-Token':TOKEN,'Content-Type':'application/json'},opts.headers||{});let r=await fetch(path,opts);if(!r.ok)throw new Error(await r.text());return r.json()}
@@ -36,15 +43,97 @@ function scan(){return card('Scan & Search','Incremental scans stream results wi
 function progressText(o){let p=o.progress||{};if(p.files_total)return `${p.phase||'transfer'} ${p.files_completed||0}/${p.files_total} files (${Math.round(p.percent||0)}%)${p.detail?' — '+p.detail:''}`;if(p.message)return p.message;return ''}
 function operations(){let rows=(state.operations||[]).map(o=>`<tr onclick="selectOp('${o.id}')" style="${selectedOp===o.id?'background:#eaf3ff':''}"><td>${o.id}</td><td>${esc(o.kind)}</td><td>${esc(o.state)}</td><td>${esc(o.description)}</td><td>${esc(progressText(o))}</td><td>${esc(o.error||'')}</td></tr>`).join('');let op=(state.operations||[]).find(o=>o.id===selectedOp);return card('Operation Centre','Independent jobs expose truthful progress, cancellation and manual retry.',`<div class=toolbar><button onclick="opAction('cancel')">Cancel</button><button onclick="opAction('pause')">Pause</button><button onclick="opAction('resume')">Resume</button><button onclick="opAction('retry')">Retry selected</button><button onclick="retryFailed()">Retry all failed/interrupted</button></div><div class=scrollbox style=max-height:250px><table><tr><th>ID</th><th>Type</th><th>State</th><th>Description</th><th>Progress</th><th>Error</th></tr>${rows||'<tr><td colspan=6 class=muted>No operations</td></tr>'}</table></div><h3>Output</h3><div class=log>${esc(op?(op.output_tail||'No output yet.'):'Select an operation')}</div>`)}
 function applyTermSearch(){let cur=activeTerm&&terminals[activeTerm]?terminals[activeTerm]:null,el=document.getElementById('termOut');if(!cur||!el)return;let raw=cur.scrollback||'';el.textContent=termSearch?raw.split('\n').filter(x=>x.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw}
-function runTermHistory(){let el=document.getElementById('termCommandInput');if(el&&el.value&&activeTerm){post('/api/terminal/input',{id:activeTerm,data:el.value+String.fromCharCode(10)});el.value=''}}
-function terminal(){let ids=Object.keys(terminals),tabs=ids.map(id=>`<button class="term-tab ${id===activeTerm?'active':''}" onclick="activeTerm='${id}';render()">${esc(terminals[id].title||id)} · ${esc(terminals[id].state)}</button>`).join('');let cur=activeTerm&&terminals[activeTerm]?terminals[activeTerm]:null,raw=cur?cur.scrollback:'No shells yet. Choose New shell after connecting a device.',shown=termSearch?raw.split('\n').filter(x=>x.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw,hist=cur&&cur.command_history?cur.command_history.slice().reverse().map(x=>`<option value="${esc(x)}">`).join(''):'',other=ids.find(id=>id!==activeTerm),dock=splitTerminal&&other?`<div><div class="small muted">Docked preview — click to activate</div><div class="terminal" style="height:190px" onclick="activeTerm='${other}';render()">${esc(terminals[other].scrollback||'No output')}</div></div>`:'';return card('Terminal','Independent PTY-backed device shells remain active while navigating elsewhere.',`<div class=toolbar><button class=primary onclick="newTerminal()">New shell</button><button onclick="termAction('interrupt')">Interrupt</button><button onclick="termAction('close')">Close shell</button><button onclick="exportTerm()">Export output</button><button onclick="termAction('clear_history')">Clear history</button><button onclick="splitTerminal=!splitTerminal;render()">${splitTerminal?'Hide split':'Split view'}</button><input id=termSearch placeholder="Search output" value="${esc(termSearch)}" oninput="termSearch=this.value;applyTermSearch()"><input id=termCommandInput list=termHistory placeholder="Command history" onkeydown="if(event.key==='Enter'&&!event.isComposing)runTermHistory()"><button onclick="runTermHistory()">Run command</button><datalist id=termHistory>${hist}</datalist></div><div class=term-tabs>${tabs}</div><div style="display:grid;grid-template-columns:${splitTerminal&&other?'1fr 320px':'1fr'};gap:10px"><div id=termOut class=terminal tabindex=0 onkeydown="termKey(event)" onpaste="termPaste(event)">${esc(shown)}</div>${dock}</div><p class="small muted">Click the terminal and type. Ctrl-C interrupts only the current shell. The pane is vertically resizable; resizing sends PTY dimensions when supported. Output is host-sanitized.</p>`)}
+function runTermHistory(){
+  const field=document.getElementById('termCommandInput');
+  if(!field?.value||!terminalCanInput(terminals[activeTerm]))return;
+  sendTerminal(field.value+'\n');
+  field.value='';
+  delete terminalDrafts[activeTerm];
+}
+function terminal(){
+  const cur=terminals[activeTerm], enabled=terminalCanInput(cur);
+  const disabled=enabled?'':'disabled';
+  const raw=cur?.scrollback||'';
+  const shown=termSearch?raw.split('\n').filter(line=>line.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw;
+  const tabs=Object.values(terminals).map(session=>
+    `<button class="term-tab ${session.id===activeTerm?'active':''}" data-session="${esc(session.id)}" onclick="selectTerminal('${esc(session.id)}')">${esc(session.title)} · ${esc(shellLabels[session.state])}</button>`).join('');
+  const history=cur?.command_history.slice().reverse().map(command=>`<option value="${esc(command)}">`).join('')||'';
+  const other=Object.values(terminals).find(session=>session.id!==activeTerm);
+  const dock=splitTerminal&&other?`<div><div class="small muted">Docked preview</div><button onclick="selectTerminal('${esc(other.id)}')">Activate ${esc(other.title)}</button><pre class="terminal" style="height:190px">${esc(other.scrollback)}</pre></div>`:'';
+  const label=cur?(cur.state==='ready'&&!enabled?'Connection changed · read-only':shellLabels[cur.state]):'Choose New shell after verifying a device.';
+  return card('Terminal','Independent PTY-backed device shells remain active while navigating elsewhere.',`
+    <div class="toolbar">
+      <button id="new-shell" class="primary" ${state.state==='connected'?'':'disabled'} onclick="newTerminal()">New shell</button>
+      <button id="term-interrupt" ${disabled} onclick="termAction('interrupt')">Interrupt</button>
+      <button id="term-close" ${cur&&['starting','ready'].includes(cur.state)?'':'disabled'} onclick="termAction('close')">Close shell</button>
+      <button ${cur?'':'disabled'} onclick="exportTerm()">Export output</button>
+      <button ${cur?'':'disabled'} onclick="termAction('clear_history')">Clear history</button>
+      <button onclick="splitTerminal=!splitTerminal;render()">${splitTerminal?'Hide split':'Split view'}</button>
+      <input id="term-search" aria-label="Search output" placeholder="Search output" value="${esc(termSearch)}" oninput="termSearch=this.value;applyTermSearch()">
+      <input id="termCommandInput" list="termHistory" aria-label="Terminal command" placeholder="Command history" ${disabled} value="${esc(terminalDrafts[activeTerm]||'')}"
+        oninput="terminalDrafts[activeTerm]=this.value" onkeydown="if(event.key==='Enter'&&!event.isComposing)runTermHistory()">
+      <button ${disabled} onclick="runTermHistory()">Run command</button><datalist id="termHistory">${history}</datalist>
+    </div>
+    <div class="term-tabs">${tabs}</div>
+    <p id="termState" role="status">${esc(label)}${cur?.error?' — '+esc(cur.error):''}</p>
+    <div style="display:grid;grid-template-columns:${dock?'1fr 320px':'1fr'};gap:10px">
+      <div id="termOut" class="terminal" tabindex="0" aria-label="Phone Shell output and direct input" aria-describedby="termState" onkeydown="termKey(event)" onpaste="termPaste(event)">${esc(shown)}</div>${dock}
+    </div>
+    <p class="small muted">Focus the terminal to type directly. Ctrl-C interrupts only this shell. Escape or Shift-Tab leaves direct input. Resize the pane to update the PTY.</p>`);
+}
 function history(){let rows=(state.cases||[]).map(c=>`<tr><td>${esc(c.path)}</td><td>${esc(c.device)}</td><td>${esc(c.operation||'rescue')}</td><td>${esc(c.status)}</td><td>${esc(c.failures)}</td><td>${esc(c.pending||0)}</td><td>${esc(c.verification||'')}${c.source_verification?`<div class="small muted">source:${esc(c.source_verification['source-verified']||0)} changed:${esc(c.source_verification['source-changed']||0)} failed:${esc(c.source_verification['verification-failed']||0)} local:${esc(c.source_verification['locally-verified']||0)} unavailable:${esc(c.source_verification['source-unavailable']||0)}</div>`:''}</td><td><button class=case-open data-path="${esc(c.path)}">Open</button> <button class=case-resume data-path="${esc(c.path)}" ${c.resumable?'':'disabled'}>Resume</button></td></tr>`).join('');return card('Rescue History','Inspect prior cases, verification, pending work and reports; resume only eligible work against the correct verified device.',`<div class=scrollbox><table><tr><th>Case</th><th>Device</th><th>Operation</th><th>Status</th><th>Failures</th><th>Pending</th><th>Verification</th><th>Actions</th></tr>${rows||'<tr><td colspan=8 class=muted>No cases found</td></tr>'}</table></div>`)}
 function advanced(){let acts=[['apks','Export APKs','Installed APK/split APK preservation; package data is not expanded'],['appdata','Run-as app data','Only Android-permitted debuggable app data; inaccessible apps are reported'],['providers','Provider exports','Permission-dependent sensitive queries; denied providers remain explicit failures'],['metadata','Device inventory','Device/package/user/settings metadata without bypassing Android permissions'],['bugreport','Bugreport','Large sensitive diagnostic export; owner authorization required'],['hash','Hash manifest','Local SHA-256 verification of acquired output, not proof of source immutability']];return card('Advanced operations','Legitimate Android-permitted operations only. Sensitive exports require the Rescue authorization acknowledgement; limitations are reported rather than bypassed.',acts.map(a=>`<div class=toolbar><button onclick="runAdvanced('${a[0]}')">${a[1]}</button><span class=muted>${a[2]}</span></div>`).join('')+`<hr><button onclick="scrcpy()">Open scrcpy</button> <span class=muted>Optional interactive screen control; operator actions can change the device</span>`)}
 function diagnostics(){return card('Diagnostics','Operator-readable state plus redacted technical detail.',`<div class=toolbar><button onclick="refreshDiag()">Refresh</button><button onclick="exportDiag()">Export redacted diagnostics</button></div><div class=log style="background:white;color:#222;border:1px solid var(--line)">${esc(state.diagnostics||'Choose Refresh')}</div>`)}
 function settings(){let s=state.settings||{};return card('Settings','Local product preferences. No credentials or pairing secrets are stored here.',`<p>Output folder<br><input id=outDir class=grow style=width:100% value="${esc(s.output_dir||'~/AndroidRescue')}"></p><p>New case name (optional)<br><input id=caseName value="${esc(s.case_name||'')}"></p><p>Maximum concurrent operations<br><input id=maxWorkers type=number min=1 max=6 value="${esc(s.max_workers||3)}"></p><button class=primary onclick="saveSettings()">Save settings</button>`)+card('Compatibility CLI','The original acquisition CLI remains available for scripted use.',`<code>./android-rescue.command --cli</code>`)}
-function wire(){let t=document.getElementById('termOut');if(t){t.scrollTop=t.scrollHeight;if(window.ResizeObserver&&activeTerm){if(termResizeObserver)termResizeObserver.disconnect();termResizeObserver=new ResizeObserver(entries=>{let r=entries[0].contentRect,cols=Math.max(20,Math.round(r.width/7)),rows=Math.max(4,Math.round(r.height/17));clearTimeout(window.termResizeTimer);window.termResizeTimer=setTimeout(()=>post('/api/terminal/resize',{id:activeTerm,columns:cols,rows}).catch(()=>{}),250)});termResizeObserver.observe(t)}}}
-
-async function refresh(){try{let priorDiag=state.diagnostics;state=await api('/api/state');if(priorDiag)state.diagnostics=priorDiag;let cls=state.state==='connected'?'connected':(state.state||'').includes('failed')||(state.state||'').includes('mismatch')?'bad':'warn';document.getElementById('connDot').className='dot '+cls;document.getElementById('connText').textContent=state.device_label||state.detail||'No device';document.getElementById('caseText').textContent=state.active_case?('Case: '+state.active_case.split('/').pop()):'';let active=(state.operations||[]).filter(o=>['queued','preparing','running','paused','retrying','verifying'].includes(o.state));document.getElementById('opsText').textContent=active.length?active.length+' active operation(s)':'';document.getElementById('opCentre').textContent=active.length?`${active[0].description}: ${active[0].state}`:'No active operations';await refreshTerminals(false);if(['overview','connection'].includes(page)&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))render();if(['operations','history','diagnostics'].includes(page))render()}catch(e){storageEntries=[];renderStorage();status(e.message)}}
+function wire(){
+  termResizeObserver?.disconnect();
+  const pane=document.getElementById('termOut');
+  if(!pane)return;
+  pane.scrollTop=pane.scrollHeight;
+  const id=activeTerm, session=terminals[id];
+  if(!window.ResizeObserver||!terminalCanInput(session))return;
+  const generation=session.connection_generation;
+  termResizeObserver=new ResizeObserver(([entry])=>{
+    const columns=Math.max(20,Math.round(entry.contentRect.width/7));
+    const rows=Math.max(4,Math.round(entry.contentRect.height/17));
+    clearTimeout(window.termResizeTimer);
+    window.termResizeTimer=setTimeout(()=>{
+      if(pane.isConnected&&id===activeTerm&&terminalCanInput(terminals[id])){
+        post('/api/terminal/resize',{id,generation,columns,rows}).catch(()=>{});
+      }
+    },250);
+  });
+  termResizeObserver.observe(pane);
+}
+async function refresh(){
+  if(refreshing)return;
+  refreshing=true;
+  try{
+    const priorDiag=state.diagnostics, priorGeneration=state.connection_generation;
+    state=await api('/api/state');
+    if(priorGeneration!==state.connection_generation){
+      authChecked=false;
+      const acknowledgement=document.getElementById('auth');
+      if(acknowledgement)acknowledgement.checked=false;
+    }
+    if(priorDiag)state.diagnostics=priorDiag;
+    const cls=state.state==='connected'?'connected':/failed|mismatch|unverified/.test(state.state)?'bad':'warn';
+    document.getElementById('connDot').className='dot '+cls;
+    document.getElementById('connText').textContent=[state.device_label,state.detail].filter(Boolean).join(' · ');
+    document.getElementById('caseText').textContent=state.active_case?('Case: '+state.active_case.split('/').pop()):'';
+    const active=(state.operations||[]).filter(o=>['queued','preparing','running','paused','retrying','verifying'].includes(o.state));
+    document.getElementById('opsText').textContent=active.length?active.length+' active operation(s)':'';
+    document.getElementById('opCentre').textContent=active.length?active[0].description+': '+active[0].state:'No active operations';
+    invalidateInput();
+    await refreshTerminals(false);
+    if(['overview','connection'].includes(page)&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))render();
+    if(['operations','history','diagnostics'].includes(page))render();
+  }catch(error){
+    status(error.message);
+  }finally{
+    refreshing=false;
+  }
+}
 setInterval(refresh,1000);
 async function refreshConn(){await post('/api/scan_devices');status('Device scan requested')}async function selectDevice(serial){storageEntries=[];scanRows=[];selectedScan.clear();await post('/api/connect',{serial});status('Connecting '+serial)}async function connectEndpoint(){await post('/api/connect',{endpoint:document.getElementById('connectEndpoint').value});status('Connecting endpoint')}async function pairNow(){await post('/api/pair',{endpoint:pairEndpoint.value,code:pairCode.value});status('Pairing requested')}async function disconnect(){await post('/api/disconnect')}
 function needAuth(){if(!authChecked){alert('Confirm authorization before starting this operation.');return false}return true}
@@ -63,11 +152,142 @@ async function startScan(){scanRows=[];selectedScan.clear();await post('/api/sca
 function selectAllScan(){document.querySelectorAll('.scanSel').forEach(x=>x.checked=true)}function downloadScan(){let rows=scanRows.filter(p=>!scanFilter||p.toLowerCase().includes(scanFilter.toLowerCase()));let blob=new Blob([rows.join('\n')],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='storage-scan-results.txt';a.click()}
 async function fetchScanSelected(){if(!needAuth())return alert('Open Rescue and confirm authorization first');let vals=[...document.querySelectorAll('.scanSel:checked')].map(x=>x.value);if(vals.length)await post('/api/worker',{action:'fetch',extra:vals.flatMap(v=>['--remote',v])});show('operations')}
 function selectOp(id){selectedOp=id;render()}async function opAction(a){if(selectedOp)await post('/api/operation/'+a,{id:selectedOp});refresh()}async function retryFailed(){for(let o of state.operations||[])if(['failed','interrupted','cancelled'].includes(o.state)&&(o.progress||{}).command)await post('/api/operation/retry',{id:o.id});refresh()}
-async function newTerminal(){let r=await post('/api/terminal/new');activeTerm=r.id;show('terminal');refreshTerminals(true)}
-async function refreshTerminals(force){let r=await api('/api/terminal/list');for(let s of r.sessions){terminals[s.id]=s}if(!activeTerm&&r.sessions[0])activeTerm=r.sessions[0].id;if(force)render();else if(page==='terminal'&&activeTerm&&terminals[activeTerm]){let el=document.getElementById('termOut');if(el){let bottom=el.scrollHeight-el.scrollTop-el.clientHeight<30;let raw=terminals[activeTerm].scrollback||'';el.textContent=termSearch?raw.split('\n').filter(x=>x.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw;if(bottom)el.scrollTop=el.scrollHeight}}}
-function termKey(e){if(!activeTerm)return;let data=null;if(e.key==='Enter')data='\n';else if(e.key==='Backspace')data='\x7f';else if(e.key==='Tab')data='\t';else if(e.key==='ArrowLeft')data='\x1b[D';else if(e.key==='ArrowRight')data='\x1b[C';else if(e.key==='ArrowUp')data='\x1b[A';else if(e.key==='ArrowDown')data='\x1b[B';else if(e.ctrlKey&&e.key.toLowerCase()==='c')data='\x03';else if(e.key&&e.key.length===1&&!e.metaKey)data=e.key;if(data!==null){e.preventDefault();post('/api/terminal/input',{id:activeTerm,data})}}
-function termPaste(e){if(activeTerm){e.preventDefault();post('/api/terminal/input',{id:activeTerm,data:(e.clipboardData||window.clipboardData).getData('text')})}}
-async function termAction(a){let draft=document.getElementById('termCommandInput')?.value;if(activeTerm)await post('/api/terminal/'+a,{id:activeTerm});await refresh();if(page==='terminal'){render();let input=document.getElementById('termCommandInput');if(input&&draft!==undefined)input.value=draft}}async function exportTerm(){if(!activeTerm)return;let blob=new Blob([terminals[activeTerm].scrollback||''],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='terminal-output.txt';a.click()}
+async function newTerminal(){
+  if(page!=='terminal')show('terminal');
+  if(state.state!=='connected')return;
+  try{
+    const result=await post('/api/terminal/new',{generation:state.connection_generation});
+    activeTerm=result.id;
+    focusShellOnReady=result.id;
+    await refreshTerminals(true);
+  }catch(error){status(error.message)}
+}
+function selectTerminal(id){
+  activeTerm=id;
+  focusShellOnReady=null;
+  render();
+  document.getElementById('termOut')?.focus();
+}
+async function refreshTerminals(force){
+  const revision=++terminalPoll;
+  const result=await api('/api/terminal/list');
+  if(revision!==terminalPoll)return;
+  const oldSignature=terminalSignature;
+  const focus=document.activeElement?.id;
+  const selected=activeTerm;
+  terminals=Object.fromEntries(result.sessions.map(session=>[session.id,session]));
+  if(!terminals[activeTerm])activeTerm=result.sessions[0]?.id??null;
+  invalidateInput();
+  terminalSignature=JSON.stringify([state.state,state.connection_generation,result.sessions.map(session=>[session.id,session.state,session.error])]);
+  if(page!=='terminal')return;
+  if(force||oldSignature!==terminalSignature){
+    const out=document.getElementById('termOut');
+    const scroll=out&&out.scrollHeight-out.scrollTop-out.clientHeight>=30?out.scrollTop:null;
+    const focusedButton=document.activeElement?.dataset.session;
+    render();
+    if(scroll!==null&&selected===activeTerm&&document.getElementById('termOut'))document.getElementById('termOut').scrollTop=scroll;
+    if(focus&&document.getElementById(focus)&&!document.getElementById(focus).disabled){
+      document.getElementById(focus).focus({preventScroll:true});
+    }else if(focusedButton){
+      [...document.querySelectorAll('[data-session]')].find(tab=>tab.dataset.session===focusedButton)?.focus();
+    }else if(['termCommandInput','term-interrupt','term-close'].includes(focus)){
+      document.getElementById('termOut')?.focus();
+    }
+  }else{
+    const el=document.getElementById('termOut');
+    if(el){
+      const bottom=el.scrollHeight-el.scrollTop-el.clientHeight<30;
+      const raw=terminals[activeTerm]?.scrollback||'';
+      const shown=termSearch?raw.split('\n').filter(x=>x.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw;
+      if(el.textContent!==shown&&!getSelection()?.containsNode(el,true)){
+        el.textContent=shown;
+        if(bottom)el.scrollTop=el.scrollHeight;
+      }
+    }
+  }
+  if(focusShellOnReady===activeTerm&&terminalCanInput(terminals[activeTerm])){
+    if(document.activeElement===document.body||['new-shell','termOut'].includes(document.activeElement.id))document.getElementById('termOut')?.focus();
+    focusShellOnReady=null;
+  }
+}
+function invalidateInput(){
+  for(const [id,session] of Object.entries(terminals)){
+    if(terminalCanInput(session))continue;
+    delete terminalDrafts[id];
+    const channel=terminalChannels.get(id);
+    if(channel)channel.closed=true;
+    terminalChannels.delete(id);
+  }
+  const field=document.getElementById('termCommandInput');
+  if(field&&!terminalCanInput(terminals[activeTerm]))field.value='';
+}
+function sendTerminal(data,action='input'){
+  const id=activeTerm;
+  const session=terminals[id];
+  if(!terminalCanInput(session))return;
+  const generation=session.connection_generation;
+  let channel=terminalChannels.get(id);
+  if(!channel){
+    channel={closed:false,tail:Promise.resolve(),pending:0};
+    terminalChannels.set(id,channel);
+  }
+  if(channel.pending>=256){
+    status('Terminal input queue is full. Wait for it to drain.');
+    return;
+  }
+  channel.pending++;
+  channel.tail=channel.tail.then(async()=>{
+    if(channel.closed||!terminalCanInput(terminals[id]))return;
+    try{
+      await post('/api/terminal/'+action,{id,generation,data});
+    }catch{
+      // The request may have reached the PTY. Drop queued input instead of replaying it.
+      channel.closed=true;
+      if(terminalChannels.get(id)===channel)terminalChannels.delete(id);
+      delete terminalDrafts[id];
+      if(id===activeTerm){
+        const field=document.getElementById('termCommandInput');
+        if(field)field.value='';
+      }
+    }
+  }).finally(()=>channel.pending--);
+}
+function termKey(e){
+  if(e.key==='Escape'){
+    e.preventDefault();
+    (document.querySelector('.term-tab.active')||document.getElementById('new-shell'))?.focus();
+    return;
+  }
+  if(e.metaKey||e.altKey||e.isComposing||e.shiftKey&&e.key==='Tab'||!terminalCanInput(terminals[activeTerm]))return;
+  if(e.ctrlKey&&e.key.toLowerCase()==='v')return;
+  if(e.ctrlKey&&e.key.toLowerCase()==='c'){
+    e.preventDefault();
+    sendTerminal('', 'interrupt');
+    return;
+  }
+  const keys={Enter:'\n',Backspace:'\x7f',Tab:'\t',ArrowLeft:'\x1b[D',ArrowRight:'\x1b[C',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B'};
+  const asciiControl=e.ctrlKey&&/^[a-z]$/i.test(e.key)?String.fromCharCode(e.key.toUpperCase().charCodeAt(0)-64):null;
+  const data=asciiControl??keys[e.key]??([...e.key].length===1&&!e.ctrlKey?e.key:null);
+  if(data!==null){e.preventDefault();sendTerminal(data)}
+}
+function termPaste(e){
+  if(terminalCanInput(terminals[activeTerm])){
+    e.preventDefault();
+    sendTerminal((e.clipboardData||window.clipboardData).getData('text'));
+  }
+}
+async function termAction(action){
+  if(!activeTerm)return;
+  if(action==='interrupt'){
+    sendTerminal('',action);
+    return;
+  }
+  try{
+    await post('/api/terminal/'+action,{id:activeTerm});
+    await refreshTerminals(true);
+  }catch(error){status(error.message)}
+}
+async function exportTerm(){if(!activeTerm)return;let blob=new Blob([terminals[activeTerm].scrollback||''],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='terminal-output.txt';a.click()}
 async function openCase(p){await post('/api/open_case',{path:p})}async function resumeCase(p){await post('/api/settings',{active_case:p});await refresh();show('rescue')}
 async function runAdvanced(a){if(!needAuth())return alert('Open Rescue and confirm authorization first');await post('/api/worker',{action:a,extra:[]});show('operations')}async function scrcpy(){await post('/api/scrcpy');show('operations')}
 async function refreshDiag(){state.diagnostics=await (await fetch('/api/diagnostics',{headers:{'X-Rescue-Token':TOKEN}})).text();render()}async function exportDiag(){let redacted=await (await fetch('/api/diagnostics/export',{headers:{'X-Rescue-Token':TOKEN}})).text();let blob=new Blob([redacted],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='diagnostics.txt';a.click()}

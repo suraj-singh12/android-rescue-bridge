@@ -56,13 +56,22 @@ Supported behaviour:
 - terminal resizing through `TIOCSWINSZ`;
 - bounded scrollback, search, local export and command-history privacy clearing;
 - clean termination of one terminal without affecting another terminal or a transfer;
-- explicit interrupted/exited state when transport closes.
+- explicit failed, disconnected and closed states with retained scrollback.
 
 The host interface must render output through `sanitize_output`, which strips terminal escape/control sequences before inserting text into a host widget. This protects the host display; it does not sandbox device shell commands and operators remain responsible for commands they deliberately run.
 
 ## Terminal disconnection rule
 
-ADB shell sessions cannot be resumed as the same remote process after the transport fails. When a shell closes unexpectedly the session is marked **interrupted**, scrollback is preserved, and the operator may create a fresh shell after the central connection manager verifies the device. The product must never pretend the prior remote process still exists and must never replay earlier commands automatically.
+A new Phone Shell starts as `starting`. Its ADB command requests a dedicated PTY and executes a fixed bootstrap on the selected transport. That bootstrap emits a per-session marker and execs the interactive Android shell. The reader removes the marker and retains other startup output. Only a complete response line carrying that marker makes the tab `ready`. A spawn error, early exit or eight-second readiness timeout leaves a read-only `failed` tab.
+
+Loss or retirement of the verified transport makes its live tabs `disconnected`, clears queued input and closes the ADB processes. Normal exit or an operator closing a tab produces `closed`. Ended tabs retain bounded scrollback. A verified return enables **New shell**. The old shell ID and its transcript remain tied to the old generation.
+
+### Workspace API and input
+
+- `GET /api/terminal/list` returns each tab’s `id`, `serial`, `connection_generation`, `state`, `error`, `scrollback`, `command_history` and existing display metadata.
+- `POST /api/terminal/new` takes the current connection `generation` and returns a new `id` and `connection_generation`. Admission rechecks the generation before and after a fresh connection probe. Remote shell readiness remains a separate PTY response.
+- `input`, `interrupt` and `resize` require `id` and `generation`. The tab must be ready on that verified generation. A stale request returns HTTP 409. A successful input response acknowledges staging in the bounded PTY queue. It does not acknowledge command completion. The reader writes nonblocking under the same generation guard.
+- The browser serializes input requests for each tab, including paste, Enter, editing keys and Ctrl-C. On loss or uncertain delivery it discards pending input without retrying. The focused terminal accepts Tab for shell completion, Esc to focus the tab controls and Shift-Tab to leave direct input. macOS Command-C is left to the browser’s normal copy behavior.
 
 ## Concurrency acceptance model
 

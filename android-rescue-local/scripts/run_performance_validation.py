@@ -233,8 +233,16 @@ def main() -> int:
             raise AssertionError(f"scan row cap returned {len(scan_results['rows'])} rows, expected {expected_rows}")
 
         # Many-small-files transfer while a scan and terminal activity run concurrently.
-        term = req("POST", "/api/terminal/new", {})["id"]
-        time.sleep(0.3)
+        generation = req("GET", "/api/state")["connection_generation"]
+        term = req("POST", "/api/terminal/new", {"generation": generation})["id"]
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            sessions = req("GET", "/api/terminal/list")["sessions"]
+            if any(session["id"] == term and session["state"] == "ready" for session in sessions):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Synthetic Phone Shell did not become ready")
         transfer_start = time.monotonic()
         transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Many"]})
         time.sleep(0.15)
@@ -243,7 +251,7 @@ def main() -> int:
         for i in range(4):
             marker = f"perf-marker-{i}-{time.time_ns()}"
             one = time.monotonic()
-            req("POST", "/api/terminal/input", {"id": term, "data": "echo " + marker + "\n"})
+            req("POST", "/api/terminal/input", {"id": term, "generation": generation, "data": "echo " + marker + "\n"})
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:
                 sessions = {x["id"]: x for x in req("GET", "/api/terminal/list")["sessions"]}

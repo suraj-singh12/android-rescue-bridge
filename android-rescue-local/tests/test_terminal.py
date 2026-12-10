@@ -1,6 +1,7 @@
 """PTY terminal lifecycle tests using a local shell; no Android device is contacted."""
 import os
 import tempfile
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -23,12 +24,22 @@ class TerminalTests(unittest.TestCase):
         self.addCleanup(manager.shutdown)
         return manager
 
+    def shell(self, manager, generation=0):
+        # The local fixture needs a controlling PTY for foreground signals.
+        bootstrap = "printf '%s\\n' local-ready; exec /bin/sh -i"
+        wrapper = "import fcntl, os, sys, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execv('/bin/sh', ['sh','-c',sys.argv[1]])"
+        session = manager.create_session("synthetic", command=[sys.executable, "-c", wrapper, bootstrap],
+                                         startup_marker="local-ready", generation=generation)
+        self.assertTrue(wait_for(lambda: session.state == TerminalState.READY), session.snapshot())
+        self.assertNotIn("local-ready", session.scrollback)
+        return session
+
     def test_sanitize_removes_escape_sequences_preserving_text(self):
         self.assertEqual(sanitize_output("\x1b[31mred\x1b[0m\nnext\x07"), "red\nnext")
 
     def test_split_csi_sequence_does_not_leave_visible_residue(self):
         manager = self.make_manager()
-        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session = self.shell(manager)
         session.append("\x1b")
         session.append("[Kprogress\n")
         self.assertIn("progress", session.scrollback)
@@ -37,7 +48,7 @@ class TerminalTests(unittest.TestCase):
 
     def test_split_csi_before_newline_preserves_line_break(self):
         manager = self.make_manager()
-        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session = self.shell(manager)
         session.append("first\x1b")
         session.append("[K\nsecond\n")
         self.assertIn("\nsecond", session.scrollback)
@@ -45,17 +56,17 @@ class TerminalTests(unittest.TestCase):
 
     def test_unfinished_escape_buffer_is_bounded(self):
         manager = self.make_manager()
-        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session = self.shell(manager)
         session.append("\x1b[" + "1" * 5000)
         self.assertLessEqual(len(session._pending_escape), 4096)
         manager.close_session(session.id)
 
     def test_interactive_shell_input_output_history_and_search(self):
         manager = self.make_manager()
-        session = manager.create_session("synthetic", command=["/bin/sh"])
+        session = self.shell(manager)
         self.assertTrue(manager.write(session.id, "printf 'terminal-marker\\n'\n"))
         self.assertTrue(wait_for(lambda: "terminal-marker" in session.scrollback))
-        self.assertIn("printf 'terminal-marker\\n'", session.command_history)
+        self.assertTrue(wait_for(lambda: "printf 'terminal-marker\\n'" in session.command_history))
         hits = manager.search_scrollback(session.id, "terminal-marker")
         self.assertTrue(hits)
         out = Path(tempfile.mkdtemp()) / "scrollback.txt"
@@ -65,8 +76,8 @@ class TerminalTests(unittest.TestCase):
 
     def test_multiple_sessions_have_independent_lifecycle(self):
         manager = self.make_manager()
-        first = manager.create_session("synthetic", command=["/bin/sh"])
-        second = manager.create_session("synthetic", command=["/bin/sh"])
+        first = self.shell(manager)
+        second = self.shell(manager)
         self.assertTrue(manager.write(first.id, "printf 'one\\n'\n"))
         self.assertTrue(manager.write(second.id, "printf 'two\\n'\n"))
         self.assertTrue(wait_for(lambda: "one" in first.scrollback and "two" in second.scrollback))
@@ -79,8 +90,8 @@ class TerminalTests(unittest.TestCase):
 
     def test_ctrl_c_interrupts_only_current_shell_command(self):
         manager = self.make_manager()
-        session = manager.create_session("synthetic", command=["/bin/sh"])
-        other = manager.create_session("synthetic", command=["/bin/sh"])
+        session = self.shell(manager)
+        other = self.shell(manager)
         self.assertTrue(manager.write(session.id, "sleep 30\n"))
         time.sleep(0.2)
         self.assertTrue(manager.interrupt(session.id))
@@ -88,15 +99,55 @@ class TerminalTests(unittest.TestCase):
         self.assertIsNone(session.process.poll())
         self.assertIsNone(other.process.poll())
         self.assertTrue(manager.write(session.id, "printf 'after-interrupt\\n'\n"))
-        self.assertTrue(wait_for(lambda: "after-interrupt" in session.scrollback))
+        self.assertTrue(wait_for(lambda: "\nafter-interrupt\n" in session.scrollback))
         manager.close_session(session.id)
         manager.close_session(other.id)
+
+    def test_startup_is_gated_until_remote_marker_and_preserves_initial_output(self):
+        manager = self.make_manager()
+        session = manager.create_session("synthetic", command=[sys.executable, "-u", "-c",
+            "import time; print('initial diagnostic'); time.sleep(.15); print('local-ready'); time.sleep(2)"],
+            startup_marker="local-ready", generation=12)
+        self.assertEqual(session.state, TerminalState.STARTING)
+        self.assertFalse(manager.write(session.id, "unverified\n", 12))
+        self.assertTrue(wait_for(lambda: session.state == TerminalState.READY))
+        self.assertIn("initial diagnostic", session.scrollback)
+        self.assertNotIn("local-ready", session.scrollback)
+        self.assertFalse(manager.write(session.id, "old generation\n", 11))
+        self.assertFalse(manager.resize(session.id, 80, 24, 11))
+        self.assertFalse(manager.interrupt(session.id, 11))
+
+    def test_startup_timeout_and_spawn_failure_are_read_only(self):
+        manager = TerminalManager(startup_timeout=0.15)
+        self.addCleanup(manager.shutdown)
+        session = manager.create_session("synthetic", command=[sys.executable, "-c", "import time; time.sleep(30)"],
+                                         startup_marker="not-delivered")
+        self.assertTrue(wait_for(lambda: session.state == TerminalState.FAILED and session.master_fd is None))
+        self.assertIn("timed out", session.error)
+        self.assertFalse(manager.write(session.id, "unavailable\n"))
+        self.assertTrue(wait_for(lambda: session.process.poll() is not None))
+        failed = manager.create_session("synthetic", command=["/nonexistent/rescue-test-shell"])
+        self.assertEqual(failed.state, TerminalState.FAILED)
+        self.assertIn(failed, manager.list())
+
+    def test_generation_loss_retains_output_and_only_ends_target_sessions(self):
+        manager = self.make_manager()
+        old = self.shell(manager, 11)
+        other = self.shell(manager, 12)
+        self.assertTrue(manager.write(old.id, "echo before-loss\n", 11))
+        self.assertTrue(wait_for(lambda: "\nbefore-loss\n" in old.scrollback))
+        manager.disconnect_generation(11)
+        self.assertEqual(old.state, TerminalState.DISCONNECTED)
+        self.assertIn("before-loss", old.scrollback)
+        self.assertFalse(manager.write(old.id, "no-replay\n", 11))
+        self.assertEqual(other.state, TerminalState.READY)
+        self.assertTrue(wait_for(lambda: old.process.poll() is not None))
 
     def test_closed_transport_is_not_misrepresented_as_running(self):
         manager = self.make_manager()
         session = manager.create_session("synthetic", command=["/bin/sh", "-c", "exit 7"])
-        self.assertTrue(wait_for(lambda: session.state in (TerminalState.EXITED, TerminalState.INTERRUPTED)))
-        self.assertNotEqual(session.state, TerminalState.ACTIVE)
+        self.assertTrue(wait_for(lambda: session.state in (TerminalState.CLOSED, TerminalState.DISCONNECTED, TerminalState.FAILED)))
+        self.assertNotEqual(session.state, TerminalState.READY)
         self.assertIsNone(session.master_fd)
         self.assertFalse(manager.write(session.id, "echo no-replay\n"))
 
@@ -110,7 +161,7 @@ class TerminalTests(unittest.TestCase):
         session = manager.create_session("synthetic", command=["/usr/bin/env", "python3", "-u", "-c", script])
         self.assertTrue(wait_for(lambda: "€" in session.scrollback))
         self.assertTrue(manager.search_scrollback(session.id, "€"))
-        self.assertTrue(wait_for(lambda: session.state in (TerminalState.EXITED, TerminalState.INTERRUPTED)))
+        self.assertTrue(wait_for(lambda: session.state in (TerminalState.CLOSED, TerminalState.DISCONNECTED, TerminalState.FAILED)))
 
 
 if __name__ == "__main__":

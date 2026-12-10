@@ -12,10 +12,12 @@ import re
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
+from types import MappingProxyType
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 
 class ConnectionState(str, Enum):
@@ -30,6 +32,8 @@ class ConnectionState(str, Enum):
     RECONNECTING = "reconnecting"
     CONNECTION_FAILED = "connection_failed"
     DEVICE_MISMATCH = "device_mismatch"
+    IDENTITY_UNVERIFIED = "identity_unverified"
+    AMBIGUOUS = "ambiguous"
 
 
 @dataclass
@@ -55,6 +59,19 @@ class ConnectionEvent:
     serial: Optional[str] = None
     device: Optional[DeviceInfo] = None
     at: float = field(default_factory=time.time)
+    retired_generation: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class ConnectionBinding:
+    serial: str
+    transport_id: str
+    generation: int
+    identity: Mapping[str, str]
+
+
+class StaleConnection(ValueError):
+    pass
 
 
 CommandRunner = Callable[..., subprocess.CompletedProcess]
@@ -147,6 +164,10 @@ class ConnectionManager:
         self.active_identity: Dict[str, str] = {}
         self.last_error = ""
         self._lock = threading.RLock()
+        self._probe_lock = threading.Lock()
+        self._epoch = 0
+        self._generation = 0
+        self._binding: Optional[ConnectionBinding] = None
         self._stop = threading.Event()
         self._monitor: Optional[threading.Thread] = None
         self._server_started = False
@@ -169,14 +190,63 @@ class ConnectionManager:
                 # UI callback failures must not kill connection monitoring.
                 pass
 
-    def _set_state(self, state: ConnectionState, detail: str = "", device: Optional[DeviceInfo] = None) -> None:
+    def _publish(
+        self, epoch: int, state: ConnectionState, detail: str, *,
+        device: Optional[DeviceInfo] = None,
+        rows: Optional[Dict[str, DeviceInfo]] = None,
+    ) -> bool:
+        """Publish one coherent snapshot, unless the operator changed targets."""
         with self._lock:
+            if epoch != self._epoch:
+                return False
+            if rows is not None:
+                self.devices = rows
+            retired = None
             changed = state != self.state or detail != self.detail
-            self.state = state
-            self.detail = detail
-            serial = self.selected_serial
-        if changed:
-            self._emit(ConnectionEvent(state=state, detail=detail, serial=serial, device=device))
+            if state == ConnectionState.CONNECTED:
+                assert device is not None
+                if self._binding is None:
+                    self._generation += 1
+                    self._binding = ConnectionBinding(
+                        device.serial, device.transport_id, self._generation,
+                        MappingProxyType(dict(device.identity)),
+                    )
+                    self.active_identity = dict(device.identity)
+                    changed = True
+                self._last_health = time.monotonic()
+                self._reconnect_count = 0
+                self._next_reconnect_at = 0
+            elif self._binding is not None:
+                retired = self._binding.generation
+                self._binding = None
+                self._generation += 1
+            self.state, self.detail = state, detail
+            event = ConnectionEvent(state=state, detail=detail, serial=self.selected_serial,
+                                    device=device, retired_generation=retired)
+        if changed or retired is not None:
+            self._emit(event)
+        return True
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            active = self.active_identity
+            return {
+                "state": self.state.value,
+                "detail": self.detail,
+                "devices": [dict(vars(row), identity=dict(row.identity)) for row in self.devices.values()],
+                "selected_serial": self.selected_serial,
+                "connection_generation": self._generation,
+                "device_label": active.get("ro.product.model") or self.selected_serial,
+            }
+
+    @contextmanager
+    def verified(self, generation: Optional[int] = None):
+        """Guard a short admission or PTY I/O action; never run a probe here."""
+        with self._lock:
+            binding = self._binding
+            if binding is None or (generation is not None and generation != binding.generation):
+                raise StaleConnection("No matching verified connection; reconnect or select the intended device")
+            yield binding
 
     def start_server(self) -> bool:
         if self._server_started:
@@ -184,236 +254,226 @@ class ConnectionManager:
         try:
             result = self._run(["start-server"], timeout=20)
             self._server_started = result.returncode == 0
-            if result.returncode != 0:
+            if not self._server_started:
                 self.last_error = (result.stderr or result.stdout or "adb start-server failed").strip()
-            return self._server_started
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             self.last_error = str(exc)
-            return False
+        return self._server_started
+
+    def _discover(self) -> Dict[str, DeviceInfo]:
+        result = self._run(["devices", "-l"], timeout=8)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout or "adb devices failed").strip())
+        return {device.serial: device for device in parse_devices(result.stdout or "")}
 
     def scan(self, *, verify_active: bool = True) -> List[DeviceInfo]:
-        """Refresh device rows and update the central state once."""
-        if self.state not in (ConnectionState.CONNECTED, ConnectionState.RECONNECTING):
-            self._set_state(ConnectionState.DETECTING, "Looking for authorized Android devices")
-        try:
-            result = self._run(["devices", "-l"], timeout=15)
-        except Exception as exc:
-            self.last_error = str(exc)
-            self._set_state(ConnectionState.CONNECTION_FAILED, f"ADB is unavailable: {exc}")
-            return []
-        if result.returncode != 0:
-            self.last_error = (result.stderr or result.stdout or "adb devices failed").strip()
-            self._set_state(ConnectionState.CONNECTION_FAILED, self.last_error)
-            return []
-
-        found = {device.serial: device for device in parse_devices(result.stdout or "")}
-        with self._lock:
-            self.devices = found
-            selected = self.selected_serial
-
-        if not found and not selected:
-            self._set_state(ConnectionState.NO_DEVICE, "No Android device is currently visible to ADB")
-            return []
-
-        if selected:
-            row = found.get(selected)
-            if row is None:
-                if self.state == ConnectionState.CONNECTED:
-                    self._set_state(ConnectionState.RECONNECTING, "Device disappeared; waiting for the same device")
-                elif self.state not in (ConnectionState.RECONNECTING, ConnectionState.CONNECTION_FAILED):
-                    self._set_state(ConnectionState.DISCONNECTED, "Selected device is not currently visible")
-                self._maybe_reconnect()
-                return list(found.values())
-            if row.adb_state == "unauthorized":
-                self._set_state(ConnectionState.AUTHORIZATION_REQUIRED, "Unlock the phone and approve the USB debugging prompt", row)
-                return list(found.values())
-            if row.adb_state == "offline":
-                self._set_state(ConnectionState.UNRESPONSIVE, "Device is visible but offline; reconnect it or revoke/retry authorization", row)
-                return list(found.values())
-            if row.adb_state != "device":
-                self._set_state(ConnectionState.UNRESPONSIVE, f"Device ADB state is {row.adb_state}", row)
-                return list(found.values())
-            if verify_active and time.monotonic() - self._last_health >= self.health_interval:
-                if self.verify_usable(selected):
-                    row.identity = self.read_identity(selected, refresh=False)
-                    if not self.identity_matches(row.identity):
-                        self._set_state(ConnectionState.DEVICE_MISMATCH, "The visible device identity does not match the active case", row)
-                    else:
-                        self._set_state(ConnectionState.CONNECTED, "Device verified and ready", row)
-                else:
-                    self._set_state(ConnectionState.UNRESPONSIVE, "The selected device did not answer a bounded ADB health check", row)
-            elif self.state not in (ConnectionState.CONNECTED, ConnectionState.DEVICE_MISMATCH):
-                self._set_state(ConnectionState.CONNECTED, "Device is visible", row)
-            return list(found.values())
-
-        online = [d for d in found.values() if d.adb_state == "device"]
-        unauthorized = [d for d in found.values() if d.adb_state == "unauthorized"]
-        if unauthorized and not online:
-            self._set_state(ConnectionState.AUTHORIZATION_REQUIRED, "Approve the Android USB debugging authorization prompt", unauthorized[0])
-        elif len(online) == 1:
-            self._set_state(ConnectionState.NO_DEVICE, "One device is available; select it to connect", online[0])
-        elif len(online) > 1:
-            self._set_state(ConnectionState.NO_DEVICE, "Multiple devices are available; explicit selection is required")
-        else:
-            self._set_state(ConnectionState.NO_DEVICE, "No usable device is currently visible")
-        return list(found.values())
-
-    def connect(self, serial: Optional[str] = None, *, endpoint: Optional[str] = None) -> bool:
-        """Connect to an explicit or unambiguous device and verify usability."""
-        self._set_state(ConnectionState.CONNECTING, "Starting ADB and verifying device access")
-        if not self.start_server():
-            self._set_state(ConnectionState.CONNECTION_FAILED, self.last_error or "ADB server could not be started")
-            return False
-        if endpoint:
-            try:
-                result = self._run(["connect", endpoint], timeout=20)
-            except Exception as exc:
-                self._set_state(ConnectionState.CONNECTION_FAILED, f"Wireless connection failed: {exc}")
-                return False
-            text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-            if result.returncode != 0 or "failed" in text or "cannot" in text:
-                self._set_state(ConnectionState.CONNECTION_FAILED, (result.stdout or result.stderr or "adb connect failed").strip())
-                return False
-            serial = serial or endpoint
-        rows = self.scan(verify_active=False)
-        if serial:
-            candidates = [d for d in rows if d.serial == serial]
-        else:
-            candidates = [d for d in rows if d.adb_state == "device"]
-        if not candidates:
-            state = ConnectionState.PAIRING_REQUIRED if endpoint else ConnectionState.NO_DEVICE
-            detail = "Wireless endpoint is not connected; pair/connect may be required" if endpoint else "No authorized online device was found"
-            self._set_state(state, detail)
-            return False
-        if len(candidates) > 1 and not serial:
-            self._set_state(ConnectionState.CONNECTION_FAILED, "Multiple online devices found; select the intended device explicitly")
-            return False
-        device = candidates[0]
-        if device.adb_state == "unauthorized":
+        """Monitor and manual refresh use the same serialized probe path."""
+        with self._probe_lock:
             with self._lock:
-                self.selected_serial = device.serial
-            self._set_state(ConnectionState.AUTHORIZATION_REQUIRED, "Unlock the phone and approve the USB debugging prompt", device)
+                epoch = self._epoch
+            try:
+                rows = self._discover()
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                self._publish(epoch, ConnectionState.CONNECTION_FAILED, f"ADB discovery failed: {exc}", rows={})
+                return []
+            self._apply_discovery(epoch, rows, force=verify_active)
+            return list(rows.values())
+
+    def _apply_discovery(self, epoch, rows, *, force=False):
+        with self._lock:
+            if epoch != self._epoch:
+                return False
+            target = self.selected_serial
+            binding = self._binding
+            baseline = self.active_identity
+            state = self.state
+            health_due = time.monotonic() - self._last_health >= self.health_interval
+
+        if not target:
+            online = [row for row in rows.values() if row.adb_state == "device"]
+            if len(online) > 1:
+                status, detail = ConnectionState.AMBIGUOUS, "Multiple devices are available; choose the intended device"
+            elif state == ConnectionState.DISCONNECTED:
+                status, detail = state, "Disconnected by operator; choose a device to reconnect"
+            elif state == ConnectionState.PAIRING_REQUIRED:
+                with self._lock:
+                    detail = self.detail
+                status = state
+            elif not online and any(row.adb_state == "unauthorized" for row in rows.values()):
+                status, detail = ConnectionState.AUTHORIZATION_REQUIRED, "Approve Android USB debugging on the phone"
+            else:
+                status = ConnectionState.NO_DEVICE
+                detail = "Choose the intended device" if online else "No usable Android device is visible"
+            self._publish(epoch, status, detail, rows=rows)
+            return False
+
+        device = rows.get(target)
+        if device is None:
+            if self._publish(epoch, ConnectionState.RECONNECTING, "Waiting for the selected device to return", rows=rows):
+                self._maybe_reconnect(epoch, target)
             return False
         if device.adb_state != "device":
-            self._set_state(ConnectionState.UNRESPONSIVE, f"Device state is {device.adb_state}", device)
+            unauthorized = device.adb_state == "unauthorized"
+            status = ConnectionState.AUTHORIZATION_REQUIRED if unauthorized else ConnectionState.UNRESPONSIVE
+            detail = "Unlock the phone and approve USB debugging" if unauthorized else f"Device ADB state is {device.adb_state}"
+            self._publish(epoch, status, detail, device=device, rows=rows)
             return False
-        if not self.verify_usable(device.serial):
+        if not device.transport_id.isdecimal() or not device.transport_id.isascii():
+            self._publish(epoch, ConnectionState.UNRESPONSIVE, "ADB did not provide a usable transport ID", rows=rows)
+            return False
+
+        if binding and device.transport_id == binding.transport_id and not (force or health_due):
+            # Refresh discovery metadata without turning row visibility into readiness.
             with self._lock:
-                self.selected_serial = device.serial
-            self._set_state(ConnectionState.UNRESPONSIVE, "ADB returned a device row but the device failed a shell round-trip", device)
+                if epoch == self._epoch:
+                    device.identity = dict(binding.identity)
+                    self.devices = rows
+                    return True
             return False
-        identity = self.read_identity(device.serial, refresh=True)
+        if not binding or device.transport_id != binding.transport_id:
+            if not self._publish(epoch, ConnectionState.CONNECTING, "Checking selected device and identity", device=device, rows=rows):
+                return False
+
+        identity = self._probe_identity(device.transport_id)
+        if identity is None:
+            self._publish(epoch, ConnectionState.UNRESPONSIVE, "The selected transport did not answer a bounded shell check", device=device, rows=rows)
+            return False
+        if not self._sufficient_identity(identity):
+            self._publish(epoch, ConnectionState.IDENTITY_UNVERIFIED, "Android did not supply the identity required to verify this device", device=device, rows=rows)
+            return False
+        if baseline and any(baseline[key] != identity[key] for key in self.MATCH_PROPS):
+            self._publish(epoch, ConnectionState.DEVICE_MISMATCH, "The selected endpoint now identifies a different device or build", device=device, rows=rows)
+            return False
         device.identity = identity
-        with self._lock:
-            self.selected_serial = device.serial
-            self.active_identity = identity
-            self._reconnect_count = 0
-            self._next_reconnect_at = 0.0
-        self._remember_device(device)
-        self._set_state(ConnectionState.CONNECTED, "Device verified and ready", device)
+        if not self._publish(epoch, ConnectionState.CONNECTED, "Device verified and ready", device=device, rows=rows):
+            return False
+        if not binding or device.transport_id != binding.transport_id:
+            self._remember_device(device)
         return True
+
+    def _new_intent(self, state, detail, *, target=None):
+        with self._lock:
+            self._epoch += 1
+            epoch = self._epoch
+            previous = self.selected_serial
+            self.selected_serial = target
+            self.active_identity = {}
+            self._reconnect_count = 0
+            self._next_reconnect_at = 0
+            retired = self._binding.generation if self._binding else None
+            if retired is not None:
+                self._binding = None
+                self._generation += 1
+            self.state, self.detail = state, detail
+        self._emit(ConnectionEvent(state=state, detail=detail, serial=target, retired_generation=retired))
+        return epoch, previous
+
+    def connect(self, serial: Optional[str] = None, *, endpoint: Optional[str] = None) -> bool:
+        """Explicit selection may establish a new identity; polling never does."""
+        serial = serial or endpoint
+        epoch, _ = self._new_intent(ConnectionState.CONNECTING, "Starting ADB and verifying device access", target=serial)
+        with self._probe_lock:
+            with self._lock:
+                if epoch != self._epoch:
+                    return False
+            try:
+                if not self.start_server():
+                    raise RuntimeError(self.last_error or "ADB server could not be started")
+                if endpoint:
+                    result = self._run(["connect", endpoint], timeout=12)
+                    detail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+                    if result.returncode or any(word in detail.lower() for word in ("failed", "cannot", "unable")):
+                        raise RuntimeError(detail or "Wireless connection failed")
+                rows = self._discover()
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                self._publish(epoch, ConnectionState.CONNECTION_FAILED, str(exc))
+                return False
+            if serial is None:
+                candidates = [row.serial for row in rows.values() if row.adb_state == "device"]
+                if len(candidates) != 1:
+                    return self._apply_discovery(epoch, rows)
+                with self._lock:
+                    if epoch != self._epoch:
+                        return False
+                    self.selected_serial = candidates[0]
+            return self._apply_discovery(epoch, rows, force=True)
 
     def pair(self, endpoint: str, pairing_code: str) -> bool:
-        """Run Android's standard wireless pairing flow with an operator-entered code."""
+        epoch, _ = self._new_intent(ConnectionState.PAIRING_REQUIRED, "Pairing requires approval on the phone")
         if not endpoint or not pairing_code:
-            self._set_state(ConnectionState.PAIRING_REQUIRED, "Pairing endpoint and code are both required")
+            self._publish(epoch, ConnectionState.PAIRING_REQUIRED, "Pairing endpoint and code are both required")
             return False
-        self._set_state(ConnectionState.PAIRING_REQUIRED, f"Pairing with {endpoint}; approve any prompt shown on the phone")
-        try:
-            result = self._run(["pair", endpoint], timeout=45, input_text=pairing_code.strip() + "\n")
-        except Exception as exc:
-            self._set_state(ConnectionState.CONNECTION_FAILED, f"Pairing command failed: {exc}")
-            return False
-        text = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
-        if result.returncode == 0 and ("success" in text.lower() or "paired" in text.lower()):
-            self._set_state(ConnectionState.PAIRING_REQUIRED, "Pairing succeeded; now connect to the wireless debugging endpoint")
-            return True
-        self._set_state(ConnectionState.PAIRING_REQUIRED, text or "Pairing failed; check the endpoint and code")
-        return False
-
-    def verify_usable(self, serial: str) -> bool:
-        try:
-            result = self._run(["-s", serial, "shell", f"echo {self.HEALTH_MARKER}"], timeout=8)
-            self._last_health = time.monotonic()
-        except Exception:
-            return False
-        return result.returncode == 0 and self.HEALTH_MARKER in (result.stdout or "")
-
-    def read_identity(self, serial: str, *, refresh: bool = True) -> Dict[str, str]:
-        with self._lock:
-            if not refresh and self.active_identity and self.selected_serial == serial:
-                return dict(self.active_identity)
-        script = "; ".join(f"printf '%s=' '{key}'; getprop {key}" for key in self.IDENTITY_PROPS)
-        try:
-            result = self._run(["-s", serial, "shell", script], timeout=15)
-        except Exception:
-            return {}
-        if result.returncode != 0:
-            return {}
-        identity: Dict[str, str] = {}
-        for line in (result.stdout or "").splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                identity[key.strip()] = value.strip()
-        identity["adb_serial"] = serial
-        return identity
-
-    def identity_matches(self, identity: Dict[str, str]) -> bool:
-        """Compare stable identity fields without requiring all fields to exist."""
-        with self._lock:
-            baseline = dict(self.active_identity)
-        if not baseline or not identity:
-            return True
-        for key in ("ro.build.fingerprint", "ro.serialno", "ro.product.model"):
-            old = baseline.get(key, "")
-            new = identity.get(key, "")
-            if old and new and old != new:
+        with self._probe_lock:
+            with self._lock:
+                if epoch != self._epoch:
+                    return False
+            try:
+                result = self._run(["pair", endpoint], timeout=45, input_text=pairing_code.strip() + "\n")
+            except (OSError, subprocess.SubprocessError) as exc:
+                self._publish(epoch, ConnectionState.CONNECTION_FAILED, f"Pairing command failed: {exc}")
                 return False
-        return True
+            output = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
+            success = not result.returncode and ("successfully paired" in output or "paired to" in output)
+            detail = "Pairing succeeded; connect to the wireless debugging endpoint" if success else "Pairing failed; check the endpoint and code"
+            return self._publish(epoch, ConnectionState.PAIRING_REQUIRED, detail) and success
+
+    MATCH_PROPS = ("ro.serialno", "ro.build.fingerprint", "ro.product.model")
+
+    @classmethod
+    def _sufficient_identity(cls, identity):
+        return all(identity.get(key, "").casefold() not in {"", "unknown", "null", "none", "n/a", "0"}
+                   for key in cls.MATCH_PROPS)
+
+    def _probe_identity(self, transport_id: str) -> Optional[Dict[str, str]]:
+        script = "; ".join(f"printf '%s=' '{key}'; getprop {key}" for key in self.IDENTITY_PROPS)
+        script += f"; printf '\\n%s\\n' '{self.HEALTH_MARKER}'"
+        try:
+            result = self._run(["-t", transport_id, "shell", script], timeout=8)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        lines = (result.stdout or "").splitlines()
+        if result.returncode or self.HEALTH_MARKER not in lines:
+            return None
+        return {key: value.strip() for key, _sep, value in (line.partition("=") for line in lines)
+                if key in self.IDENTITY_PROPS}
 
     def validate_active_device(self, serial: str) -> bool:
-        """Ensure an operation remains bound to the intended physical device."""
-        with self._lock:
-            selected = self.selected_serial
-        if not selected or serial != selected:
-            self._set_state(ConnectionState.DEVICE_MISMATCH, "Operation device does not match the selected device")
+        try:
+            with self.verified() as before:
+                if before.serial != serial:
+                    return False
+            self.scan()
+            with self.verified(before.generation):
+                return True
+        except StaleConnection:
             return False
-        if not self.verify_usable(serial):
-            self._set_state(ConnectionState.UNRESPONSIVE, "Active device failed a bounded health check")
-            return False
-        identity = self.read_identity(serial, refresh=True)
-        if not self.identity_matches(identity):
-            self._set_state(ConnectionState.DEVICE_MISMATCH, "Device identity changed during operation")
-            return False
-        return True
 
     def disconnect(self) -> None:
-        with self._lock:
-            serial = self.selected_serial
-            self.selected_serial = None
-            self.active_identity = {}
+        epoch, serial = self._new_intent(ConnectionState.DISCONNECTED, "Disconnected by operator")
         if serial and ":" in serial:
-            try:
-                self._run(["disconnect", serial], timeout=10)
-            except Exception:
-                pass
-        self._set_state(ConnectionState.DISCONNECTED, "Disconnected by operator")
+            with self._probe_lock:
+                with self._lock:
+                    if epoch != self._epoch:
+                        return
+                try:
+                    self._run(["disconnect", serial], timeout=8)
+                except (OSError, subprocess.SubprocessError):
+                    pass
 
-    def _maybe_reconnect(self) -> None:
+    def _maybe_reconnect(self, epoch: int, serial: str) -> None:
+        # Continue passive discovery even after the bounded wireless attempts.
+        if ":" not in serial:
+            return
         with self._lock:
-            serial = self.selected_serial
             now = time.monotonic()
-            if not serial or self._reconnect_count >= self.reconnect_attempts or now < self._next_reconnect_at:
-                if self._reconnect_count >= self.reconnect_attempts:
-                    self._set_state(ConnectionState.CONNECTION_FAILED, "Automatic reconnection stopped after bounded retries; reconnect manually")
+            if epoch != self._epoch or self._reconnect_count >= self.reconnect_attempts or now < self._next_reconnect_at:
                 return
             self._reconnect_count += 1
             self._next_reconnect_at = now + min(8.0, 1.5 * (2 ** self._reconnect_count))
-        if ":" in serial:
-            try:
-                self._run(["connect", serial], timeout=12)
-            except Exception:
-                pass
+        try:
+            self._run(["connect", serial], timeout=8)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def start_monitoring(self) -> None:
         with self._lock:
@@ -431,11 +491,7 @@ class ConnectionManager:
 
     def _monitor_loop(self) -> None:
         while not self._stop.is_set():
-            try:
-                self.scan(verify_active=True)
-            except Exception as exc:
-                self.last_error = str(exc)
-                self._set_state(ConnectionState.UNRESPONSIVE, f"Connection monitor error: {exc}")
+            self.scan(verify_active=False)
             self._stop.wait(self.poll_interval)
 
     def discover_mdns_services(self) -> List[str]:

@@ -10,11 +10,13 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Callable, Deque, Dict, Optional, Sequence
 
+from rescue_app.connection import StaleConnection
 from rescue_app.terminal import INCOMPLETE_CSI_TAIL_RE, sanitize_output
 
 
@@ -58,6 +60,8 @@ class Operation:
     worker: Optional[threading.Thread] = field(default=None, repr=False)
     callable_func: object = field(default=None, repr=False)
     env_overlay: Optional[Dict[str, str]] = field(default=None, repr=False)
+    connection_generation: Optional[int] = None
+    cancel_state: OperationState = field(default=OperationState.CANCELLED, repr=False)
 
     def public_dict(self) -> Dict[str, object]:
         return {
@@ -100,12 +104,14 @@ class OperationManager:
         callback: Optional[EventCallback] = None,
         journal_path: Optional[Path] = None,
         output_limit: int = 200_000,
+        connection_guard: Callable = lambda _generation: nullcontext(),
     ):
         self.max_workers = max_workers
         self.max_per_device = max_per_device
         self.callback = callback
         self.journal_path = journal_path or Path.home() / "Library" / "Application Support" / "AndroidRescue" / "operations.json"
         self.output_limit = output_limit
+        self.connection_guard = connection_guard
         self.operations: Dict[str, Operation] = {}
         self._queue: Deque[str] = deque()
         self._lock = threading.RLock()
@@ -125,9 +131,13 @@ class OperationManager:
         *,
         case_path: str = "",
         env: Optional[Dict[str, str]] = None,
+        initial_progress: Optional[Dict[str, object]] = None,
+        connection_generation: Optional[int] = None,
     ) -> Operation:
-        op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path)
+        op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path,
+                       connection_generation=connection_generation)
         op.env_overlay = dict(env or {})
+        op.progress.update(initial_progress or {})
         with self._wake:
             self.operations[op.id] = op
             self._queue.append(op.id)
@@ -146,8 +156,10 @@ class OperationManager:
         func: CallableOperation,
         *,
         case_path: str = "",
+        connection_generation: Optional[int] = None,
     ) -> Operation:
-        op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path)
+        op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path,
+                       connection_generation=connection_generation)
         op.callable_func = func
         op.progress["callable"] = getattr(func, "__name__", "operation")
         with self._wake:
@@ -166,28 +178,39 @@ class OperationManager:
         with self._lock:
             return sorted(self.operations.values(), key=lambda op: op.created_at, reverse=True)
 
-    def cancel(self, operation_id: str, *, reason: str = "Cancelled by operator") -> bool:
+    def interrupt_generation(self, generation: int, reason: str) -> None:
+        for op in self.list():
+            self.cancel(op.id, reason=reason, generation=generation)
+
+    def cancel(self, operation_id: str, *, reason: str = "Cancelled by operator",
+               generation: Optional[int] = None) -> bool:
         with self._wake:
             op = self.operations.get(operation_id)
-            if not op or op.state in TERMINAL_STATES:
+            if not op or op.state in TERMINAL_STATES or op.cancel_event.is_set():
+                return False
+            if generation is not None and op.connection_generation != generation:
                 return False
             op.error = reason
+            op.cancel_state = OperationState.INTERRUPTED if generation is not None else OperationState.CANCELLED
             op.cancel_event.set()
             if op.state == OperationState.QUEUED:
                 try:
                     self._queue.remove(operation_id)
                 except ValueError:
                     pass
-                op.state = OperationState.CANCELLED
+                op.state = op.cancel_state
                 op.ended_at = time.time()
                 self._persist(op)
                 self._wake.notify_all()
                 self._emit(op)
                 return True
             proc = op.process
+            paused = op.state == OperationState.PAUSED
         if proc and proc.poll() is None:
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
+                if paused:
+                    os.killpg(proc.pid, signal.SIGCONT)
             except Exception:
                 try:
                     proc.terminate()
@@ -200,7 +223,7 @@ class OperationManager:
         with self._lock:
             op = self.operations.get(operation_id)
             proc = op.process if op else None
-            if not op or op.state != OperationState.RUNNING or not proc or proc.poll() is not None:
+            if not op or op.cancel_event.is_set() or op.state != OperationState.RUNNING or not proc or proc.poll() is not None:
                 return False
             try:
                 os.killpg(proc.pid, signal.SIGSTOP)
@@ -216,7 +239,7 @@ class OperationManager:
         with self._wake:
             op = self.operations.get(operation_id)
             proc = op.process if op else None
-            if not op or op.state != OperationState.PAUSED or not proc or proc.poll() is not None:
+            if not op or op.cancel_event.is_set() or op.state != OperationState.PAUSED or not proc or proc.poll() is not None:
                 return False
             try:
                 os.killpg(proc.pid, signal.SIGCONT)
@@ -229,7 +252,8 @@ class OperationManager:
         self._emit(op)
         return True
 
-    def retry(self, operation_id: str) -> bool:
+    def retry(self, operation_id: str, *, connection_generation: Optional[int] = None,
+              env: Optional[Dict[str, str]] = None) -> bool:
         """Manually requeue a terminal process operation once; repeated manual retries are allowed."""
         with self._wake:
             op = self.operations.get(operation_id)
@@ -242,6 +266,9 @@ class OperationManager:
             op.process = None
             op.pid = None
             op.cancel_event.clear()
+            if connection_generation is not None:
+                op.connection_generation = connection_generation
+                op.env_overlay = dict(env or {})
             op.progress["manual_retry_requested"] = int(op.progress.get("manual_retry_requested", 0)) + 1
             self._queue.append(op.id)
             self._persist(op)
@@ -311,40 +338,54 @@ class OperationManager:
             if command:
                 self._run_process(op, list(command))
             else:
+                with self._admission(op):
+                    if op.cancel_event.is_set():
+                        return
                 self._run_callable(op)
+        except StaleConnection:
+            with self._lock:
+                op.state = OperationState.INTERRUPTED
+                op.error = op.error or "Verified connection changed before the operation could start"
+                op.ended_at = time.time()
         except Exception as exc:
             if op.state not in TERMINAL_STATES:
-                op.state = OperationState.CANCELLED if op.cancel_event.is_set() else OperationState.FAILED
+                op.state = op.cancel_state if op.cancel_event.is_set() else OperationState.FAILED
                 op.error = op.error or str(exc)
                 op.ended_at = time.time()
         finally:
             if op.state not in TERMINAL_STATES:
-                op.state = OperationState.CANCELLED if op.cancel_event.is_set() else OperationState.COMPLETED
+                op.state = op.cancel_state if op.cancel_event.is_set() else OperationState.COMPLETED
                 op.ended_at = time.time()
             self._persist(op)
             self._emit(op)
             with self._wake:
                 self._wake.notify_all()
 
+    def _admission(self, op: Operation):
+        return nullcontext() if op.connection_generation is None else self.connection_guard(op.connection_generation)
+
     def _run_process(self, op: Operation, command: Sequence[str]) -> None:
-        op.state = OperationState.RUNNING
-        op.attempt += 1
-        self._emit(op)
         child_env = os.environ.copy()
         child_env.update(op.env_overlay or {})
-        proc = subprocess.Popen(
-            list(command),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            text=True,
-            errors="replace",
-            bufsize=1,
-            start_new_session=True,
-            env=child_env,
-        )
-        op.process = proc
-        op.pid = proc.pid
+        with self._admission(op), self._lock:
+            if op.cancel_event.is_set():
+                return
+            proc = subprocess.Popen(
+                list(command),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                errors="replace",
+                bufsize=1,
+                start_new_session=True,
+                env=child_env,
+            )
+            op.process = proc
+            op.pid = proc.pid
+            op.state = OperationState.RUNNING
+            op.attempt += 1
+        self._emit(op)
         self._persist(op)
         pump = threading.Thread(target=self._pump_output, args=(op, proc), name=f"rescue-output-{op.id}", daemon=True)
         pump.start()
@@ -364,16 +405,17 @@ class OperationManager:
             time.sleep(0.05)
         pump.join(timeout=1)
         rc = proc.returncode
-        if op.cancel_event.is_set():
-            op.state = OperationState.CANCELLED
-            op.error = op.error or "Cancelled by operator"
-        elif rc == 0:
-            op.state = OperationState.COMPLETED
-        else:
-            op.state = OperationState.FAILED
-            op.error = op.error or f"Process exited with status {rc}"
-        op.progress["exit_code"] = rc
-        op.ended_at = time.time()
+        with self._lock:
+            if op.cancel_event.is_set():
+                op.state = op.cancel_state
+                op.error = op.error or "Cancelled by operator"
+            elif rc == 0:
+                op.state = OperationState.COMPLETED
+            else:
+                op.state = OperationState.FAILED
+                op.error = op.error or f"Process exited with status {rc}"
+            op.progress["exit_code"] = rc
+            op.ended_at = time.time()
 
     def _run_callable(self, op: Operation) -> None:
         func_name = str(op.progress.get("callable", "operation"))
@@ -394,7 +436,7 @@ class OperationManager:
             self._emit(op)
         result = func(op, op.cancel_event, progress)
         if op.cancel_event.is_set():
-            op.state = OperationState.CANCELLED
+            op.state = op.cancel_state
             op.error = op.error or "Cancelled by operator"
         else:
             op.state = OperationState.COMPLETED
