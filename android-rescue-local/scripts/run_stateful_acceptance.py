@@ -54,9 +54,9 @@ def make_fixture(root: Path, small_files: int = 180) -> None:
     (root / "device" / "sim-state.json").write_text(json.dumps({"visible": True, "authorized": True}), encoding="utf-8")
 
 
-def set_online(sim_state: Path, online: bool, *, transport_id: int = 1) -> None:
+def set_online(sim_state: Path, online: bool, *, transport_id: int = 1, **extra) -> None:
     temp = sim_state.with_suffix(".tmp")
-    temp.write_text(json.dumps({"visible": online, "authorized": True, "transport_id": transport_id}), encoding="utf-8")
+    temp.write_text(json.dumps({"visible": online, "authorized": True, "transport_id": transport_id, **extra}), encoding="utf-8")
     os.replace(temp, sim_state)
 
 
@@ -68,7 +68,7 @@ def main() -> int:
     args = parser.parse_args()
     out = Path(args.output).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="android-rescue-stateful-"))
+    work = Path(tempfile.mkdtemp(prefix="android-rescue-stateful-")).resolve()
     transcript = []
 
     def note(step: str, **values):
@@ -128,10 +128,21 @@ def main() -> int:
             while time.time() < end:
                 ops = state()["operations"]
                 op = next((x for x in ops if x["id"] == opid), None)
-                if op and (not terminal or op["state"] in {"completed", "failed", "cancelled", "interrupted"}):
+                if op and (not terminal or op["state"] in {"completed", "failed", "partial", "cancelled", "interrupted"}):
                     return op
                 time.sleep(0.15)
             raise AssertionError(f"operation {opid} did not finish")
+
+        def get_job(job):
+            return req("GET", "/api/transfers?id=" + job)
+
+        def review(paths, **extra):
+            return req("POST", "/api/transfers/review",
+                       {"generation": state()["connection_generation"], "paths": paths, **extra})
+
+        def start_reviewed(reviewed):
+            args = {"review": reviewed["review"], "generation": reviewed["generation"], "acknowledged": True}
+            return req("POST", "/api/transfers/start", args)
 
         note("boundary", simulation="stateful local adb", not_evidence_of="physical device/emulator, USB, wireless, Android permissions")
 
@@ -148,18 +159,60 @@ def main() -> int:
         docs = req("GET", "/api/storage/list?path=/storage/emulated/0/Documents")["entries"]
         note("storage-browsing", roots=roots, root_entries=len(listing), document_entries=len(docs), report_visible=any(x["name"] == "report.txt" for x in docs))
 
-        # Concurrent scan and targeted transfer; query application state while both are active.
+        sim_state = fixture / "device" / "sim-state.json"
+        phone_files = sim_state.parent / "sdcard"
+        (phone_files / "Empty").mkdir()
+        (phone_files / "Review").mkdir()
+        (phone_files / "Review" / "changed.txt").write_text("before review")
+        (phone_files / "Review" / "denied.txt").write_text("inaccessible")
+        set_online(sim_state, True, denied=["/storage/emulated/0/Review/denied.txt"],
+                   partial_roots=["/storage/emulated/0/Review"])
+        partial = review(["/sdcard/Review", "/sdcard/Missing", "/sdcard/Empty"])
+        exclusions = {item["reason"] for item in partial["scope"]["exclusions"]}
+        assert partial["scope"]["partial"] and exclusions == {"enumeration-incomplete", "missing", "empty", "permission-denied"}, partial
+        assert [file["path"].rsplit("/", 1)[-1] for file in partial["files"]] == ["changed.txt"]
+        second_review = review(["/sdcard/Review/changed.txt"])
+        bad_start = {"review": partial["review"], "generation": partial["generation"], "acknowledged": True}
+        assert req("POST", "/api/transfers/start", bad_start, ok=False)["status"] == 409
+        assert req("POST", "/api/transfers/start", {**bad_start, "review": second_review["review"], "paths": []}, ok=False)["status"] == 400
+        (phone_files / "Review" / "changed.txt").write_text("changed after review")
+        changed_job = start_reviewed(second_review)
+        wait_op(changed_job["operation"])
+        changed = get_job(changed_job["id"])
+        assert changed["state"] == "failed" and changed["files"][0]["result"]["comparison"] == "source-changed"
+        assert changed["unique_saved"] == 0
+        retried = req("POST", "/api/transfers/resume", {"id": changed_job["id"], "generation": state()["connection_generation"]})
+        wait_op(retried["operation"])
+        assert [a["counts"]["failed"] for a in get_job(changed_job["id"])["attempts"]] == [1, 1]
+        set_online(sim_state, True)
+        partial_copy = start_reviewed(review(["/sdcard/Documents/report.txt", "/sdcard/Missing"]))
+        assert wait_op(partial_copy["operation"])["state"] == "partial"
+        recorded_partial = get_job(partial_copy["id"])
+        assert recorded_partial["state"] == "partial" and recorded_partial["unique_saved"] == 1
+        assert recorded_partial["excluded"] == 1 and recorded_partial["failed"] == 0
+        note("review-integrity", exclusions=sorted(exclusions), partial=True, stale_review=409,
+             mutation_rejected=400, changed_source="failed", durable_failed_attempts=2,
+             partial_saved=recorded_partial["unique_saved"], partial_excluded=recorded_partial["excluded"])
+
+        # Verify overlap and canonical alias deduplication before file admission.
+        planned = review(["/sdcard/Documents/report.txt", "/sdcard/Documents/trailing-name.txt ",
+                          "/sdcard/Documents/carriage\rreturn.txt", "/sdcard/Documents/linked-report.txt",
+                          "/sdcard/Documents/linked-folder", "/sdcard/DCIM/Camera"])
+        if len(planned["files"]) != 5:
+            raise AssertionError(f"Expected five distinct canonical files: {planned}")
         scan = req("POST", "/api/scan/start", {"path": "/storage/emulated/0"})
-        transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt", "--remote", "/sdcard/Documents/trailing-name.txt ", "--remote", "/sdcard/Documents/carriage\rreturn.txt", "--remote", "/sdcard/Documents/linked-report.txt", "--remote", "/sdcard/Documents/linked-folder", "--remote", "/sdcard/DCIM/Camera"]})
+        transfer = start_reviewed(planned)
+        assert start_reviewed(planned) == transfer
         mid = state()
         note("concurrent-submission", scan_id=scan["id"], transfer_id=transfer["id"], operations_seen=len(mid["operations"]))
         scan_op = wait_op(scan["id"])
-        transfer_op = wait_op(transfer["id"])
+        transfer_op = wait_op(transfer["operation"])
         scan_results = req("GET", "/api/scan/results")
         note("scan-complete", state=scan_op["state"], files=scan_results["stats"].get("files"), complete=scan_results["stats"].get("complete"))
-        note("transfer-complete", state=transfer_op["state"], progress=transfer_op.get("progress", {}), error=transfer_op.get("error"))
-        if transfer_op["state"] != "completed":
-            raise AssertionError("targeted transfer did not complete: " + str(transfer_op))
+        job = get_job(transfer["id"])
+        note("transfer-complete", state=job["state"], counts=job["attempts"][0]["counts"])
+        if transfer_op["state"] != "completed" or job["unique_saved"] != 5:
+            raise AssertionError("reviewed transfer did not complete: " + str(job))
 
         cases = state()["cases"]
         if not cases:
@@ -168,8 +221,6 @@ def main() -> int:
         copied = case / "storage" / "user_0_primary" / "Documents" / "report.txt"
         trailing_copied = case / "storage" / "user_0_primary" / "Documents" / "trailing-name.txt "
         carriage_copied = case / "storage" / "user_0_primary" / "Documents" / "carriage\rreturn.txt"
-        linked_copied = case / "storage" / "user_0_primary" / "Documents" / "linked-report.txt"
-        linked_folder = case / "storage" / "user_0_primary" / "Documents" / "linked-folder"
         source = fixture / "device" / "sdcard" / "Documents" / "report.txt"
         copied_hash = sha256(copied)
         source_hash = sha256(source)
@@ -181,11 +232,9 @@ def main() -> int:
             raise AssertionError("targeted file whose name ends in a space was not copied")
         if not carriage_copied.is_file():
             raise AssertionError("targeted file whose name contains a carriage return was not copied")
-        if not linked_copied.is_file() or sha256(linked_copied) != source_hash:
-            raise AssertionError("same-root symlink fetch did not preserve the selected filename/content")
-        expected_linked = sorted(sha256(path) for path in (fixture / "device" / "sdcard" / "DCIM" / "Camera").iterdir())
-        if sorted(sha256(path) for path in linked_folder.iterdir()) != expected_linked:
-            raise AssertionError("same-root folder symlink fetch did not preserve the selected folder and file content")
+        expected_camera = sorted(sha256(path) for path in (fixture / "device" / "sdcard" / "DCIM" / "Camera").iterdir())
+        if sorted(sha256(path) for path in collision_copy.iterdir()) != expected_camera:
+            raise AssertionError("Case-variant files did not keep distinct bytes")
 
         def wait_for(read, predicate, label, timeout=12):
             deadline = time.monotonic() + timeout
@@ -213,37 +262,30 @@ def main() -> int:
         send(t2, generation, "cd Documents\nls\n")
         wait_for(terms, lambda rows: "sim-sleep-started" in rows[t1]["scrollback"] and
                  "\nreport.txt\n" in rows[t2]["scrollback"], "independent shell output")
-        # Keep a genuine worker active through the terminal interrupt and the simulated loss.
-        os.environ["ANDROID_RESCUE_SIM_COPY_DELAY"] = "0.5"
-        large = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Downloads/large-video.mp4"]})
-        wait_for(state, lambda row: any(op["id"] == large["id"] and op["state"] == "running"
-                                       for op in row["operations"]), "concurrent transfer")
-        os.environ.pop("ANDROID_RESCUE_SIM_COPY_DELAY", None)
+        # Interrupt an in-flight copy after the ADB child writes a partial file.
+        sim_state = fixture / "device" / "sim-state.json"
+        marker = sim_state.parent / "copy-checkpoint.json"
+        set_online(sim_state, True, hold_file="large-video.mp4")
+        large = start_reviewed(review(["/sdcard/Downloads/large-video.mp4"]))
+        wait_for(marker.exists, bool, "partial staged copy")
         req("POST", "/api/terminal/interrupt", {"id": t1, "generation": generation})
         send(t1, generation, "echo first-shell-returned\n")
         send(t2, generation, "pwd\n")
         observed = wait_for(terms, lambda rows: "\nfirst-shell-returned\n" in rows[t1]["scrollback"] and
                             "\n/storage/emulated/0/Documents\n" in rows[t2]["scrollback"], "Ctrl-C isolation")
-        running = any(op["id"] == large["id"] and op["state"] in {"running", "verifying"} for op in state()["operations"])
+        running = any(op["id"] == large["operation"] and op["state"] in {"running", "verifying"} for op in state()["operations"])
         if not running or "^C" in observed[t2]["scrollback"]:
             raise AssertionError("Interrupt leaked to the second shell or the concurrent transfer")
         note("terminal-isolation", first=t1, second=t2, command_interrupted=True,
              second_cwd="/storage/emulated/0/Documents", transfer_still_active=running)
 
-        # The simulator keeps copying after an offline toggle. Wait for bytes to
-        # enter staging so this exercises the manager's process interruption.
-        def staged_bytes():
-            return next((item.stat().st_size for item in (work / "cases").glob("*/.staging/**/large-video.mp4")), 0)
-
-        wait_for(staged_bytes, lambda count: 0 < count < 4 * 1024 * 1024, "partial staged copy")
-        sim_state = fixture / "device" / "sim-state.json"
         set_online(sim_state, False)
         lost = wait_for(state, lambda row: row["state"] == "reconnecting", "automatic loss state")
         blocked_start = req("POST", "/api/terminal/new", {"generation": generation}, ok=False)
-        blocked_worker = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt"]}, ok=False)
+        blocked_worker = req("POST", "/api/transfers/review", {"generation": generation, "paths": ["/sdcard/Documents/report.txt"]}, ok=False)
         lost_terms = wait_for(terms, lambda rows: all(rows[tab]["state"] == "disconnected" for tab in (t1,t2)), "old shells read-only")
-        stopped = wait_op(large["id"])
-        if stopped["state"] != "interrupted" or blocked_start.get("status") != 409 or blocked_worker.get("status") != 409:
+        stopped = wait_op(large["operation"])
+        if get_job(large["id"])["state"] != "interrupted" or blocked_start.get("status") != 409 or blocked_worker.get("status") != 409:
             raise AssertionError(f"Loss: transfer={stopped['state']}, shell={blocked_start.get('status')}, "
                                  f"worker={blocked_worker.get('status')}")
         retained = "first-shell-returned" in lost_terms[t1]["scrollback"]
@@ -277,28 +319,146 @@ def main() -> int:
              old_sessions="disconnected and read-only", transcript_retained=retained, stale_requests=old_requests,
              operation=stopped["state"], explicit_new_shell=fresh, clean_cwd="/storage/emulated/0", replay=False)
 
-        req("POST", "/api/operation/retry", {"id": large["id"]})
-        retried = wait_op(large["id"])
-        if retried["state"] != "completed":
-            raise AssertionError(f"Explicit retry on the original verified identity failed: {retried}")
-        note("explicit-operation-retry", state=retried["state"], attempts=retried["attempt"])
+        retry = req("POST", "/api/transfers/resume", {"id": large["id"], "generation": fresh_generation})
+        wait_op(retry["operation"])
+        retried = get_job(large["id"])
+        if retried["state"] != "complete":
+            raise AssertionError(f"Explicit retry failed: {retried}")
+        note("explicit-operation-retry", state=retried["state"], attempts=len(retried["attempts"]))
 
-        # Resume the same case: already verified files must be skipped rather than recopied.
-        req("POST", "/api/settings", {"active_case": str(case)})
-        resume = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt"]})
-        resume_op = wait_op(resume["id"])
-        note("file-level-resume", operation=resume["id"], state=resume_op["state"], output_tail=resume_op.get("output_tail", "")[-500:])
-        if resume_op["state"] != "completed":
-            raise AssertionError("resume operation did not complete")
+        # Exercise both three-file recoveries; use the real HTTP API, worker
+        # subprocess, SQLite receipts and files on disk for every assertion.
+        for index, corrupt in enumerate((False, True), start=3):
+            source_dir = sim_state.parent / "sdcard" / ("Corrupt" if corrupt else "Normal")
+            source_dir.mkdir()
+            names = ["a.txt", "b.txt", "c.bin"]
+            for name, content in zip(names, (b"first saved", b"second saved", b"third" * 120000)):
+                (source_dir / name).write_bytes(content)
+            set_online(sim_state, True, transport_id=index-1, hold_file="c.bin")
+            marker.unlink(missing_ok=True)
+            planned = review(["/sdcard/" + source_dir.name])
+            started = start_reviewed(planned)
+            (source_dir / "added-later.txt").write_text("not in the review")
+            wait_for(marker.exists, bool, "third file checkpoint")
+            checkpoint = json.loads(marker.read_text())
+            assert checkpoint["file"] == "c.bin" and 0 < checkpoint["bytes"] < checkpoint["size"], checkpoint
+            before = get_job(started["id"])
+            assert before["unique_saved"] == 2 and before["attempts"][0]["counts"]["copied"] == 2
+            set_online(sim_state, False, transport_id=index-1)
+            wait_op(started["operation"])
+            interrupted = get_job(started["id"])
+            assert interrupted["state"] == "interrupted", interrupted
+            before_receipt = interrupted["files"][0]["result"]["receipt"]
+            old_path = Path(interrupted["scope"]["destination"]) / interrupted["files"][0]["result"]["local_rel"]
+            assert sha256(old_path) == before_receipt["sha256"]
+            if corrupt:
+                old_path.write_bytes(b"corruption!")
+                assert sha256(old_path) != before_receipt["sha256"]
+                # Reopen the real workspace against the same journal.
+                app.shutdown()
+                app = RescueServer()
+                httpd.app = app
+                assert get_job(started["id"])["attempts"][0]["counts"]["copied"] == 2
+                set_online(sim_state, True, transport_id=index, props={"ro.serialno": "OTHER-PHONE"})
+                req("POST", "/api/connect", {"serial":"SIMULATOR-001"})
+                denied = req("POST", "/api/transfers/resume", {"id": started["id"], "generation": state()["connection_generation"]}, ok=False)
+                assert denied.get("status") == 409, denied
+                set_online(sim_state, True, transport_id=index+1)
+                req("POST", "/api/connect", {"serial":"SIMULATOR-001"})
+            else:
+                wait_for(state, lambda row: row["state"] == "reconnecting", "recovery detection")
+                set_online(sim_state, True, transport_id=index)
+                wait_for(state, lambda row: row["state"] == "connected", "same phone")
+            assert len(get_job(started["id"])["attempts"]) == 1
+            recovery = req("POST", "/api/transfers/resume", {"id": started["id"], "generation": state()["connection_generation"]})
+            wait_op(recovery["operation"])
+            result = get_job(started["id"])
+            counts = result["attempts"][-1]["counts"]
+            assert result["state"] == "complete" and result["unique_saved"] == 3, result
+            assert counts == {"copied": 2 if corrupt else 1, "reused": 1 if corrupt else 2, "failed": 0, "pending": 0}, counts
+            assert result["attempts"][0]["state"] == "interrupted" and result["attempts"][0]["counts"]["copied"] == 2
+            byte_evidence = []
+            for source_name, final in zip(names, result["files"]):
+                received = Path(result["scope"]["destination"]) / final["result"]["local_rel"]
+                source = source_dir / source_name
+                receipt = final["result"]["receipt"]
+                assert received.read_bytes() == source.read_bytes()
+                assert receipt["sha256"] == sha256(source) and receipt["size"] == source.stat().st_size
+                assert receipt["inode"] == [received.stat().st_dev, received.stat().st_ino]
+                byte_evidence.append({"file": source_name, "size": receipt["size"], "sha256": receipt["sha256"],
+                                      "status": final["result"]["status"], "phone_comparison": final["result"]["comparison"]})
+            assert len(result["files"]) == 3 and not list(Path(result["scope"]["destination"]).rglob("added-later.txt"))
+            if corrupt:
+                assert old_path.read_bytes() == b"corruption!", "Changed file was overwritten"
+            note("file-level-resume", corrupted=corrupt, checkpoint=checkpoint, counts=counts, unique_saved=3,
+                 history=[{"attempt": a["number"], "state": a["state"], "counts": a["counts"]} for a in result["attempts"]],
+                 actual_bytes_and_receipts=byte_evidence, wrong_device_refused=corrupt, restart=corrupt)
 
-        # Unsuccessful workflows: direct and symlinked paths outside readable storage roots must fail truthfully.
-        bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/system/private"]})
-        bad_op = wait_op(bad["id"])
-        symlink_bad = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/outside-link.txt"]})
-        symlink_bad_op = wait_op(symlink_bad["id"])
-        note("unsuccessful-workflow", operation=bad["id"], state=bad_op["state"], error=bad_op.get("error", "")[:300], symlink_operation=symlink_bad["id"], symlink_state=symlink_bad_op["state"])
-        if bad_op["state"] == "completed" or symlink_bad_op["state"] == "completed":
-            raise AssertionError("out-of-root direct or symlink fetch unexpectedly completed")
+        # Unsuccessful review preserves excluded paths and permits no start.
+        refused = review(["/system/private", "/sdcard/Documents/outside-link.txt", "/sdcard/Missing"])
+        assert not refused["files"]
+        reasons = {item["reason"] for item in refused["scope"]["exclusions"]}
+        assert reasons == {"outside-readable-roots", "unsafe-symlink", "missing"}, reasons
+        note("unsuccessful-workflow", reasons=sorted(reasons))
+
+        # The exact Mac file goes through the same review, scheduler and receipt store.
+        destination = work / "mac-output"
+        destination.mkdir()
+        generation = state()["connection_generation"]
+        tab = req("POST", "/api/mac-adb/new", {"generation": generation, "authorized": True})["id"]
+        bad = req("POST", "/api/mac-adb/command", {"generation": generation, "tab": tab, "command": "adb -s evil shell"}, ok=False)
+        assert bad["status"] == 400
+        manual = req("POST", "/api/mac-adb/command", {"generation": generation, "tab": tab,
+                     "command": f'pull "/sdcard/Documents/notes for operator.txt" "{destination}/"'})
+        accepted = req("POST", "/api/transfers/start", {"generation": generation, "review": manual["review"], "tab": tab, "acknowledged": True})
+        wait_op(accepted["operation"])
+        pulled = get_job(accepted["id"])
+        actual = destination / "notes for operator.txt"
+        assert pulled["state"] == "complete" and pulled["unique_saved"] == 1
+        assert actual.read_bytes() == (sim_state.parent / "sdcard/Documents/notes for operator.txt").read_bytes()
+        assert sha256(actual) == pulled["files"][0]["result"]["receipt"]["sha256"]
+        note("mac-exact-pull", saved_name=actual.name, receipt_sha256=sha256(actual), rejected_host_command=True)
+        # Two active Mac tabs, both pumping partial bytes. Ctrl+C on one tab
+        # cannot cancel the other or a queued scan. Both tabs use the same
+        # exact phone filename but distinct destination directories.
+        one_dir, two_dir = work / "mac-one", work / "mac-two"
+        one_dir.mkdir(); two_dir.mkdir()
+        tab_b = req("POST", "/api/mac-adb/new", {"generation": generation, "authorized": True})["id"]
+        tab_c = req("POST", "/api/mac-adb/new", {"generation": generation, "authorized": True})["id"]
+        transport = json.loads(sim_state.read_text())["transport_id"]
+        set_online(sim_state, True, transport_id=transport, hold_file="large-video.mp4")
+
+        def mac_review(tab_id, directory):
+            return req("POST", "/api/mac-adb/command", {"generation": generation, "tab": tab_id,
+                       "command": f'pull "/sdcard/Downloads/large-video.mp4" "{directory}/"'})
+
+        def mac_start(reviewed, tab_id, ok=True):
+            return req("POST", "/api/transfers/start", {"generation": generation, "review": reviewed["review"],
+                        "tab": tab_id, "acknowledged": True}, ok=ok)
+
+        one = mac_start(mac_review(tab, one_dir), tab)
+        collision = mac_start(mac_review(tab_c, one_dir), tab_c, ok=False)
+        assert collision["status"] == 400, collision
+        two = mac_start(mac_review(tab_b, two_dir), tab_b)
+        staging = home / "Library" / "Application Support" / "AndroidRescue"
+        wait_for(lambda: list(staging.glob("copy-*/data.part")),
+                 lambda rows: len([p for p in rows if p.stat().st_size]) == 2, "both Mac pulls writing bytes")
+        queued = req("POST", "/api/scan/start", {"path":"/sdcard/Documents"})
+        assert wait_op(queued["id"], terminal=False)["state"] == "queued"
+        assert not req("POST", "/api/mac-adb/interrupt", {"generation": generation, "tab": tab_c})["ok"]
+        assert req("POST", "/api/mac-adb/interrupt", {"generation": generation, "tab": tab})["ok"]
+        wait_op(one["operation"])
+        assert wait_op(two["operation"], terminal=False)["state"] == "running"
+        set_online(sim_state, True, transport_id=transport)
+        wait_op(two["operation"])
+        assert wait_op(queued["id"])["state"] == "completed"
+        assert get_job(one["id"])["unique_saved"] == 0 and get_job(two["id"])["unique_saved"] == 1
+        assert not (one_dir / "large-video.mp4").exists()
+        assert sha256(two_dir / "large-video.mp4") == sha256(phone_files / "Downloads/large-video.mp4")
+        note("mac-isolation", competing_destination_refused=400, unrelated_tab_untouched=True,
+             interrupted_tab_published=False, queued_scan_completed=True)
+
+        req("POST", "/api/settings", {"output_dir": str(work / "cases"), "active_case": str(case)})
 
         # Hash/verification report and Rescue History inspection.
         hashop = req("POST", "/api/worker", {"action": "hash", "extra": []})

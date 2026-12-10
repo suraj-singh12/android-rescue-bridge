@@ -17,6 +17,7 @@ stateDiagram-v2
     running --> retrying: bounded retry policy, where applicable
     retrying --> running
     running --> completed: success
+    running --> partial: reviewed copy has exclusions or unresolved files
     running --> interrupted: application/transport interruption
     running --> cancelled: operator cancellation or shutdown
     running --> failed: unrecoverable operation failure
@@ -39,7 +40,7 @@ Every operation has a unique identifier, type, device serial, description, times
 - Operations are bound to a device serial and must validate identity through the central connection manager at meaningful boundaries.
 - Closing or cancelling one operation must not close another operation.
 - Operations must not overwrite each other's case results; acquisition code continues to use exact source-to-local mappings and collision handling.
-- SQLite access must use short transactions. The existing WAL state database is the durable acquisition record; the operation journal is scheduler metadata, not proof of file completion.
+- SQLite access uses short transactions. The case database preserves acquisition mappings, and the reviewed transfer journal owns scoped outcomes and receipts. See [transfer integrity, API and recovery](TRANSFER_INTEGRITY.md).
 - The scheduler does not automatically replay interrupted work. Operators explicitly retry eligible failed/incomplete work.
 
 ## Persistent terminal subsystem

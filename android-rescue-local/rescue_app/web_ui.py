@@ -17,7 +17,7 @@ INDEX_HTML = r'''<!doctype html>
 <main class="main"><div class="topbar"><span id="connDot" class="dot"></span><b id="connText">Detecting devices…</b><span class="muted" id="caseText"></span><span class="spacer"></span><span id="opsText" class="muted"></span></div><div class="content" id="content"></div><div class="status"><span id="statusText">Ready</span><span class="spacer"></span><span id="opCentre">No active operations</span></div></main></div>
 <script>
 const TOKEN=__RESCUE_TOKEN__;
-const sections=[['overview','Overview'],['connection','Connection'],['rescue','Rescue'],['storage','Storage'],['scan','Scan & Search'],['operations','Operations'],['terminal','Terminal'],['history','Rescue History'],['advanced','Advanced'],['diagnostics','Diagnostics'],['settings','Settings']];
+const sections=[['overview','Overview'],['connection','Connection'],['rescue','Rescue'],['storage','Storage'],['scan','Scan & Search'],['operations','Operations'],['transfers','Transfers'],['terminal','Terminal'],['mac','Mac ADB'],['history','Rescue History'],['advanced','Advanced'],['diagnostics','Diagnostics'],['settings','Settings']];
 let page='overview', selectedScan=new Set(), state={}, terminals={}, activeTerm=null, scanRows=[], scanFilter='', storagePath='/sdcard', storageHist=[], storageFwd=[], storageEntries=[], storageSort='name', storageFilterText='', selectedOp=null, authChecked=false, termSearch='', splitTerminal=false, termResizeObserver=null;
 let terminalPoll=0, terminalSignature='', refreshing=false, focusShellOnReady=null;
 const terminalDrafts={}, terminalChannels=new Map();
@@ -32,16 +32,16 @@ async function post(path,obj={}){try{return await api(path,{method:'POST',body:J
 function humanError(t){try{let x=JSON.parse(t);return x.error||x.detail||t}catch(e){return t}}
 function status(t){document.getElementById('statusText').textContent=humanError(t)}
 function nav(){document.getElementById('nav').innerHTML=sections.map(s=>`<button class="nav ${s[0]===page?'active':''}" onclick="show('${s[0]}')">${s[1]}</button>`).join('')}
-function show(p){page=p;nav();render()}
+function show(p){page=p;nav();render();if(p==='transfers')loadTransfers().catch(e=>status(e.message))}
 function card(title,sub,body){return `<section class="card"><h2>${title}</h2>${sub?`<div class="muted">${sub}</div>`:''}${body||''}</section>`}
-function render(){nav();const c=document.getElementById('content');if(page==='overview')c.innerHTML=overview();else if(page==='connection')c.innerHTML=connection();else if(page==='rescue')c.innerHTML=rescue();else if(page==='storage')c.innerHTML=storage();else if(page==='scan')c.innerHTML=scan();else if(page==='operations')c.innerHTML=operations();else if(page==='terminal')c.innerHTML=terminal();else if(page==='history')c.innerHTML=history();else if(page==='advanced')c.innerHTML=advanced();else if(page==='diagnostics')c.innerHTML=diagnostics();else if(page==='settings')c.innerHTML=settings();wire()}
-function overview(){return `<div class="hero">Rescue with confidence</div><div class="muted">A guided, concurrent Android device operations workspace for authorized local rescue.</div><div class="grid">${card('Device',state.detail||'No verified device',`<p><span class="pill ${state.state==='connected'?'ok':'warn'}">${esc(state.state||'unknown')}</span></p><button class="primary" onclick="show('connection')">Connect device</button>`)}${card('Start work','Quick Rescue preserves broad ADB-readable data while terminals and targeted jobs can continue independently.',`<button class="primary" onclick="show('rescue')">Quick Rescue</button> <button onclick="newTerminal()">Open Terminal</button>`)}</div>${card('First-time guidance','Android authorization prompts protect the device owner and cannot be bypassed.',(state.guidance||[]).map(x=>`<p>• ${esc(x)}</p>`).join(''))}`}
+function render(){nav();const c=document.getElementById('content');if(page==='overview')c.innerHTML=overview();else if(page==='connection')c.innerHTML=connection();else if(page==='rescue')c.innerHTML=rescue();else if(page==='storage')c.innerHTML=storage();else if(page==='scan')c.innerHTML=scan();else if(page==='operations')c.innerHTML=operations();else if(page==='transfers')c.innerHTML=transfersView();else if(page==='mac')c.innerHTML=macView();else if(page==='terminal')c.innerHTML=terminal();else if(page==='history')c.innerHTML=history();else if(page==='advanced')c.innerHTML=advanced();else if(page==='diagnostics')c.innerHTML=diagnostics();else if(page==='settings')c.innerHTML=settings();wire()}
+function overview(){return `<div class="hero">Rescue with confidence</div><div class="muted">A guided, concurrent Android device operations workspace for authorized local rescue.</div><div class="grid">${card('Device',state.detail||'No verified device',`<p><span class="pill ${state.state==='connected'?'ok':'warn'}">${esc(state.state||'unknown')}</span></p><button class="primary" onclick="show('connection')">Connect device</button>`)}${card('Start work','Choose readable phone files or categories to review and copy.',`<button class="primary" onclick="show('rescue')">Quick Rescue</button> <button onclick="newTerminal()">Open Terminal</button>`)}</div>${card('First-time guidance','Android authorization prompts protect the device owner and cannot be bypassed.',(state.guidance||[]).map(x=>`<p>• ${esc(x)}</p>`).join(''))}`}
 function connection(){let rows=(state.devices||[]).map(d=>`<tr data-serial="${esc(d.serial)}"><td>${esc(d.serial)}</td><td>${esc(d.adb_state)}</td><td>${esc(d.model||d.device)}</td><td>${esc(d.connection_kind)}</td></tr>`).join('');return card('Connection','Discovery, authorization, verification and recovery are centrally managed.',`<h3><span class="pill ${state.state==='connected'?'ok':state.state&&state.state.includes('failed')?'bad':'warn'}">${esc((state.state||'unknown').replaceAll('_',' '))}</span></h3><p>${esc(state.detail||'')}</p><div class="toolbar"><button onclick="refreshConn()">Refresh</button><button onclick="disconnect()">Disconnect</button></div><div class="scrollbox"><table><tr><th>Serial / endpoint</th><th>ADB state</th><th>Model</th><th>Transport</th></tr>${rows||'<tr><td colspan=4 class=muted>No devices visible</td></tr>'}</table></div>`)+card('Wireless setup','Pair once with Android’s pairing endpoint/code, then connect to the separate wireless-debugging endpoint.',`<div class=toolbar><input id=pairEndpoint placeholder="Pairing host:port"><input id=pairCode placeholder="Pairing code" type=password><button onclick="pairNow()">Pair</button></div><div class=toolbar><input id=connectEndpoint placeholder="Connect host:port" class=grow><button class=primary onclick="connectEndpoint()">Connect endpoint</button></div>`)+card('What Android may require','Some steps must happen on the phone.',(state.guidance||[]).map(x=>`<p>• ${esc(x)}</p>`).join(''))}
-function rescue(){return card('Rescue setup','Sensitive exports are never implicit. Select only operations appropriate for the device owner.',`<label><input type=checkbox id=auth ${authChecked?'checked':''} onchange="authChecked=this.checked"> I own this device or have explicit authorization for the selected operations</label><p class=muted>Active case: ${esc(state.active_case||'A new case will be created')}</p><div class=toolbar><button onclick="chooseCase()">Choose existing case</button><button onclick="newCase()">New case</button></div>`)+card('Quick Rescue','Comprehensive best-effort acquisition. Runs independently in the operation centre.',`<label><input type=checkbox id=qHash checked> Hash manifest</label> <label><input type=checkbox id=qApk checked> APKs</label> <label><input type=checkbox id=qAppData> Run-as app data</label> <label><input type=checkbox id=qProviders> Providers</label> <label><input type=checkbox id=qBugreport> Bugreport</label><div class=toolbar><button class=primary onclick="quickRescue()">Start Quick Rescue</button></div>`)+card('Selective Rescue','Prioritize categories when time, battery or stability is limited.',`<div class=toolbar>${[['photos','Photos'],['videos','Videos'],['audio','Audio'],['documents','Documents'],['downloads','Downloads'],['app-media','App media'],['backups','Backups / archives']].map(x=>`<button onclick="category('${x[0]}','${x[1]}')">${x[1]}</button>`).join('')}</div>`)}
-function storage(){return card('Storage Browser','Navigate readable storage lazily; metadata is shown when Android permits it.',`<div class=toolbar><button onclick="loadRoots()">Roots</button><select id=rootSel onchange="changeRoot(this.value)"></select><button onclick="storageBack()">Back</button><button onclick="storageForward()">Forward</button><button onclick="storeUp()">Up</button><button onclick="refreshStorage()">Refresh</button></div><div id=crumbs class=small muted></div><div class=toolbar><input id=storagePath class=grow value="${esc(storagePath)}"><button onclick="goStorage()">Go</button><input id=storeFilter placeholder=Filter value="${esc(storageFilterText)}" oninput="storageFilterText=this.value;renderStorage()"><select id=storeSort onchange="storageSort=this.value;renderStorage()"><option value=name>Name</option><option value=type>Type</option><option value=size>Size</option><option value=modified>Date</option></select><button class=primary onclick="fetchSelected()">Fetch selected</button></div><div class=scrollbox><table id=storeTable></table></div><p id=storeStatus class=muted>Choose Roots to discover storage.</p>`)}
-function scan(){return card('Scan & Search','Incremental scans stream results without freezing the workspace. Display is capped at 10,000 rows.',`<div class=toolbar><input id=scanPath value="/sdcard" class=grow><button class=primary onclick="startScan()">Start scan</button><button onclick="cancelScan()">Cancel scan</button><input id=scanFilter placeholder=Filter oninput="scanFilter=this.value;renderScanRows()"><button onclick="selectAllScan()">Select visible</button><button onclick="downloadScan()">Export visible</button></div><div id=scanStatus class=muted>No scan has run.</div><div class=scrollbox style=max-height:520px><table><tbody id=scanRows></tbody></table></div><div class=toolbar><button onclick="fetchScanSelected()">Fetch selected</button></div>`)}
+function rescue(){return card('Rescue setup','Sensitive exports are never implicit. Select only operations appropriate for the device owner.',`<label><input type=checkbox id=auth ${authChecked?'checked':''} onchange="authChecked=this.checked"> I own this device or have explicit authorization for the selected operations</label><p class=muted>Active case: ${esc(state.active_case||'A new case will be created')}</p><div class=toolbar><button onclick="chooseCase()">Choose existing case</button><button onclick="newCase()">New case</button></div>`)+card('Advanced acquisition','Comprehensive best-effort acquisition. Runs independently in Operations.',`<label><input type=checkbox id=qHash checked> Hash manifest</label> <label><input type=checkbox id=qApk checked> APKs</label> <label><input type=checkbox id=qAppData> Run-as app data</label> <label><input type=checkbox id=qProviders> Providers</label> <label><input type=checkbox id=qBugreport> Bugreport</label><div class=toolbar><button class=primary onclick="quickRescue()">Start comprehensive acquisition</button></div>`)+card('Quick Rescue','Choose categories to preflight and review.',`<div class=toolbar>${quickCategories()}<button class=primary onclick="reviewSelection([], [...document.querySelectorAll('[name=copy-category]:checked')].map(x=>x.value))">Review categories</button></div>`)}
+function storage(){return card('Storage Browser','Navigate readable storage lazily; metadata is shown when Android permits it.',`<div class=toolbar><button onclick="loadRoots()">Roots</button><select id=rootSel onchange="changeRoot(this.value)"></select><button onclick="storageBack()">Back</button><button onclick="storageForward()">Forward</button><button onclick="storeUp()">Up</button><button onclick="refreshStorage()">Refresh</button></div><div id=crumbs class=small muted></div><div class=toolbar><input id=storagePath class=grow value="${esc(storagePath)}"><button onclick="goStorage()">Go</button><button onclick="reviewSelection([document.getElementById('storagePath').value])">Review this path</button><input id=storeFilter placeholder=Filter value="${esc(storageFilterText)}" oninput="storageFilterText=this.value;renderStorage()"><select id=storeSort onchange="storageSort=this.value;renderStorage()"><option value=name>Name</option><option value=type>Type</option><option value=size>Size</option><option value=modified>Date</option></select><button class=primary onclick="fetchSelected()">Review selected</button></div><div class=scrollbox><table id=storeTable></table></div><p id=storeStatus class=muted>Choose Roots to discover storage.</p>`)}
+function scan(){return card('Scan & Search','Incremental scans stream results without freezing the workspace. Display is capped at 10,000 rows.',`<div class=toolbar><input id=scanPath value="/sdcard" class=grow><button class=primary onclick="startScan()">Start scan</button><button onclick="cancelScan()">Cancel scan</button><input id=scanFilter placeholder=Filter oninput="scanFilter=this.value;renderScanRows()"><button onclick="selectAllScan()">Select visible</button><button onclick="downloadScan()">Export visible</button></div><div id=scanStatus class=muted>No scan has run.</div><div class=scrollbox style=max-height:520px><table><tbody id=scanRows></tbody></table></div><div class=toolbar><button onclick="fetchScanSelected()">Review selected</button></div>`)}
 function progressText(o){let p=o.progress||{};if(p.files_total)return `${p.phase||'transfer'} ${p.files_completed||0}/${p.files_total} files (${Math.round(p.percent||0)}%)${p.detail?' — '+p.detail:''}`;if(p.message)return p.message;return ''}
-function operations(){let rows=(state.operations||[]).map(o=>`<tr onclick="selectOp('${o.id}')" style="${selectedOp===o.id?'background:#eaf3ff':''}"><td>${o.id}</td><td>${esc(o.kind)}</td><td>${esc(o.state)}</td><td>${esc(o.description)}</td><td>${esc(progressText(o))}</td><td>${esc(o.error||'')}</td></tr>`).join('');let op=(state.operations||[]).find(o=>o.id===selectedOp);return card('Operation Centre','Independent jobs expose truthful progress, cancellation and manual retry.',`<div class=toolbar><button onclick="opAction('cancel')">Cancel</button><button onclick="opAction('pause')">Pause</button><button onclick="opAction('resume')">Resume</button><button onclick="opAction('retry')">Retry selected</button><button onclick="retryFailed()">Retry all failed/interrupted</button></div><div class=scrollbox style=max-height:250px><table><tr><th>ID</th><th>Type</th><th>State</th><th>Description</th><th>Progress</th><th>Error</th></tr>${rows||'<tr><td colspan=6 class=muted>No operations</td></tr>'}</table></div><h3>Output</h3><div class=log>${esc(op?(op.output_tail||'No output yet.'):'Select an operation')}</div>`)}
+function operations(){let rows=(state.operations||[]).map(o=>`<tr onclick="selectOp('${o.id}')" style="${selectedOp===o.id?'background:#eaf3ff':''}"><td>${o.id}</td><td>${esc(o.kind)}</td><td>${esc(o.state)}</td><td>${esc(o.description)}</td><td>${esc(progressText(o))}</td><td>${esc(o.error||'')}</td></tr>`).join('');let op=(state.operations||[]).find(o=>o.id===selectedOp);return card('Operation Centre','Independent jobs expose truthful progress, cancellation and manual retry.',`<div class=toolbar><button onclick="opAction('cancel')">Cancel</button><button onclick="opAction('pause')">Pause</button><button onclick="opAction('resume')">Unpause process</button><button onclick="opAction('retry')">Retry selected</button><button onclick="retryFailed()">Retry all failed/interrupted</button></div><div class=scrollbox style=max-height:250px><table><tr><th>ID</th><th>Type</th><th>State</th><th>Description</th><th>Progress</th><th>Error</th></tr>${rows||'<tr><td colspan=6 class=muted>No operations</td></tr>'}</table></div><h3>Output</h3><div class=log>${esc(op?(op.output_tail||'No output yet.'):'Select an operation')}</div>`)}
 function applyTermSearch(){let cur=activeTerm&&terminals[activeTerm]?terminals[activeTerm]:null,el=document.getElementById('termOut');if(!cur||!el)return;let raw=cur.scrollback||'';el.textContent=termSearch?raw.split('\n').filter(x=>x.toLowerCase().includes(termSearch.toLowerCase())).join('\n'):raw}
 function runTermHistory(){
   const field=document.getElementById('termCommandInput');
@@ -113,7 +113,13 @@ async function refresh(){
     state=await api('/api/state');
     if(priorGeneration!==state.connection_generation){
       authChecked=false;
+      storageEntries=[];renderStorage();
+      const oldScan=document.getElementById('scanRows');if(oldScan)oldScan.replaceChildren();
+      scanRows=[];selectedScan.clear();
       const acknowledgement=document.getElementById('auth');
+      if(page==='mac'){macTab=null;render()}
+      const dialog=document.getElementById('transferReview');
+      if(dialog?.open)dialog.close();
       if(acknowledgement)acknowledgement.checked=false;
     }
     if(priorDiag)state.diagnostics=priorDiag;
@@ -128,6 +134,7 @@ async function refresh(){
     await refreshTerminals(false);
     if(['overview','connection'].includes(page)&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))render();
     if(['operations','history','diagnostics'].includes(page))render();
+    if(page==='transfers')await loadTransfers();
   }catch(error){
     status(error.message);
   }finally{
@@ -138,20 +145,20 @@ setInterval(refresh,1000);
 async function refreshConn(){await post('/api/scan_devices');status('Device scan requested')}async function selectDevice(serial){storageEntries=[];scanRows=[];selectedScan.clear();await post('/api/connect',{serial});status('Connecting '+serial)}async function connectEndpoint(){await post('/api/connect',{endpoint:document.getElementById('connectEndpoint').value});status('Connecting endpoint')}async function pairNow(){await post('/api/pair',{endpoint:pairEndpoint.value,code:pairCode.value});status('Pairing requested')}async function disconnect(){await post('/api/disconnect')}
 function needAuth(){if(!authChecked){alert('Confirm authorization before starting this operation.');return false}return true}
 async function quickRescue(){if(!needAuth())return;let extra=[];if(!qHash.checked)extra.push('--no-hash');if(!qApk.checked)extra.push('--apk-mode','none');if(!qAppData.checked)extra.push('--no-debuggable-data');if(!qProviders.checked)extra.push('--no-providers');if(!qBugreport.checked)extra.push('--no-bugreport');await post('/api/worker',{action:'auto',extra});show('operations')}
-async function category(action,label){if(!needAuth())return;await post('/api/worker',{action,extra:[]});show('operations')}
+
 async function chooseCase(){let p=prompt('Enter case folder path');if(p){await post('/api/settings',{active_case:p});refresh()}}async function newCase(){await post('/api/settings',{active_case:''});refresh()}
 async function loadRoots(){try{let r=await api('/api/storage/roots');rootSel.innerHTML=r.roots.map(x=>`<option>${esc(x)}</option>`).join('');if(r.roots[0])changeRoot(r.roots[0])}catch(e){storageEntries=[];renderStorage();status(e.message)}}
 function changeRoot(path){storageHist=[];storageFwd=[];storagePath=path;let input=document.getElementById('storagePath');if(input)input.value=path;loadStorage()}
 function parentWithin(path){let root=(document.getElementById('rootSel')?.value||'/sdcard').replace(/\/$/,'');let parent=path.replace(/\/[^\/]+$/,'')||root;if(parent===path||!(parent===root||parent.startsWith(root+'/')))return root;return parent}
 function renderCrumbs(){let el=document.getElementById('crumbs');if(!el)return;let parts=storagePath.split('/').filter(Boolean),cur='',links=parts.map(x=>{cur+='/'+x;return `<a href=# data-crumb="${esc(cur)}">${esc(x)}</a>`}).join(' / ');el.innerHTML='Path: '+(links||'/')}
 function renderStorage(){let tb=document.getElementById('storeTable');if(!tb)return;let rows=storageEntries.filter(e=>!storageFilterText||(e.name+' '+e.path).toLowerCase().includes(storageFilterText.toLowerCase()));rows.sort((a,b)=>{if((a.kind==='D')!==(b.kind==='D'))return a.kind==='D'?-1:1;if(storageSort==='size')return (b.size||0)-(a.size||0);if(storageSort==='type')return String(a.kind).localeCompare(String(b.kind))||a.name.localeCompare(b.name);if(storageSort==='modified')return String(b.modified||'').localeCompare(String(a.modified||''));return a.name.localeCompare(b.name)});tb.innerHTML='<tr><th></th><th>Name</th><th>Type</th><th>Size</th><th>Modified</th><th>Remote path</th><th>Issue</th></tr>'+rows.map(e=>`<tr data-path="${esc(e.path)}" data-kind="${e.kind}"><td><input type=checkbox class=sel value="${esc(e.path)}"></td><td>${esc(e.name)}</td><td>${e.kind==='D'?'directory':e.kind==='F'?'file':e.kind}</td><td>${fmtSize(e.size)}</td><td>${esc(e.modified||'unavailable')}</td><td>${esc(e.path)}</td><td>${esc(e.error||'')}</td></tr>`).join('');renderCrumbs()}
-async function loadStorage(){try{let input=document.getElementById('storagePath');if(input)input.value=storagePath;let r=await api('/api/storage/list?path='+encodeURIComponent(storagePath));storageEntries=r.entries;renderStorage();storeStatus.textContent=r.entries.length+' item(s)'+(r.partial?' — listing may be partial':'')}catch(e){storageEntries=[];renderStorage();status(e.message)}}
+async function loadStorage(){const generation=state.connection_generation;try{let input=document.getElementById('storagePath');if(input)input.value=storagePath;let r=await api('/api/storage/list?path='+encodeURIComponent(storagePath));if(generation!==state.connection_generation)return;storageEntries=r.entries;renderStorage();storeStatus.textContent=r.entries.length+' item(s)'+(r.partial?' — listing may be partial':'')}catch(e){storageEntries=[];renderStorage();status(e.message)}}
 function refreshStorage(){let input=document.getElementById('storagePath');if(input)storagePath=input.value||document.getElementById('rootSel')?.value||'/sdcard';if(input)input.value=storagePath;loadStorage()}function goStorage(){storageHist.push(storagePath);storageFwd=[];storagePath=document.getElementById('storagePath').value;loadStorage()}function openEntry(path,kind){if(kind==='D'){storageHist.push(storagePath);storageFwd=[];storagePath=path;loadStorage()}}function storeUp(){storageHist.push(storagePath);storageFwd=[];storagePath=parentWithin(storagePath);loadStorage()}function storageBack(){if(!storageHist.length)return;storageFwd.push(storagePath);storagePath=storageHist.pop();loadStorage()}function storageForward(){if(!storageFwd.length)return;storageHist.push(storagePath);storagePath=storageFwd.pop();loadStorage()}
-async function fetchSelected(){if(!needAuth())return alert('Open Rescue and confirm authorization first');let vals=[...document.querySelectorAll('.sel:checked')].map(x=>x.value);if(vals.length)await post('/api/worker',{action:'fetch',extra:vals.flatMap(v=>['--remote',v])});show('operations')}
-async function startScan(){scanRows=[];selectedScan.clear();await post('/api/scan/start',{path:scanPath.value});renderScanRows()}async function cancelScan(){await post('/api/scan/cancel')}async function pollScan(){if(page==='scan'){let r=await api('/api/scan/results');scanRows=r.rows;document.getElementById('scanStatus').textContent=r.status+(r.stats&&r.stats.duration?` — ${Number(r.stats.duration).toFixed(1)}s, first result ${Number.isFinite(Number(r.stats.time_to_first_result))?Number(r.stats.time_to_first_result).toFixed(2)+"s":"unavailable"}`:'');renderScanRows()}}setInterval(pollScan,1500);function renderScanRows(){let el=document.getElementById('scanRows');if(!el)return;document.querySelectorAll('.scanSel').forEach(x=>x.checked?selectedScan.add(x.value):selectedScan.delete(x.value));let rows=scanRows.filter(p=>!scanFilter||p.toLowerCase().includes(scanFilter.toLowerCase()));el.innerHTML=rows.slice(0,10000).map(p=>`<tr><td><input type=checkbox class=scanSel value="${esc(p)}" ${selectedScan.has(p)?'checked':''}> ${esc(p)}</td></tr>`).join('')}
+function fetchSelected(){return reviewSelection([...document.querySelectorAll('.sel:checked')].map(x=>x.value))}
+async function startScan(){scanRows=[];selectedScan.clear();await post('/api/scan/start',{path:scanPath.value});renderScanRows()}async function cancelScan(){await post('/api/scan/cancel')}async function pollScan(){if(page==='scan'){let r=await api('/api/scan/results');scanRows=r.generation===state.connection_generation?r.rows:[];document.getElementById('scanStatus').textContent=r.status+(r.stats&&r.stats.duration?` — ${Number(r.stats.duration).toFixed(1)}s, first result ${Number.isFinite(Number(r.stats.time_to_first_result))?Number(r.stats.time_to_first_result).toFixed(2)+"s":"unavailable"}`:'');renderScanRows()}}setInterval(pollScan,1500);function renderScanRows(){let el=document.getElementById('scanRows');if(!el)return;document.querySelectorAll('.scanSel').forEach(x=>x.checked?selectedScan.add(x.value):selectedScan.delete(x.value));let rows=scanRows.filter(p=>!scanFilter||p.toLowerCase().includes(scanFilter.toLowerCase()));el.innerHTML=rows.slice(0,10000).map(p=>`<tr><td><input type=checkbox class=scanSel value="${esc(p)}" ${selectedScan.has(p)?'checked':''}> ${esc(p)}</td></tr>`).join('')}
 function selectAllScan(){document.querySelectorAll('.scanSel').forEach(x=>x.checked=true)}function downloadScan(){let rows=scanRows.filter(p=>!scanFilter||p.toLowerCase().includes(scanFilter.toLowerCase()));let blob=new Blob([rows.join('\n')],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='storage-scan-results.txt';a.click()}
-async function fetchScanSelected(){if(!needAuth())return alert('Open Rescue and confirm authorization first');let vals=[...document.querySelectorAll('.scanSel:checked')].map(x=>x.value);if(vals.length)await post('/api/worker',{action:'fetch',extra:vals.flatMap(v=>['--remote',v])});show('operations')}
-function selectOp(id){selectedOp=id;render()}async function opAction(a){if(selectedOp)await post('/api/operation/'+a,{id:selectedOp});refresh()}async function retryFailed(){for(let o of state.operations||[])if(['failed','interrupted','cancelled'].includes(o.state)&&(o.progress||{}).command)await post('/api/operation/retry',{id:o.id});refresh()}
+function fetchScanSelected(){return reviewSelection([...document.querySelectorAll('.scanSel:checked')].map(x=>x.value))}
+function selectOp(id){selectedOp=id;render()}async function opAction(a){if(selectedOp)await post('/api/operation/'+a,{id:selectedOp});refresh()}async function retryFailed(){for(let o of state.operations||[])if(['failed','interrupted','cancelled'].includes(o.state)&&o.kind!=='reviewed-transfer'&&(o.progress||{}).command)await post('/api/operation/retry',{id:o.id});refresh()}
 async function newTerminal(){
   if(page!=='terminal')show('terminal');
   if(state.state!=='connected')return;
@@ -290,6 +297,121 @@ async function termAction(action){
 async function exportTerm(){if(!activeTerm)return;let blob=new Blob([terminals[activeTerm].scrollback||''],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='terminal-output.txt';a.click()}
 async function openCase(p){await post('/api/open_case',{path:p})}async function resumeCase(p){await post('/api/settings',{active_case:p});await refresh();show('rescue')}
 async function runAdvanced(a){if(!needAuth())return alert('Open Rescue and confirm authorization first');await post('/api/worker',{action:a,extra:[]});show('operations')}async function scrcpy(){await post('/api/scrcpy');show('operations')}
+let reviewedTransfer=null, transferList=[], selectedTransfer=null, transferDetail=null, macTab=null;
+const transferStates=['interrupted','partial','failed','cancelled'];
+const copyCategories=[['photos','Photos'],['videos','Videos'],['audio','Audio'],['documents','Documents'],['downloads','Downloads'],['app-media','App media'],['backups','Backups / archives']];
+function quickCategories(){
+  return copyCategories.map(([id,label])=>`<label><input type="checkbox" name="copy-category" value="${id}"> ${label}</label>`).join(' ');
+}
+async function reviewSelection(paths,categories=[]){
+  try{
+    status('Checking the selection…');
+    const review=await post('/api/transfers/review',{generation:state.connection_generation,paths,categories});
+    displayReview(review);status('Review ready');
+  }catch(error){status(error.message)}
+}
+function displayReview(review,tab=null){
+  reviewedTransfer={...review,tab};
+  let dialog=document.getElementById('transferReview');
+  if(!dialog){
+    dialog=document.createElement('dialog');
+    dialog.id='transferReview';
+    dialog.addEventListener('close',()=>{
+      const closed=reviewedTransfer;
+      if(closed)post('/api/transfers/invalidate',{review:closed.review,generation:closed.generation,...(closed.tab?{tab:closed.tab}:{})}).catch(e=>status(e.message));
+    });
+    document.body.append(dialog);
+  }
+  dialog.setAttribute('aria-labelledby','reviewTitle');
+  const {scope,files}=review;
+  dialog.innerHTML=`<h2 id="reviewTitle">Review copy</h2>
+    <p>${esc(scope.device.model)} (${esc(scope.device.serial)}) → ${esc(scope.destination)}</p>
+    <p>${files.length} files · ${fmtSize(scope.known_bytes)} known · ${scope.unknown_sizes} with unknown size</p>
+    ${scope.partial?'<p>Preflight was incomplete. Only the files listed here can be copied.</p>':''}
+    <div class="scrollbox" style="max-height:38vh"><ul>${files.map(f=>`<li>${esc(f.path)} · ${fmtSize(f.size)}</li>`).join('')}</ul>
+    ${scope.exclusions.length?`<h3>Exclusions</h3><ul>${scope.exclusions.map(f=>`<li>${esc(f.path)} · ${esc(f.reason)} ${esc(f.detail)}</li>`).join('')}</ul>`:''}</div>
+    <label><input id="approveTransfer" type="checkbox" onchange="document.getElementById('confirmCopy').disabled=!this.checked||!reviewedTransfer.files.length"> I own this phone or have permission, and approve this exact selection and destination.</label>
+    <div class="toolbar"><button onclick="document.getElementById('transferReview').close()">Back</button>
+    <button class="primary" id="confirmCopy" onclick="acceptTransfer()" disabled>Start copy</button></div>`;
+  if(!dialog.open)dialog.showModal();
+}
+async function acceptTransfer(){
+  const dialog=document.getElementById('transferReview'),review=reviewedTransfer;
+  const button=document.getElementById('confirmCopy');
+  button.disabled=true;
+  try{
+    const accepted=await post('/api/transfers/start',{review:review.review,generation:review.generation,acknowledged:document.getElementById('approveTransfer').checked,...(review.tab?{tab:review.tab}:{})});
+    dialog.close();
+    selectedTransfer=accepted.id;await loadTransfers(true);
+  }catch(error){status(error.message);dialog.close()}
+}
+async function loadTransfers(navigate=false){
+  const list=await api('/api/transfers');
+  transferList=list.transfers;
+  transferDetail=selectedTransfer?await api('/api/transfers?id='+encodeURIComponent(selectedTransfer)):null;
+  if(navigate)show('transfers');
+  else if(page==='transfers'&&document.activeElement.tagName!=='BUTTON')render();
+}
+function transfersView(){
+  const detail=transferDetail, latest=detail?.attempts.at(-1), scope=detail?.scope;
+  return card('Transfers','Reviewed selections and file-level recovery',`
+    <div class="toolbar">${transferList.map(t=>`<button onclick="selectedTransfer='${esc(t.id)}';loadTransfers(true)">${esc(t.scope.mode==='mac'?'Mac ADB':'Copy')} · ${esc(t.state)} · ${t.unique_saved} saved</button>`).join('')||'No reviewed transfers yet.'}</div>
+    ${detail?`<h3>${esc(detail.state)} · ${esc(scope.device.model)}</h3><p>${esc(scope.destination)}</p>
+      <p>${detail.unique_saved} unique saved · ${latest.counts.copied} copied this attempt · ${latest.counts.reused} checked and reused · ${detail.failed} failed · ${detail.pending} pending · ${detail.excluded} excluded</p>
+      <div class="toolbar">${transferStates.includes(detail.state)?'<button onclick="resumeReviewed()">Resume copy</button>':''}
+      ${['queued','preparing','copying','checking'].includes(detail.state)?'<button onclick="cancelReviewed()">Cancel copy</button>':''}</div>
+      <h3>Attempts</h3><ul>${detail.attempts.map(a=>`<li>Attempt ${a.number} · ${esc(a.state)} · ${a.counts.copied} copied · ${a.counts.reused} reused · ${a.counts.failed} failed · ${a.counts.pending} pending ${esc(a.detail)}</li>`).join('')}</ul>
+      <h3>Files</h3><div class="scrollbox"><ul>${detail.files.map(f=>`<li>${esc(f.path)} · ${esc(f.result.status)} · local ${esc(f.result.local_integrity||'not checked')} · phone ${esc(f.result.comparison||'not checked')}
+       ${f.result.local_rel?`<div>${esc(scope.destination+'/'+f.result.local_rel)} <button onclick="revealSaved(${f.seq})">Show in Finder</button></div>`:''}
+       ${esc(f.result.detail||'')}</li>`).join('')}</ul></div>
+      ${scope.exclusions.length?`<h3>Exclusions from review</h3><ul>${scope.exclusions.map(f=>`<li>${esc(f.path)} · ${esc(f.reason)} ${esc(f.detail)}</li>`).join('')}</ul>`:''}`:''}`);
+}
+async function resumeReviewed(){
+  try{
+    await post('/api/transfers/resume',{id:selectedTransfer,generation:state.connection_generation,
+      ...(transferDetail.scope.mode==='mac'?{tab:macTab?.id}:{})});
+    await loadTransfers(true);
+  }catch(error){status(error.message)}
+}
+async function cancelReviewed(){
+  try{await post('/api/operation/cancel',{id:transferDetail.attempts.at(-1).operation});await loadTransfers(true)}
+  catch(error){status(error.message)}
+}
+async function revealSaved(seq){
+  try{await post('/api/transfers/reveal',{id:selectedTransfer,seq})}catch(error){status(error.message)}
+}
+function macView(){
+  const ready=macTab&&macTab.generation===state.connection_generation&&state.state==='connected';
+  return card('Mac ADB','Pull one exact phone file into a reviewed Mac directory',`
+    <div class="toolbar"><button onclick="openMacTab()">New Mac ADB tab</button>
+    <span>${macTab?esc(macTab.phone)+(ready?' · Ready':' · Disconnected'):'No tab open'}</span></div>
+    <form onsubmit="event.preventDefault();runMacCommand()">
+      <label for="macCommand">Mac ADB command</label>
+      <input id="macCommand" class="grow" placeholder='pull "phone file" "Mac folder/"' ${ready?'':'disabled'}
+       onkeydown="if(event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='c'){event.preventDefault();interruptMac()}">
+      <button ${ready?'':'disabled'}>Run</button>
+      <button type="button" ${ready?'':'disabled'} onclick="interruptMac()">Interrupt copy</button></form>
+    <p>Commands are pull, help and exit. Results appear in Transfers.</p>`);
+}
+async function openMacTab(){
+  if(!confirm('I own this phone or have explicit authorization for this Mac ADB tab.'))return;
+  try{macTab=await post('/api/mac-adb/new',{generation:state.connection_generation,authorized:true});render();document.getElementById('macCommand')?.focus()}
+  catch(error){status(error.message)}
+}
+async function runMacCommand(){
+  const field=document.getElementById('macCommand');
+  try{
+    const result=await post('/api/mac-adb/command',{tab:macTab.id,generation:macTab.generation,command:field.value});
+    if(result.review)displayReview(result,macTab.id);
+    else if(result.closed){macTab=null;render()}
+    else status(result.message);
+  }catch(error){status(error.message)}
+}
+async function interruptMac(){
+  try{const result=await post('/api/mac-adb/interrupt',{tab:macTab.id,generation:macTab.generation});status(result.ok?'Stopping this tab’s copy…':'No active copy in this tab')}
+  catch(error){status(error.message)}
+}
+
 async function refreshDiag(){state.diagnostics=await (await fetch('/api/diagnostics',{headers:{'X-Rescue-Token':TOKEN}})).text();render()}async function exportDiag(){let redacted=await (await fetch('/api/diagnostics/export',{headers:{'X-Rescue-Token':TOKEN}})).text();let blob=new Blob([redacted],{type:'text/plain'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='diagnostics.txt';a.click()}
 async function saveSettings(){await post('/api/settings',{output_dir:outDir.value,case_name:caseName.value,max_workers:Number(maxWorkers.value)});status('Settings saved');refresh()}
 document.addEventListener('click',e=>{let dr=e.target.closest('tr[data-serial]');if(dr){selectDevice(dr.dataset.serial);return}let b=e.target.closest('button[data-path]');if(b){if(b.className==='case-open')openCase(b.dataset.path);else resumeCase(b.dataset.path)}let c=e.target.closest('[data-crumb]');if(c){e.preventDefault();openEntry(c.dataset.crumb,'D')}});document.addEventListener('dblclick',e=>{let tr=e.target.closest('tr[data-path]');if(tr)openEntry(tr.dataset.path,tr.dataset.kind)});render();refresh();

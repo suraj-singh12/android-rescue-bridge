@@ -20,7 +20,7 @@ class StatefulAcceptanceHarnessTest(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                timeout=60,
+                timeout=150,
             )
             self.assertEqual(result.returncode, 0, result.stdout[-4000:])
             summary = json.loads((out / "stateful-acceptance.json").read_text())
@@ -36,10 +36,16 @@ class StatefulAcceptanceHarnessTest(unittest.TestCase):
                 "automatic-reconnect",
                 "explicit-operation-retry",
                 "file-level-resume",
+                "review-integrity",
+                "mac-exact-pull",
+                "mac-isolation",
                 "unsuccessful-workflow",
                 "rescue-history-verification",
             }:
                 self.assertIn(required, steps)
+            recoveries = [row for row in summary["checks"] if row["step"] == "file-level-resume"]
+            self.assertEqual([(r["unique_saved"], r["counts"]["copied"], r["counts"]["reused"]) for r in recoveries],
+                             [(3, 1, 2), (3, 2, 1)])
 
     def test_worker_refuses_changed_connected_device_identity(self):
         with tempfile.TemporaryDirectory() as td:

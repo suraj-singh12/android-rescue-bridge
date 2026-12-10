@@ -9,12 +9,12 @@ import json
 import os
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import threading
 import time
 import traceback
-import uuid
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +24,10 @@ from typing import Any, Dict, Optional
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
 from .terminal import TerminalManager
-from .storage import StorageService
+from .storage import StorageService, literal_phone_path
+from .transfer_api import TransferAPI
+from .transfers import directory_path, open_dir
+from .worker import CATEGORY_EXTENSIONS, NAMED_CATEGORIES
 from .web_ui import INDEX_HTML
 
 LOCAL_ROOT = Path(__file__).resolve().parents[1]
@@ -58,8 +61,9 @@ class RescueServer:
         self.scan_status = "No scan has run."
         self.scan_stats = {}
         self.scan_operation = None
-        self.transfer_manifests = {}
+        self.scan_generation = None
         self.storage_error = ""
+        self.transfers = TransferAPI(self, SETTINGS_PATH.parent / "transfers.sqlite3")
         orphaned = SETTINGS_PATH.parent / "transfer-requests"
         if orphaned.is_dir():
             cutoff = time.time() - 24 * 3600
@@ -70,19 +74,6 @@ class RescueServer:
                 except OSError:
                     pass
         self.conn.start_monitoring()
-
-    def _cleanup_transfer_manifests(self) -> None:
-        with self.lock:
-            for op_id, paths in list(self.transfer_manifests.items()):
-                op = self.ops.get(op_id)
-                if op and op.state in ACTIVE_STATES:
-                    continue
-                for path in paths:
-                    try:
-                        Path(path).unlink()
-                    except OSError:
-                        pass
-                del self.transfer_manifests[op_id]
 
     def _connection_changed(self, event):
         if event.retired_generation is not None:
@@ -100,7 +91,6 @@ class RescueServer:
 
     def state(self) -> Dict[str, Any]:
         self._refresh_worker_case_paths()
-        self._cleanup_transfer_manifests()
         return {
             **self.conn.snapshot(),
             "guidance": self.conn.first_time_guidance(),
@@ -174,7 +164,9 @@ class RescueServer:
         return cmd
 
     def submit_worker(self, action: str, extra=None):
-        with self.conn.verified() as binding:
+        if action in {"fetch"} | CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys():
+            raise ValueError("Preflight and confirm a reviewed transfer for selected storage")
+        with self.transfers.lock, self.conn.verified() as binding:
             return self._submit_worker(binding, action, extra)
 
     def _submit_worker(self, binding, action: str, extra=None):
@@ -190,9 +182,6 @@ class RescueServer:
             if item in flag_options:
                 i += 1
                 continue
-            if item == "--remote" and action == "fetch" and i + 1 < len(extra):
-                i += 2
-                continue
             if item in value_options and i + 1 < len(extra) and str(extra[i + 1]) in value_options[item]:
                 i += 2
                 continue
@@ -203,27 +192,13 @@ class RescueServer:
             raise ValueError("Hash manifest requires an explicit active case; open or resume the intended case first")
         requested_case = "case:" + str(Path(active_case).expanduser().resolve()) if active_case else ("name:" + case_name if case_name else "")
         self._refresh_worker_case_paths()
-        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.device_serial == serial and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
+        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
         if active_writes:
             raise ValueError("Another acquisition is already writing this case; wait for it or cancel it first")
-        remotes = []
-        if action == "fetch":
-            remotes = [str(extra[i + 1]) for i in range(len(extra) - 1) if extra[i] == "--remote"]
-            if remotes:
-                request_dir = SETTINGS_PATH.parent / "transfer-requests"
-                request_dir.mkdir(parents=True, exist_ok=True)
-                request_path = request_dir / (uuid.uuid4().hex + ".json")
-                request_path.write_text(json.dumps(remotes), encoding="utf-8")
-                extra = ["--remote-list", str(request_path)]
         cmd = self.worker_command(serial, action, extra)
         op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd,
                                      case_path=requested_case, env=self.worker_environment(binding),
-                                     initial_progress={"remote_paths": remotes} if remotes else None,
                                      connection_generation=binding.generation)
-        if "--remote-list" in extra:
-            manifest_text = extra[extra.index("--remote-list") + 1]
-            with self.lock:
-                self.transfer_manifests[op.id] = [manifest_text]
         return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
@@ -231,13 +206,19 @@ class RescueServer:
             return self._start_scan(binding, remote)
 
     def _start_scan(self, binding, remote: str):
+        remote = literal_phone_path(remote)
         if self.scan_operation and self.scan_operation.state in {OperationState.QUEUED, OperationState.RUNNING, OperationState.PREPARING}:
             raise ValueError("A scan is already active")
         self.scan_rows = []
         self.scan_stats = {}
         self.scan_status = "Starting scan…"
+        self.scan_generation = binding.generation
 
         def target(op, cancel_event, operation_progress):
+            self.conn.scan()
+            with self.conn.verified(binding.generation):
+                if cancel_event.is_set():
+                    return
             service = self.storage(binding)
 
             def progress(message, payload):
@@ -255,7 +236,11 @@ class RescueServer:
                 self.scan_status = f"{message}: {count} files"
 
             try:
-                result = service.scan_files(remote, cancel=cancel_event, progress=progress)
+                canonical = service.adb.canonical_path(remote, strict=True)
+                roots = service.readable_roots()
+                if not canonical or not any(canonical == r["remote"] or canonical.startswith(r["remote"].rstrip("/") + "/") for r in roots):
+                    raise ValueError("Scan path is outside the phone's readable shared storage")
+                result = service.scan_files(canonical, cancel=cancel_event, progress=progress)
                 complete = bool(result.get("complete"))
                 count = int(result.get("files") or 0)
                 self.scan_stats = dict(result)
@@ -279,8 +264,10 @@ class RescueServer:
         return {"sessions": [session.snapshot() for session in self.terms.list()]}
 
     def retry_operation(self, op_id):
-        with self.conn.verified() as binding:
+        with self.transfers.lock, self.conn.verified() as binding:
             op = self.ops.get(op_id)
+            if op and op.kind in {"reviewed-transfer", "fetch"} | CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys():
+                raise ValueError("Use Resume copy for a reviewed transfer. Older selections require fresh review")
             if not op or op.state in ACTIVE_STATES or op.device_serial != binding.serial:
                 raise StaleConnection("Retry requires the original verified device and an ended operation")
             env = self.worker_environment(binding)
@@ -306,17 +293,8 @@ class RescueServer:
                 if any(other.id != op.id and other.state in ACTIVE_STATES and other.case_path == op.case_path
                        for other in self.ops.list()):
                     return False
-            with self.lock:
-                if "--remote-list" in cmd:
-                    index = cmd.index("--remote-list") + 1
-                    # A fresh server-owned name avoids racing cleanup of the previous attempt.
-                    manifest = Path(cmd[index]).with_name(uuid.uuid4().hex + ".json")
-                    manifest.parent.mkdir(parents=True, exist_ok=True)
-                    manifest.write_text(json.dumps(op.progress.get("remote_paths") or []), encoding="utf-8")
-                    cmd[index] = str(manifest)
-                    self.transfer_manifests.setdefault(op.id, []).append(str(manifest))
-                op.progress["command"] = cmd
-                return self.ops.retry(op_id, connection_generation=binding.generation, env=env)
+            op.progress["command"] = cmd
+            return self.ops.retry(op_id, connection_generation=binding.generation, env=env)
 
     def diagnostics(self) -> str:
         lines = [
@@ -363,6 +341,18 @@ class RescueServer:
         self.conn.disconnect()
         self.terms.shutdown()
         self.ops.shutdown()
+        self.transfers.close()
+
+    def registered_case(self, path):
+        base = directory_path(str(self.settings.get("output_dir") or "~/AndroidRescue"))
+        active = str(self.settings.get("active_case") or "")
+        if path.parent != base and (not active or directory_path(active) != path):
+            raise ValueError("Select a registered case from Rescue History")
+        with open_dir(path / "metadata") as fd:
+            meta = os.stat("acquisition.json", dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(meta.st_mode):
+                raise ValueError("The selected case has no regular acquisition metadata")
+        return path
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -408,7 +398,12 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if not length:
             return {}
-        return json.loads(self.rfile.read(length).decode("utf-8"))
+        if length < 0 or length > 2 * 1024 * 1024:
+            raise ValueError("Request is outside the local workspace size limit")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Expected a JSON object")
+        return data
 
     def do_GET(self):
         try:
@@ -440,9 +435,14 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/scan/results":
                 with self.app.lock:
                     rows = list(self.app.scan_rows)
-                self.json({"rows": rows, "status": self.app.scan_status, "stats": self.app.scan_stats})
+                self.json({"rows": rows, "status": self.app.scan_status, "stats": self.app.scan_stats,
+                           "generation": self.app.scan_generation})
             elif path == "/api/terminal/list":
                 self.json(self.app.terminal_payload())
+            elif path == "/api/transfers":
+                self.app.transfers.sync()
+                job = qs.get("id", [""])[0]
+                self.json(self.app.transfers.store.job(job) if job else {"transfers": self.app.transfers.store.list()})
             elif path == "/api/terminal/search":
                 session_id = qs.get("id", [""])[0]
                 query = qs.get("q", [""])[0]
@@ -478,6 +478,23 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/disconnect":
                 app.conn.disconnect()
                 self.json({"ok": True})
+            elif path == "/api/transfers/review":
+                self.json(app.transfers.review(data))
+            elif path == "/api/transfers/start":
+                self.json(app.transfers.start(data))
+            elif path == "/api/transfers/invalidate":
+                self.json(app.transfers.invalidate(data))
+            elif path == "/api/transfers/resume":
+                job = data.pop("id", None)
+                self.json(app.transfers.resume(job, data))
+            elif path == "/api/transfers/reveal":
+                self.json(app.transfers.open_result(data))
+            elif path == "/api/mac-adb/new":
+                self.json(app.transfers.create_tab(data))
+            elif path == "/api/mac-adb/command":
+                self.json(app.transfers.mac_command(data))
+            elif path == "/api/mac-adb/interrupt":
+                self.json({"ok": app.transfers.interrupt_tab(data)})
             elif path == "/api/worker":
                 self.json(app.submit_worker(str(data.get("action")), data.get("extra") or []))
             elif path == "/api/scan/start":
@@ -530,11 +547,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/terminal/clear_history":
                 ok = app.terms.clear_history(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/settings":
-                app.settings.update({k: v for k, v in data.items() if k in {"output_dir", "case_name", "max_workers", "active_case"}})
-                save_json(SETTINGS_PATH, app.settings)
+                with app.transfers.lock:
+                    previous = app.transfers.settings_key()
+                    app.settings.update({k: v for k, v in data.items() if k in {"output_dir", "case_name", "max_workers", "active_case"}})
+                    if previous != app.transfers.settings_key():
+                        app.transfers.reviews.pop(None, None)
+                    save_json(SETTINGS_PATH, app.settings)
                 self.json({"ok": True})
             elif path == "/api/open_case":
-                subprocess.Popen(["open", str(data.get("path") or "")])
+                destination = app.registered_case(directory_path(data.get("path")))
+                subprocess.Popen(["/usr/bin/open", str(destination)])
                 self.json({"ok": True})
             elif path == "/api/scrcpy":
                 exe = shutil.which("scrcpy")

@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -384,7 +385,7 @@ class Adb:
             raise RuntimeError("metadata batch returned incomplete results")
         return rows
 
-    def canonical_path(self, remote: str) -> str:
+    def canonical_path(self, remote: str, *, strict: bool = False) -> str:
         """Resolve a device path without corrupting whitespace-significant names.
 
         Android shell output is line-oriented, so a bare readlink cannot distinguish
@@ -394,22 +395,23 @@ class Adb:
         """
         quoted = shell_quote(remote)
         marker = "\x1f"
-        cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || printf '%s\\n' {quoted}; printf '\\037'"
+        fallback = 'exit 1' if strict else f"printf '%s\\n' {quoted}"
+        cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || {fallback}; printf '\\037'"
         # Capture bytes and decode manually: text-mode subprocess pipes normalize
         # a carriage return in a legitimate filename to a newline before Python
         # can distinguish it.
         p = self.run(["shell", cmd], timeout=30, text=False, capture=True)
         out = (p.stdout or b"").decode("utf-8", "surrogateescape")
-        if marker in out:
+        if not p.returncode and marker in out:
             parts = out.split(marker)
             if len(parts) >= 3:
                 payload = marker.join(parts[1:-1])
                 if payload.endswith("\n"):
                     payload = payload[:-1]
-                return payload or remote
+                return payload or ('' if strict else remote)
         # If a very limited shell cannot produce the delimiter, fail closed to the
         # caller-visible textual path rather than stripping or truncating it.
-        return remote
+        return '' if strict else remote
 
     def supports_find_print0(self, remote: str) -> bool:
         cmd = f"find {shell_quote(remote)} -maxdepth 0 -print0 2>/dev/null"
@@ -417,7 +419,7 @@ class Adb:
         data = p.stdout or b""
         return p.returncode == 0 and b"\x00" in data
 
-    def _iter_nul_command(self, cmd: str, error_sink) -> Iterator[str]:
+    def _iter_nul_command(self, cmd: str, error_sink, *, timeout: Optional[float] = None) -> Iterator[str]:
         """Stream NUL-delimited stdout and always terminate adb if the consumer cancels."""
         with tempfile.TemporaryFile() as err_fp:
             proc = subprocess.Popen(
@@ -428,9 +430,13 @@ class Adb:
             assert proc.stdout is not None
             buf = b""
             rc: Optional[int] = None
+            deadline = time.monotonic() + timeout if timeout is not None else None
             try:
                 while True:
-                    chunk = proc.stdout.read(1024 * 1024)
+                    if deadline is not None and not select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+                        error_sink(1, "enumeration timed out")
+                        return
+                    chunk = os.read(proc.stdout.fileno(), 1024 * 1024)
                     if not chunk:
                         break
                     buf += chunk
@@ -440,8 +446,11 @@ class Adb:
                         if raw:
                             yield os.fsdecode(raw)
                 if buf:
-                    yield os.fsdecode(buf)
-                rc = proc.wait()
+                    if deadline is None:
+                        yield os.fsdecode(buf)
+                    else:
+                        error_sink(1, "incomplete path in enumeration output")
+                rc = proc.wait(timeout=max(0, deadline - time.monotonic()) if deadline is not None else None)
             finally:
                 try:
                     proc.stdout.close()

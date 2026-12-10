@@ -110,7 +110,7 @@ def main() -> int:
     args = parser.parse_args()
     out = Path(args.output).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="android-rescue-perf-"))
+    work = Path(tempfile.mkdtemp(prefix="android-rescue-perf-")).resolve()
     started = time.time()
     measurements = []
     sampler = ProcessSampler(str(work))
@@ -176,6 +176,12 @@ def main() -> int:
         def state():
             return req("GET", "/api/state")
 
+        def copy(remote):
+            generation = state()["connection_generation"]
+            review = req("POST", "/api/transfers/review", {"generation": generation, "paths": [remote]}, timeout=120)
+            return req("POST", "/api/transfers/start",
+                       {"generation": generation, "review": review["review"], "acknowledged": True})
+
         max_queued = 0
 
         def snapshot_queue():
@@ -190,7 +196,7 @@ def main() -> int:
             while time.time() < end:
                 ops = snapshot_queue()
                 op = next((x for x in ops if x["id"] == opid), None)
-                if op and op["state"] in {"completed", "failed", "cancelled", "interrupted"}:
+                if op and op["state"] in {"completed", "failed", "partial", "cancelled", "interrupted"}:
                     return op
                 time.sleep(0.1)
             raise AssertionError(f"operation {opid} did not finish")
@@ -214,7 +220,7 @@ def main() -> int:
             if rows and first is None:
                 first = time.monotonic() - scan_start
             op = next((x for x in snapshot_queue() if x["id"] == scan["id"]), None)
-            if op and op["state"] in {"completed", "failed", "cancelled", "interrupted"}:
+            if op and op["state"] in {"completed", "failed", "partial", "cancelled", "interrupted"}:
                 break
             if time.monotonic() - scan_start > 90:
                 raise AssertionError("catalog scan timed out")
@@ -244,7 +250,7 @@ def main() -> int:
         else:
             raise AssertionError("Synthetic Phone Shell did not become ready")
         transfer_start = time.monotonic()
-        transfer = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Many"]})
+        transfer = copy("/sdcard/Many")
         time.sleep(0.15)
         concurrent_scan = req("POST", "/api/scan/start", {"path": "/storage/emulated/0/Documents"})
         terminal_latencies = []
@@ -260,7 +266,7 @@ def main() -> int:
                     break
                 time.sleep(0.05)
             snapshot_queue()
-        transfer_op = wait_op(transfer["id"])
+        transfer_op = wait_op(transfer["operation"])
         scan_op = wait_op(concurrent_scan["id"])
         many_seconds = time.monotonic() - transfer_start
         measure("many-small-files-transfer", seconds=round(many_seconds, 3), files=args.small_files, bytes=many_bytes, files_per_second=round(args.small_files / max(many_seconds, 0.001), 2), synthetic_mib_per_second=round(many_bytes / max(many_seconds, 0.001) / 1024 / 1024, 2), state=transfer_op["state"], concurrent_scan_state=scan_op["state"], max_queued_operations=max_queued)
@@ -271,43 +277,43 @@ def main() -> int:
 
         # Large-file and sustained concurrent large-file transfers.
         t0 = time.monotonic()
-        large = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Large/large-a.bin"]})
-        large_op = wait_op(large["id"])
+        large = copy("/sdcard/Large/large-a.bin")
+        large_op = wait_op(large["operation"])
         large_seconds = time.monotonic() - t0
         measure("large-file-transfer", seconds=round(large_seconds, 3), bytes=large_size, synthetic_mib_per_second=round(large_size / max(large_seconds, 0.001) / 1024 / 1024, 2), state=large_op["state"])
 
         t0 = time.monotonic()
         # large-a already exists in a different case because each worker creates a fresh case.
-        a = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Large/large-a.bin"]})
-        b = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/LargeB/large-b.bin"]})
-        c = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/LargeC/large-c.bin"]})
+        a = copy("/sdcard/Large/large-a.bin")
+        b = copy("/sdcard/LargeB/large-b.bin")
+        c = copy("/sdcard/LargeC/large-c.bin")
         snapshot_queue()
-        ops = [wait_op(a["id"]), wait_op(b["id"]), wait_op(c["id"])]
+        ops = [wait_op(a["operation"]), wait_op(b["operation"]), wait_op(c["operation"])]
         sustained_seconds = time.monotonic() - t0
         measure("sustained-concurrent-transfers", seconds=round(sustained_seconds, 3), bytes=large_size * 3, synthetic_mib_per_second=round((large_size * 3) / max(sustained_seconds, 0.001) / 1024 / 1024, 2), states=[x["state"] for x in ops], max_queued_operations=max_queued)
         if any(x["state"] != "completed" for x in ops + [large_op]):
             raise AssertionError("large transfer did not complete")
 
         # Cancellation, process cleanup and explicit retry recovery.
-        cancel = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Recovery/recover.bin"]})
+        cancel = copy("/sdcard/Recovery/recover.bin")
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            op = next((x for x in snapshot_queue() if x["id"] == cancel["id"]), None)
+            op = next((x for x in snapshot_queue() if x["id"] == cancel["operation"]), None)
             if op and op["state"] == "running":
                 break
             time.sleep(0.05)
-        req("POST", "/api/operation/cancel", {"id": cancel["id"]})
-        cancelled = wait_op(cancel["id"])
+        req("POST", "/api/operation/cancel", {"id": cancel["operation"]})
+        cancelled = wait_op(cancel["operation"])
         time.sleep(1.0)
         cleanup_sample = sampler.samples[-1] if sampler.samples else {"processes": 0}
-        retry = req("POST", "/api/operation/retry", {"id": cancel["id"]}, ok=False)
+        retry = req("POST", "/api/transfers/resume", {"id": cancel["id"], "generation": state()["connection_generation"]}, ok=False)
         retried = None
-        if retry.get("ok"):
-            retried = wait_op(cancel["id"])
-        measure("cancellation-and-recovery", cancelled_state=cancelled["state"], cleanup_processes=cleanup_sample.get("worker_processes", 0), retry_accepted=bool(retry.get("ok")), retry_state=(retried or {}).get("state"))
+        if retry.get("operation"):
+            retried = wait_op(retry["operation"])
+        measure("cancellation-and-recovery", cancelled_state=cancelled["state"], cleanup_processes=cleanup_sample.get("worker_processes", 0), retry_accepted=bool(retry.get("operation")), retry_state=(retried or {}).get("state"))
         if cancelled["state"] not in {"cancelled", "interrupted", "failed"}:
             raise AssertionError("cancellation did not reach a terminal non-complete state")
-        if not retry.get("ok") or not retried or retried.get("state") != "completed":
+        if not retry.get("operation") or not retried or retried.get("state") != "completed":
             raise AssertionError("retry recovery was rejected or did not complete")
 
         time.sleep(1.0)

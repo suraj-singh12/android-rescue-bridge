@@ -106,13 +106,21 @@ def extract_quoted_path(command: str) -> str:
 def prop_value(key: str) -> str:
     if os.environ.get("ANDROID_RESCUE_SIM_EMPTY_PROPS") == "1":
         return ""
-    return PROPS.get(key, "")
+    return state().get("props", {}).get(key, PROPS.get(key, ""))
 
 
 def shell_once(command: str) -> int:
     if not connected():
         return fail("error: device offline")
     command = command.strip()
+    if command.startswith("p=") and "android_rescue_scope:" in command:
+        raw = shlex.split(command.split("; if [", 1)[0])[0][2:]
+        p = host_path(raw)
+        kind = ("P" if raw in state().get("denied", []) else "L" if p.is_symlink() else
+                "D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M")
+        size, modified = (p.stat().st_size, str(p.stat().st_mtime_ns)) if p.exists() else ("", "")
+        print(f"android_rescue_scope:{kind}|{size}|{modified}")
+        return 0
     if "echo __android_rescue_ok__" in command:
         print("__android_rescue_ok__")
         return 0
@@ -179,7 +187,10 @@ def shell_once(command: str) -> int:
             print(p.stat().st_size)
         return 0
     if "readlink -f" in command:
-        resolved = canonical(extract_quoted_path(command))
+        raw = extract_quoted_path(command)
+        if "|| exit 1" in command and not host_path(raw).exists():
+            return 1
+        resolved = canonical(raw)
         if "printf" in command and "\\037" in command:
             sys.stdout.write("\x1f" + resolved + "\n\x1f")
         else:
@@ -283,10 +294,18 @@ def exec_out(argv: list[str]) -> int:
             kind = tokens[tokens.index("-type") + 1]
         except Exception:
             kind = ""
-    if "-mindepth" in tokens:
+    scoped = "-o" in tokens and "-type" in tokens
+    if scoped:
+        recursive = True
+        kind = ""
+    elif "-mindepth" in tokens:
         recursive = False
     rows = list_remote(remote, recursive=recursive, kind=kind)
+    if scoped:
+        rows = [row for row in rows if host_path(row).is_file() or host_path(row).is_symlink()]
     sys.stdout.buffer.write(b"".join(x.encode() + b"\0" for x in rows))
+    if remote in state().get("partial_roots", []):
+        return fail("find: permission denied in an unenumerated subtree")
     return 0
 
 
@@ -305,6 +324,16 @@ def copy_one(src: Path, dst: Path) -> None:
                 break
             out.write(chunk)
             out.flush()
+            current = state()
+            if current.get("hold_file") == src.name:
+                checkpoint = ROOT / "copy-checkpoint.json"
+                temporary = checkpoint.with_name(f"checkpoint-{os.getpid()}.tmp")
+                temporary.write_text(json.dumps({"file": src.name, "bytes": out.tell(), "size": src.stat().st_size}))
+                os.replace(temporary, checkpoint)
+                while connected() and state().get("hold_file") == src.name:
+                    time.sleep(.025)
+            if not connected():
+                raise OSError("device disconnected during copy")
             if delay:
                 time.sleep(delay)
 
