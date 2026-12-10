@@ -198,8 +198,12 @@ def main() -> int:
         planned = review(["/sdcard/Documents/report.txt", "/sdcard/Documents/trailing-name.txt ",
                           "/sdcard/Documents/carriage\rreturn.txt", "/sdcard/Documents/linked-report.txt",
                           "/sdcard/Documents/linked-folder", "/sdcard/DCIM/Camera"])
-        if len(planned["files"]) != 5:
-            raise AssertionError(f"Expected five distinct canonical files: {planned}")
+        # The synthetic source uses the host filesystem. A case-insensitive
+        # volume exposes one camera file for the two case-variant fixture names.
+        camera_sources = list((phone_files / "DCIM/Camera").iterdir())
+        expected_files = 3 + len(camera_sources)
+        if len(planned["files"]) != expected_files:
+            raise AssertionError(f"Expected {expected_files} distinct canonical files: {planned}")
         scan = req("POST", "/api/scan/start", {"path": "/storage/emulated/0"})
         transfer = start_reviewed(planned)
         assert start_reviewed(planned) == transfer
@@ -211,7 +215,7 @@ def main() -> int:
         note("scan-complete", state=scan_op["state"], files=scan_results["stats"].get("files"), complete=scan_results["stats"].get("complete"))
         job = get_job(transfer["id"])
         note("transfer-complete", state=job["state"], counts=job["attempts"][0]["counts"])
-        if transfer_op["state"] != "completed" or job["unique_saved"] != 5:
+        if transfer_op["state"] != "completed" or job["unique_saved"] != expected_files:
             raise AssertionError("reviewed transfer did not complete: " + str(job))
 
         cases = state()["cases"]
@@ -232,7 +236,7 @@ def main() -> int:
             raise AssertionError("targeted file whose name ends in a space was not copied")
         if not carriage_copied.is_file():
             raise AssertionError("targeted file whose name contains a carriage return was not copied")
-        expected_camera = sorted(sha256(path) for path in (fixture / "device" / "sdcard" / "DCIM" / "Camera").iterdir())
+        expected_camera = sorted(sha256(path) for path in camera_sources)
         if sorted(sha256(path) for path in collision_copy.iterdir()) != expected_camera:
             raise AssertionError("Case-variant files did not keep distinct bytes")
 

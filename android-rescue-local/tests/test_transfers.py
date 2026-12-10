@@ -88,6 +88,16 @@ class DurableTransferTests(unittest.TestCase):
         with self.assertRaisesRegex(FileFailure, "exists"):
             self.publish()
 
+    def test_case_publication_keeps_case_variant_collision_bytes(self):
+        original = self.destination / "NOTES.txt"
+        original.write_bytes(b"unrelated existing case file")
+        self.scope["mode"] = "case"
+        self.publish()
+        result = self.store.job(self.job)["files"][0]["result"]
+        self.assertNotEqual(result["local_rel"].casefold(), original.name.casefold())
+        self.assertEqual((self.destination / result["local_rel"]).read_bytes(), self.source.read_bytes())
+        self.assertEqual(original.read_bytes(), b"unrelated existing case file")
+
     def test_reconcile_never_adopts_unrelated_identical_bytes(self):
         def crash_with_unrelated_target():
             (self.destination / "notes.txt").write_bytes(self.source.read_bytes())
