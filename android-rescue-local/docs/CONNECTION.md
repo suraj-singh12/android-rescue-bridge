@@ -7,29 +7,26 @@ Android Rescue Local centralizes connection behaviour in `rescue_app.connection.
 ```mermaid
 stateDiagram-v2
     [*] --> no_device
-    no_device --> detecting: scan/start
-    detecting --> no_device: no rows
-    detecting --> authorization_required: unauthorized row
-    detecting --> connection_failed: ADB failure / ambiguous devices
-    authorization_required --> connecting: operator selects/retries
-    pairing_required --> connecting: wireless endpoint available
-    connecting --> connected: intended device answers shell round-trip
-    connecting --> authorization_required: phone prompt pending
-    connecting --> unresponsive: row exists but shell fails
-    connecting --> connection_failed: connect/verification failure
-    connected --> unresponsive: bounded health check fails
-    connected --> reconnecting: device row disappears
-    reconnecting --> connected: same verified device returns
-    reconnecting --> connection_failed: bounded retries exhausted
-    connected --> device_mismatch: stable identity changes
-    device_mismatch --> connecting: operator explicitly selects correct device
+    no_device --> authorization_required: unauthorized row
+    no_device --> ambiguous: multiple online rows
+    no_device --> connecting: operator selects
+    ambiguous --> connecting: operator selects
+    authorization_required --> connecting: selected row returns authorized
+    pairing_required --> connecting: operator connects
+    connecting --> connected: fresh transport and identity check succeeds
+    connecting --> unresponsive: shell or transport check fails
+    connecting --> identity_unverified: identity unavailable
+    connecting --> device_mismatch: selected identity changed
+    connected --> reconnecting: selected row disappears
+    connected --> unresponsive: transport health check fails
     connected --> disconnected: operator disconnects
-    unresponsive --> connecting: operator retry/recovery
-    disconnected --> connecting: operator reconnects
-    connection_failed --> connecting: operator retry
+    reconnecting --> connecting: selected row returns
+    unresponsive --> connecting: selected transport responds again
+    identity_unverified --> connecting: new probe or explicit selection
+    device_mismatch --> connecting: explicit selection or original identity returns
 ```
 
-`connected` means more than an `adb devices` row or a successful process exit code. The selected serial must answer a bounded shell round-trip. Stable identity fields (`ro.build.fingerprint`, `ro.serialno` when available, and model) are retained for active-operation comparison.
+Readiness requires a selected authorized row, a numeric ADB transport ID, a bounded shell response on that exact transport, and nonempty, non-placeholder hardware serial, build fingerprint and model. Automatic return requires exact equality of those three identity fields with the selected device’s last verified identity. Model, build and a reused network address supply insufficient identity on their own. An explicit **Connect** can establish a different target after fresh verification. A phone that cannot supply the required identity remains unavailable, including after explicit selection. Use current Android platform-tools that expose transport IDs.
 
 ## First-time USB flow
 
@@ -50,9 +47,11 @@ The manager stores only non-secret convenience metadata in the user's local appl
 
 ## Interruption and recovery
 
-Monitoring polls `adb devices -l` and performs bounded health checks. USB removal, wireless interruption, phone restart, Mac sleep/wake and ADB process failures move through explicit states instead of leaving stale “connected” labels. Automatic reconnection is bounded (three attempts with backoff). After exhaustion the state is **connection failed** with a manual recovery action.
+The workspace uses one ConnectionManager monitor. Discovery runs every two seconds between bounded calls, with a health and identity check every eight seconds on an unchanged ready transport. Return, authorization, transport-ID change and manual Refresh trigger fresh verification immediately when their scan runs. Wireless recovery makes at most three bounded ADB connection attempts with backoff and keeps passively watching the selected endpoint afterward. If Android changes its endpoint, use the normal explicit Wi-Fi connection flow. Automatic recovery never adopts a different endpoint.
 
-Active operations must call `validate_active_device(serial)` at meaningful boundaries. If a different physical device appears or stable identity no longer matches, the state becomes **device mismatch**. The application must never silently move in-progress acquisition to another device.
+Manual Refresh and monitoring serialize their probes. Connect, pair and disconnect retire the old operator intent immediately. A late result from a retired intent is ignored. Each verified transport has a process-local `connection_generation`. Its loss, replacement or explicit reselection retires it before publishing another ready binding. The value is an opaque equality check, with gaps allowed, and resets when the local application restarts.
+
+`GET /api/state` returns a coherent connection snapshot with `state`, `detail`, `devices`, `selected_serial`, `device_label` and `connection_generation`. Only `connected` permits new device work. Browser acquisition, scan and shell work is pinned to the verified transport. Screen control remains serial-scoped and is guarded at admission. Losing a generation ends its shells and interrupts its active operations. Explicit operation retry requires the original verified identity and retains the existing case-based retry behavior.
 
 ## Error classes and operator meaning
 
@@ -63,7 +62,9 @@ Active operations must call `validate_active_device(serial)` at meaningful bound
 | pairing required | wireless pairing/endpoint setup incomplete | pair once, then connect endpoint |
 | unresponsive | row exists or shell round-trip fails | reconnect cable/network, restart ADB only if operator chooses |
 | reconnecting | selected device disappeared and bounded recovery is active | wait or restore transport |
-| connection failed | bounded recovery exhausted or command failed | follow diagnostics and reconnect manually |
+| connection failed | discovery or connection command failed | follow diagnostics and reconnect manually |
+| ambiguous | more than one authorized device and no selected target | select the intended device |
+| identity unverified | the selected transport returned insufficient identity | check the device and current platform-tools, then select again |
 | device mismatch | identity no longer matches active work | stop operations and select the intended original device |
 
 ## Security boundaries

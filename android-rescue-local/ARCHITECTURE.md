@@ -35,10 +35,10 @@ The server binds to `127.0.0.1`, uses a random per-launch token, validates loopb
 
 1. Discover `adb devices -l` rows without treating a row alone as connectivity.
 2. Require explicit selection when multiple devices are present.
-3. Verify the selected endpoint with a bounded ordinary shell round trip.
-4. Capture available build fingerprint, hardware serial and model.
+3. Verify the selected ADB transport with a bounded ordinary shell round trip.
+4. Require stable hardware serial, build fingerprint and model before issuing a verified connection generation.
 5. Bind case resume and worker start to that identity. A mismatch refuses to bind new work rather than silently transferring responsibility to another device.
-6. Reconnection is bounded and explicit. Existing terminal input/history is not automatically replayed after transport loss.
+6. The single connection monitor verifies same-phone return and retires the old generation. Users explicitly start a fresh shell or retry interrupted work. See [connection and API details](docs/CONNECTION.md) and [interactive terminal lifecycle](docs/OPERATIONS_TERMINAL.md).
 
 ## Operation execution model
 

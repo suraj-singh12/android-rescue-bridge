@@ -54,8 +54,10 @@ def make_fixture(root: Path, small_files: int = 180) -> None:
     (root / "device" / "sim-state.json").write_text(json.dumps({"visible": True, "authorized": True}), encoding="utf-8")
 
 
-def set_online(sim_state: Path, online: bool) -> None:
-    sim_state.write_text(json.dumps({"visible": online, "authorized": True}), encoding="utf-8")
+def set_online(sim_state: Path, online: bool, *, transport_id: int = 1) -> None:
+    temp = sim_state.with_suffix(".tmp")
+    temp.write_text(json.dumps({"visible": online, "authorized": True, "transport_id": transport_id}), encoding="utf-8")
+    os.replace(temp, sim_state)
 
 
 def main() -> int:
@@ -167,7 +169,7 @@ def main() -> int:
         trailing_copied = case / "storage" / "user_0_primary" / "Documents" / "trailing-name.txt "
         carriage_copied = case / "storage" / "user_0_primary" / "Documents" / "carriage\rreturn.txt"
         linked_copied = case / "storage" / "user_0_primary" / "Documents" / "linked-report.txt"
-        linked_folder_copy = case / "storage" / "user_0_primary" / "Documents" / "linked-folder" / "photo one.jpg"
+        linked_folder = case / "storage" / "user_0_primary" / "Documents" / "linked-folder"
         source = fixture / "device" / "sdcard" / "Documents" / "report.txt"
         copied_hash = sha256(copied)
         source_hash = sha256(source)
@@ -181,35 +183,105 @@ def main() -> int:
             raise AssertionError("targeted file whose name contains a carriage return was not copied")
         if not linked_copied.is_file() or sha256(linked_copied) != source_hash:
             raise AssertionError("same-root symlink fetch did not preserve the selected filename/content")
-        if not linked_folder_copy.is_file():
-            raise AssertionError("same-root folder symlink fetch did not preserve the selected folder mapping")
+        expected_linked = sorted(sha256(path) for path in (fixture / "device" / "sdcard" / "DCIM" / "Camera").iterdir())
+        if sorted(sha256(path) for path in linked_folder.iterdir()) != expected_linked:
+            raise AssertionError("same-root folder symlink fetch did not preserve the selected folder and file content")
 
-        # Multiple independent terminals while other state remains inspectable.
-        t1 = req("POST", "/api/terminal/new", {})["id"]
-        t2 = req("POST", "/api/terminal/new", {})["id"]
-        time.sleep(0.4)
-        req("POST", "/api/terminal/input", {"id": t1, "data": "pwd\n"})
-        req("POST", "/api/terminal/input", {"id": t2, "data": "cd Documents\nls\n"})
-        time.sleep(0.8)
-        terms = {x["id"]: x for x in req("GET", "/api/terminal/list")["sessions"]}
-        terminal_ok = "report.txt" in terms[t2]["scrollback"] and "/storage/emulated/0" in terms[t1]["scrollback"]
-        note("multiple-terminals", first=t1, second=t2, navigation_verified=terminal_ok, state_page_available=bool(state()))
-        if not terminal_ok:
-            raise AssertionError("terminal navigation did not produce expected simulated output")
-        req("POST", "/api/terminal/interrupt", {"id": t1}, ok=False)
-        close1 = req("POST", "/api/terminal/close", {"id": t1})
-        close2 = req("POST", "/api/terminal/close", {"id": t2})
-        note("terminal-interruption-closure", close_first=close1, close_second=close2)
+        def wait_for(read, predicate, label, timeout=12):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                result = read()
+                if predicate(result):
+                    return result
+                time.sleep(0.05)
+            raise AssertionError(f"Timed out waiting for {label}: {result}")
 
-        # Controlled disconnection and reconnection of the same simulated identity.
+        def terms():
+            return {item["id"]: item for item in req("GET", "/api/terminal/list")["sessions"]}
+
+        def shell(generation):
+            tab = req("POST", "/api/terminal/new", {"generation": generation})["id"]
+            wait_for(terms, lambda rows: rows.get(tab, {}).get("state") == "ready", "new PTY readiness")
+            return tab
+
+        def send(tab, generation, text):
+            return req("POST", "/api/terminal/input", {"id": tab, "generation": generation, "data": text})
+
+        generation = state()["connection_generation"]
+        t1, t2 = shell(generation), shell(generation)
+        send(t1, generation, "pwd\nsleep 30\n")
+        send(t2, generation, "cd Documents\nls\n")
+        wait_for(terms, lambda rows: "sim-sleep-started" in rows[t1]["scrollback"] and
+                 "\nreport.txt\n" in rows[t2]["scrollback"], "independent shell output")
+        # Keep a genuine worker active through the terminal interrupt and the simulated loss.
+        os.environ["ANDROID_RESCUE_SIM_COPY_DELAY"] = "0.5"
+        large = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Downloads/large-video.mp4"]})
+        wait_for(state, lambda row: any(op["id"] == large["id"] and op["state"] == "running"
+                                       for op in row["operations"]), "concurrent transfer")
+        os.environ.pop("ANDROID_RESCUE_SIM_COPY_DELAY", None)
+        req("POST", "/api/terminal/interrupt", {"id": t1, "generation": generation})
+        send(t1, generation, "echo first-shell-returned\n")
+        send(t2, generation, "pwd\n")
+        observed = wait_for(terms, lambda rows: "\nfirst-shell-returned\n" in rows[t1]["scrollback"] and
+                            "\n/storage/emulated/0/Documents\n" in rows[t2]["scrollback"], "Ctrl-C isolation")
+        running = any(op["id"] == large["id"] and op["state"] in {"running", "verifying"} for op in state()["operations"])
+        if not running or "^C" in observed[t2]["scrollback"]:
+            raise AssertionError("Interrupt leaked to the second shell or the concurrent transfer")
+        note("terminal-isolation", first=t1, second=t2, command_interrupted=True,
+             second_cwd="/storage/emulated/0/Documents", transfer_still_active=running)
+
+        # The simulator keeps copying after an offline toggle. Wait for bytes to
+        # enter staging so this exercises the manager's process interruption.
+        def staged_bytes():
+            return next((item.stat().st_size for item in (work / "cases").glob("*/.staging/**/large-video.mp4")), 0)
+
+        wait_for(staged_bytes, lambda count: 0 < count < 4 * 1024 * 1024, "partial staged copy")
         sim_state = fixture / "device" / "sim-state.json"
         set_online(sim_state, False)
-        req("POST", "/api/scan_devices", {})
-        time.sleep(0.2)
-        disconnected = state()
-        set_online(sim_state, True)
-        reconnect = req("POST", "/api/connect", {"serial": "SIMULATOR-001"})
-        note("disconnect-reconnect", disconnected_state=disconnected["state"], reconnect=reconnect, final_state=state()["state"])
+        lost = wait_for(state, lambda row: row["state"] == "reconnecting", "automatic loss state")
+        blocked_start = req("POST", "/api/terminal/new", {"generation": generation}, ok=False)
+        blocked_worker = req("POST", "/api/worker", {"action": "fetch", "extra": ["--remote", "/sdcard/Documents/report.txt"]}, ok=False)
+        lost_terms = wait_for(terms, lambda rows: all(rows[tab]["state"] == "disconnected" for tab in (t1,t2)), "old shells read-only")
+        stopped = wait_op(large["id"])
+        if stopped["state"] != "interrupted" or blocked_start.get("status") != 409 or blocked_worker.get("status") != 409:
+            raise AssertionError(f"Loss: transfer={stopped['state']}, shell={blocked_start.get('status')}, "
+                                 f"worker={blocked_worker.get('status')}")
+        retained = "first-shell-returned" in lost_terms[t1]["scrollback"]
+        if not retained:
+            raise AssertionError("Disconnected transcript was not retained")
+        set_online(sim_state, True, transport_id=2)
+        returned = wait_for(state, lambda row: row["state"] == "connected", "automatic verified return")
+        fresh_generation = returned["connection_generation"]
+        old_requests = {}
+        for route, data in {
+            "input": {"data": "echo must-not-replay\n"},
+            "interrupt": {},
+            "resize": {"columns": 80, "rows": 24},
+        }.items():
+            old_requests[route] = [
+                req("POST", "/api/terminal/" + route, {"id": t1, "generation": gen, **data}, ok=False).get("status")
+                for gen in (generation, fresh_generation)
+            ]
+        automatic_tabs = set(terms())
+        if automatic_tabs != {t1, t2} or generation >= fresh_generation or any(codes != [409, 409] for codes in old_requests.values()):
+            raise AssertionError("Reconnect reused an old generation, created a shell or accepted stale input")
+        fresh = shell(fresh_generation)
+        send(fresh, fresh_generation, "pwd\n")
+        fresh_terms = wait_for(terms, lambda rows: "\n/storage/emulated/0\n" in rows[fresh]["scrollback"], "explicit fresh shell")
+        if "must-not-replay" in fresh_terms[fresh]["scrollback"]:
+            raise AssertionError("Pending terminal input was replayed")
+        req("POST", "/api/terminal/close", {"id": fresh})
+        wait_for(terms, lambda rows: rows[fresh]["state"] == "closed", "explicit shell closure")
+        note("automatic-reconnect", loss=lost["state"], previous_generation=generation,
+             verified_state=returned["state"], verified_generation=fresh_generation, manual_refresh_used=False,
+             old_sessions="disconnected and read-only", transcript_retained=retained, stale_requests=old_requests,
+             operation=stopped["state"], explicit_new_shell=fresh, clean_cwd="/storage/emulated/0", replay=False)
+
+        req("POST", "/api/operation/retry", {"id": large["id"]})
+        retried = wait_op(large["id"])
+        if retried["state"] != "completed":
+            raise AssertionError(f"Explicit retry on the original verified identity failed: {retried}")
+        note("explicit-operation-retry", state=retried["state"], attempts=retried["attempt"])
 
         # Resume the same case: already verified files must be skipped rather than recopied.
         req("POST", "/api/settings", {"active_case": str(case)})

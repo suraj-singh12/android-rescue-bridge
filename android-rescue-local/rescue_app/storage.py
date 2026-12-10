@@ -29,13 +29,13 @@ class StorageEntry:
 class StorageService:
     """Thin convenience layer over the proven engine's ADB enumeration methods."""
 
-    def __init__(self, serial: str, adb_path: Optional[str] = None):
+    def __init__(self, serial: str, adb_path: Optional[str] = None, *, transport_id: Optional[str] = None):
         self.serial = serial
         self.adb_path = adb_path or shutil.which("adb") or "adb"
         self.engine = load_engine()
         self._temp = tempfile.TemporaryDirectory(prefix="android_rescue_browse_")
         self.logger = self.engine.Logger(Path(self._temp.name) / "browse.log")
-        self.adb = self.engine.Adb(self.adb_path, serial, self.logger)
+        self.adb = self.engine.Adb(self.adb_path, serial, self.logger, transport_id=transport_id)
 
     def close(self) -> None:
         try:

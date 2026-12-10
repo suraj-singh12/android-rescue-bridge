@@ -1,6 +1,8 @@
 """Synthetic connection-manager tests; never contact a real device."""
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -40,12 +42,10 @@ class FakeRunner:
             return cp(self.connect_out, rc=self.connect_rc)
         if tail[:1] == ["connect"]:
             return cp(self.connect_out, rc=self.connect_rc)
-        if len(tail) >= 4 and tail[0] == "-s" and tail[2] == "shell":
-            command = tail[3]
-            if "echo" in command:
-                return cp("__android_rescue_ok__\n" if self.health else "", rc=0 if self.health else 1)
-            if "getprop" in command:
-                return cp(self.identity)
+        if len(tail) >= 4 and tail[0] == "-t" and tail[2] == "shell":
+            if self.health:
+                return cp(self.identity + "\n__android_rescue_ok__\n")
+            return cp("", rc=1)
         if tail[:2] == ["mdns", "services"]:
             return cp("adb-service\t192.0.2.10:5555\n")
         if tail[:1] == ["version"]:
@@ -91,7 +91,7 @@ class ConnectionTests(unittest.TestCase):
         )
         manager = self.make_manager(runner)
         self.assertFalse(manager.connect())
-        self.assertEqual(manager.state, ConnectionState.CONNECTION_FAILED)
+        self.assertEqual(manager.state, ConnectionState.AMBIGUOUS)
         self.assertIn("Multiple", manager.detail)
 
     def test_unauthorized_device_is_not_reported_connected(self):
@@ -155,6 +155,100 @@ class ConnectionTests(unittest.TestCase):
         manager._remember_device(second)
         self.assertEqual(manager.known_devices["hardware-a"]["last_serial"], "SERIAL-A")
         self.assertEqual(manager.known_devices["hardware-b"]["last_serial"], "SERIAL-B")
+
+    def test_monitor_returns_same_phone_without_refresh_and_retires_old_binding(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        manager.poll_interval = 0.02
+        events = []
+        manager.callback = events.append
+        self.assertTrue(manager.connect("SERIAL123"))
+        old = manager.snapshot()["connection_generation"]
+        manager.start_monitoring()
+        self.addCleanup(manager.stop_monitoring)
+
+        def wait(predicate):
+            deadline = time.monotonic() + 2
+            while not predicate():
+                if time.monotonic() >= deadline:
+                    self.fail(f"Unexpected state: {manager.snapshot()}")
+                time.sleep(0.01)
+
+        runner.rows = ""
+        wait(lambda: manager.state == ConnectionState.RECONNECTING)
+        self.assertIn(old, [event.retired_generation for event in events])
+        runner.rows = "SERIAL123 device transport_id:7\n"
+        wait(lambda: manager.state == ConnectionState.CONNECTED)
+        with manager.verified() as binding:
+            self.assertGreater(binding.generation, old)
+            self.assertEqual(binding.transport_id, "7")
+        self.assertTrue(any(call[:3] == ["adb", "-t", "7"] for call, _ in runner.calls))
+
+    def test_visibility_and_missing_identity_cannot_become_ready(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        runner.identity = "ro.product.model=Pixel 8\n"
+        self.assertFalse(manager.connect("SERIAL123"))
+        self.assertEqual(manager.state, ConnectionState.IDENTITY_UNVERIFIED)
+        manager.scan(verify_active=False)
+        self.assertEqual(manager.state, ConnectionState.IDENTITY_UNVERIFIED)
+        with self.assertRaises(ValueError), manager.verified():
+            self.fail("Missing stable identity authorized work")
+
+    def test_transport_replacement_rechecks_identity_within_health_window(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        self.assertTrue(manager.connect("SERIAL123"))
+        runner.identity = runner.identity.replace("hardware-one", "hardware-other")
+        runner.rows = "SERIAL123 device transport_id:2\n"
+        for _ in range(3):
+            manager.scan(verify_active=False)
+            self.assertEqual(manager.state, ConnectionState.DEVICE_MISMATCH)
+        self.assertTrue(manager.connect("SERIAL123"))  # Explicit selection starts a distinct binding.
+
+    def test_offline_and_uncertain_return_revoke_binding_until_verified(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        self.assertTrue(manager.connect("SERIAL123"))
+        generation = manager.snapshot()["connection_generation"]
+        manager.scan()
+        self.assertEqual(manager.snapshot()["connection_generation"], generation)
+        runner.rows = "SERIAL123 offline transport_id:1\n"
+        manager.scan(verify_active=False)
+        self.assertEqual(manager.state, ConnectionState.UNRESPONSIVE)
+        runner.rows = "SERIAL123 device transport_id:2\n"
+        identity = runner.identity
+        runner.identity = identity.replace("hardware-one", "unknown")
+        manager.scan(verify_active=False)
+        self.assertEqual(manager.state, ConnectionState.IDENTITY_UNVERIFIED)
+        runner.identity = identity
+        manager.scan(verify_active=False)
+        self.assertEqual(manager.state, ConnectionState.CONNECTED)
+        self.assertGreater(manager.snapshot()["connection_generation"], generation)
+
+    def test_late_probe_cannot_override_operator_disconnect(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        self.assertTrue(manager.connect("SERIAL123"))
+        entered, release = threading.Event(), threading.Event()
+
+        def delayed(args, **kwargs):
+            if args[1] == "-t":
+                entered.set()
+                release.wait(2)
+            return runner(args, **kwargs)
+
+        manager.runner = delayed
+        thread = threading.Thread(target=manager.scan)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            manager.disconnect()
+        finally:
+            release.set()
+            thread.join(2)
+        self.assertEqual(manager.state, ConnectionState.DISCONNECTED)
+        self.assertIsNone(manager.selected_serial)
 
     def test_diagnostics_redacts_serial(self):
         runner = FakeRunner()

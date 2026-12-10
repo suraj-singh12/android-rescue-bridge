@@ -14,6 +14,8 @@ The workspace is local-only. The token protects the loopback control API during 
 
 ## 1. Connection
 
+After a cable or wireless interruption, wait for automatic verification of the selected phone. Refresh remains available if discovery needs another attempt. A disconnected Phone Shell keeps its output read-only. Choose **New shell** after verification to type again.
+
 Open **Connection** and inspect discovery state.
 
 - If several devices appear, select the intended endpoint explicitly.

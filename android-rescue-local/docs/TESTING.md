@@ -21,7 +21,7 @@ From `android-rescue-local`:
 python3 -B -m unittest discover -s tests -v
 ```
 
-Current integrated closure baseline: **54/54 tests passed** on the post-performance-merge `dev` tree. The suite includes:
+Historical integrated closure baseline: **54/54 tests passed** on the post-performance-merge `dev` tree. The suite includes:
 
 - connection parsing, shell-round-trip verification, multiple-device selection, unauthorized state, wireless endpoint verification, identity mismatch and redacted diagnostics;
 - operation scheduling, bounded concurrency, cancellation isolation, subprocess output backpressure, crash/interruption journal restoration and manual retry;
@@ -51,6 +51,8 @@ python3 scripts/run_stateful_acceptance.py --output /tmp/android-rescue-stateful
 ```
 
 The harness launches the real loopback workspace and acquisition worker path while putting the stateful simulated `adb` executable first in `PATH`. It covers initial/repeat verified connection, storage browsing, scanning/searching, concurrent scans/transfers, targeted file/folder fetch, independent terminals, interruption/closure, navigation during operations, disconnection/reconnection, retry/resume, copied-data checks, reports, Rescue History and successful/unsuccessful workflows.
+
+For D7.1 the transcript records `terminal-isolation` and `automatic-reconnect`. The harness drives a real local workspace and genuine host PTYs against the synthetic ADB executable. It requires a verified generation change without Refresh, stale input/resize/interrupt rejection, retained transcripts, explicit fresh-shell startup, and an interrupted concurrent acquisition. The fixture holds a transfer open so the manager’s loss handling is observable. It does not reproduce physical USB or Wi-Fi interruption.
 
 Read `STATEFUL_SIMULATION.md` for the exact boundary. The simulator uses the host filesystem and does not test USB/wireless transport, Android authorization UX, real permissions, OEM shell behavior, source immutability or physical throughput.
 

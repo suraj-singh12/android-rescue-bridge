@@ -11,11 +11,13 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
 import sys
 import time
+import tty
 from pathlib import Path, PurePosixPath
 
 SERIAL = os.environ.get("ANDROID_RESCUE_SIM_SERIAL", "SIMULATOR-001")
@@ -147,6 +149,8 @@ def shell_once(command: str) -> int:
     if command.startswith("printf '%s='") and "getprop" in command:
         for key in re.findall(r"getprop\s+([A-Za-z0-9._-]+)", command):
             print(f"{key}={prop_value(key)}")
+        if "__android_rescue_ok__" in command:
+            print("__android_rescue_ok__")
         return 0
     if command.startswith("getprop"):
         parts = command.split()
@@ -330,13 +334,39 @@ def pull(args: list[str]) -> int:
         return fail(f"adb pull failed: {exc}")
 
 
-def repl() -> int:
+def repl(marker=None) -> int:
     if not connected():
         return fail("error: device offline")
     cwd = "/storage/emulated/0"
-    sys.stdout.write("/ $ "); sys.stdout.flush()
-    for raw in sys.stdin:
-        line = raw.strip()
+    fd = sys.stdin.fileno()
+    if os.isatty(fd):
+        tty.setraw(fd)
+    if marker:
+        print(marker)
+    print("/ $ ", end="", flush=True)
+    pending = bytearray()
+    while True:
+        typed = bytearray()
+        while True:
+            if not pending:
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    return 0
+                pending.extend(chunk)
+            key = pending.pop(0)
+            if key in (10, 13):
+                break
+            if key in (8, 127):
+                if typed:
+                    typed.pop()
+            elif key == 3:
+                typed.clear()
+                print("^C", flush=True)
+            else:
+                typed.append(key)
+        line = typed.decode("utf-8", "replace")
+        print(line, flush=True)
+        line = line.strip()
         if line in {"exit", "logout"}:
             return 0
         parts = shlex.split(line) if line else []
@@ -364,7 +394,19 @@ def repl() -> int:
                 p = host_path(canonical(parts[1]))
                 print(hashlib.sha256(p.read_bytes()).hexdigest() + "  " + parts[1] if p.is_file() else f"sha256sum: {parts[1]}: No such file")
             elif cmd == "sleep":
-                time.sleep(float(parts[1]) if len(parts) > 1 else 1)
+                deadline = time.monotonic() + (float(parts[1]) if len(parts) > 1 else 1)
+                print("sim-sleep-started", flush=True)
+                while time.monotonic() < deadline:
+                    if 3 in pending:
+                        pending.remove(3)
+                        print("^C")
+                        break
+                    if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+                        break
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        return 0
+                    pending.extend(chunk)
             elif cmd:
                 print(f"sh: {cmd}: inaccessible or not found")
         except KeyboardInterrupt:
@@ -386,7 +428,7 @@ def main(argv: list[str]) -> int:
     if argv[:2] == ["devices", "-l"]:
         if connected():
             print("List of devices attached")
-            print(f"{SERIAL} device product:statefulsim model:Rescue_Simulator device:statefulsim transport_id:1")
+            print(f"{SERIAL} device product:statefulsim model:Rescue_Simulator device:statefulsim transport_id:{state().get('transport_id', 1)}")
         elif state().get("visible", True):
             print("List of devices attached")
             print(f"{SERIAL} unauthorized transport_id:1")
@@ -396,9 +438,9 @@ def main(argv: list[str]) -> int:
     if argv and argv[0] in {"connect", "disconnect", "pair"}:
         print("connected" if argv[0] != "disconnect" else "disconnected")
         return 0
-    serial_args = []
-    if len(argv) >= 2 and argv[0] == "-s":
-        if argv[1] != SERIAL:
+    if len(argv) >= 2 and argv[0] in {"-s", "-t"}:
+        target = SERIAL if argv[0] == "-s" else str(state().get("transport_id", 1))
+        if argv[1] != target:
             return fail(f"error: device '{argv[1]}' not found")
         argv = argv[2:]
     if not argv:
@@ -406,6 +448,9 @@ def main(argv: list[str]) -> int:
     if argv[0] == "shell":
         if len(argv) == 1:
             return repl()
+        if argv[1] == "-tt" and len(argv) == 3:
+            marker = re.search(r"'(android_rescue_[0-9a-f]+)'; exec /system/bin/sh -i$", argv[2])
+            return repl(marker.group(1)) if marker else fail("Unexpected synthetic PTY bootstrap")
         return shell_once(" ".join(argv[1:]))
     if argv[0] == "exec-out":
         return exec_out(argv[1:])

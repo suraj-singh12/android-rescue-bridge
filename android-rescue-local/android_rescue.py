@@ -251,13 +251,16 @@ class Logger:
 
 
 class Adb:
-    def __init__(self, adb_bin: str, serial: str, logger: Logger):
+    def __init__(self, adb_bin: str, serial: str, logger: Logger, *, transport_id: Optional[str] = None):
         self.adb_bin = adb_bin
         self.serial = serial
         self.logger = logger
+        self.transport_id = transport_id
 
     @property
     def prefix(self) -> List[str]:
+        if self.transport_id is not None:
+            return [self.adb_bin, "-t", self.transport_id]
         return [self.adb_bin, "-s", self.serial]
 
     def run(

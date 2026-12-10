@@ -87,7 +87,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("tr[data-serial]", INDEX_HTML)
 
     def test_terminal_workspace_exposes_resize_search_history_and_split_controls(self):
-        for text in ("api/terminal/resize", "Search output", "Command history", "Split view", "ResizeObserver", "command_history", "source_verification", "Number.isFinite(Number(r.stats.time_to_first_result))", "await refresh();show('rescue')", "let draft=document.getElementById('termCommandInput')?.value"):
+        for text in ("api/terminal/resize", "Search output", "Command history", "Split view", "ResizeObserver", "command_history", "source_verification", "Number.isFinite(Number(r.stats.time_to_first_result))", "await refresh();show('rescue')", "terminalDrafts[activeTerm]"):
             self.assertIn(text, INDEX_HTML)
         import rescue_app.webapp as webapp
         source = open(webapp.__file__, encoding="utf-8").read()
