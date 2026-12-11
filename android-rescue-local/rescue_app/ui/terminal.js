@@ -1,7 +1,8 @@
 const tabs = new Map();
 const shellState = { starting: "Starting…", ready: "Ready", failed: "Couldn’t start", disconnected: "Disconnected", closed: "Closed" };
 let selectedTab = "", displayedTab = "", termOpened = false, shellCounter = 0, macCounter = 0;
-let resizeKey = "", sizeTimer;
+let sizeTimer, outputPolling = false;
+let shellsRefreshing = false;
 const activeTab = () => tabs.get(selectedTab);
 const tabReady = tab => Boolean(tab && ready() && tab.state === "ready" && tab.generation === generation());
 const activeMacTab = () => [...tabs.values()].find(tab => tab.kind === "mac" && tabReady(tab) && !tab.activeJob);
@@ -9,8 +10,8 @@ const activeMacTab = () => [...tabs.values()].find(tab => tab.kind === "mac" && 
 function addTab(id, kind, values) {
   const tab = {
     id, kind, state: "starting", label: kind === "mac" ? "Mac ADB " + ++macCounter : "Phone Shell " + ++shellCounter,
-    draft: "", scrollback: "", history: [], localHistory: [], historyIndex: null, direct: false,
-    scrollBottom: true, scrollTop: 0, channels: { tail: Promise.resolve(), pending: 0, closed: false },
+    draft: "", scrollback: "", localHistory: [], historyIndex: null, offset: 0, outputState: "starting",
+    scrollBottom: true, scrollTop: 0, channels: { pending: "", sending: false, closed: false },
     ...values,
   };
   tabs.set(tab.id, tab);
@@ -27,7 +28,7 @@ function updatePhoneTabs(rows) {
     if (ready() && row.connection_generation === generation() && row.serial === selectedDevice.serial) {
       tab.identity = identityKey(selectedDevice.identity);
     }
-    tab.state = row.state; tab.scrollback = row.scrollback || ""; tab.history = row.command_history || [];
+    tab.state = row.state;
     tab.error = row.error;
 
   }
@@ -36,11 +37,26 @@ function updatePhoneTabs(rows) {
       tab.state = "disconnected";
       appendMac(tab, "[Disconnected · scrollback retained]");
     }
-    if (!tabReady(tab) && (tab.state !== "starting" || tab.generation !== generation())) {
-      tab.draft = ""; tab.direct = false; tab.channels.closed = true;
+    if (["closed", "disconnected", "failed"].includes(tab.state) ||
+        Number.isInteger(generation()) && tab.generation !== generation()) {
+      tab.draft = ""; stopPhoneInput(tab);
     }
   }
   if (!selectedTab && rows.length) selectedTab = rows[0].id;
+}
+
+async function refreshShells() {
+  if (shellsRefreshing) return;
+  shellsRefreshing = true;
+  try {
+    const { sessions } = await api("/api/terminal/list?summary=1");
+    updatePhoneTabs(sessions);
+    renderTerminal();
+  } catch (error) {
+    announce(error.message);
+  } finally {
+    shellsRefreshing = false;
+  }
 }
 
 function initTerminal() {
@@ -51,7 +67,9 @@ function initTerminal() {
       <div class="terminal-actions" id="terminal-actions"></div></div>
     <div class="shell-area" id="shell-panel" role="tabpanel">
       <div class="shell-context"><span id="shell-context"></span><span class="shell-state" id="shell-state"></span></div>
-      <div class="shell-screen" id="terminal-output" aria-label="Terminal scrollback and direct input" tabindex="0" data-key="terminal-output">
+      <div id="phone-screen" class="phone-screen" hidden></div>
+      <p id="phone-status" class="phone-status" role="status" hidden></p>
+      <div class="shell-screen" id="terminal-output" aria-label="Mac ADB output" tabindex="0" data-key="terminal-output">
         <pre id="terminal-transcript"></pre><p id="shell-status" class="shell-status" hidden></p>
         <form class="prompt" id="shell-prompt" data-form="terminal-command" hidden>
           <label for="direct-command" aria-hidden="true" id="prompt-label"></label>
@@ -59,7 +77,7 @@ function initTerminal() {
             autocomplete="off" autocapitalize="off" spellcheck="false"></form></div>
       <div class="terminal-footer" id="terminal-hint"><span id="terminal-help"></span>
         <span class="key-hint">↑↓ history · Ctrl+C interrupt · Esc to tabs</span></div></div>`;
-  new ResizeObserver(requestResize).observe($("terminal-output"));
+  new ResizeObserver(requestResize).observe($("phone-screen"));
   const separator = $("dock-resize");
   separator.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
@@ -88,18 +106,9 @@ function initTerminal() {
   $("direct-command").addEventListener("input", event => {
     const tab = activeTab();
     if (!tabReady(tab)) return;
-    if (tab.direct && tab.kind === "phone") {
-      queuePhone(tab, event.target.value);
-      event.target.value = "";
-    } else tab.draft = event.target.value;
+    tab.draft = event.target.value;
   });
-  $("terminal-output").addEventListener("keydown", terminalKey);
-  $("terminal-output").addEventListener("paste", event => {
-    const tab = activeTab();
-    if (!tabReady(tab) || tab.kind !== "phone" || event.target === $("direct-command") && !tab.direct) return;
-    event.preventDefault();
-    queuePhone(tab, event.clipboardData.getData("text"));
-  });
+  $("terminal-output").addEventListener("keydown", macKey);
 }
 
 const dockMax = () => Math.max(224, Math.min(530, Math.round(innerHeight * .65)));
@@ -108,7 +117,7 @@ function resizeDock(height) {
   $("terminal").style.setProperty("--dock-height", dockHeight + "px");
   $("dock-resize").setAttribute("aria-valuenow", dockHeight);
   $("dock-resize").setAttribute("aria-valuemax", dockMax());
-  requestResize();
+  $("dock-resize").setAttribute("aria-valuetext", dockHeight + " pixels");
 }
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
@@ -150,90 +159,219 @@ function renderTerminal() {
   setText($("shell-context"), tab ? kind + " " + tab.device.toUpperCase() + (tab.serial ? " · " + tab.serial : "") : "NO SESSION");
   setText($("shell-state"), tab ? shellState[tab.state] : "");
   $("shell-state").classList.toggle("ready", enabled);
-  const text = tab?.scrollback || "";
-  const prompt = enabled && tab.kind === "phone" && !tab.direct && text.match(/(?:^|\n)([^\n]{0,120}[#$>] )$/)?.[1];
-  setText(transcript, prompt ? text.slice(0, -prompt.length) : text);
+  const phone = tab?.kind === "phone";
+  const host = $("phone-screen");
+  host.hidden = !phone;
+  pane.hidden = phone;
+  if (phone && !tab.term) openEmulator(tab);
+  for (const item of tabs.values()) if (item.mount) item.mount.hidden = item !== tab;
+  if (phone) tab.term.options.disableStdin = !enabled || tab.channels.closed || Boolean(tab.gap);
+
   const hint = !tab ? (ready() ? "Open a new Phone Shell or Mac ADB tab." : "Verify your phone in Basic before opening a session.") :
-    tab.state === "disconnected" ? retiredShellHint(tab) :
-    tab.state === "starting" ? "Waiting for the phone shell to respond…" : tab.error || (tab.state === "closed" ? "Session ended. Scrollback retained." : "");
-  const hintNode = $("shell-status");
+    tab.gap ? "Some output is no longer available. Open a fresh shell for interactive use. You can export retained text." :
+    tab.inputError || (tab.state === "disconnected" ? retiredShellHint(tab) :
+    tab.state === "starting" ? "Waiting for the phone shell to respond…" :
+    tab.error || (tab.state === "closed" ? "Session ended. Scrollback retained." : ""));
+  const hintNode = $(phone ? "phone-status" : "shell-status");
+  $("phone-status").hidden = !phone || !hint;
   hintNode.hidden = !hint;
   setText(hintNode, hint);
-  if (!enabled && document.activeElement === field) focusKey("shell-" + selectedTab) || focusKey("new-shell");
-  $("shell-prompt").hidden = !enabled;
-  field.disabled = !enabled;
+  setText(transcript, phone ? "" : tab?.scrollback || "");
+  $("shell-prompt").hidden = !enabled || phone;
+  field.disabled = !enabled || phone;
   const previous = displayedTab;
   displayedTab = selectedTab;
-  if (field.value !== (enabled ? tab.draft : "")) field.value = enabled ? tab.draft : "";
-  if (enabled) {
-    setText($("prompt-label"), tab.kind === "mac" ? "Mac ADB >" : tab.direct ? "›" : prompt || "$");
-    field.setAttribute("aria-label", tab.kind === "mac" ? "Mac ADB prompt" : "Phone Shell prompt");
+  if (field.value !== (enabled && !phone ? tab.draft : "")) field.value = enabled && !phone ? tab.draft : "";
+  if (enabled && !phone) {
+    setText($("prompt-label"), "Mac ADB >");
+    field.setAttribute("aria-label", "Mac ADB prompt");
   }
   setText($("terminal-help"), tab?.kind === "mac" ?
     'Use pull "exact phone file" "Mac directory/", help, or exit.' :
-    tab?.direct ? "Direct input sends keys to Android. Esc moves focus to the active tab." :
-      "Phone Shell runs on Android. Use a Mac ADB tab to pull files to this Mac.");
+    "Phone Shell runs on Android. F6 moves focus to the session tabs.");
   if (enabled && tab.focusOnReady) {
     tab.focusOnReady = false;
     if (document.activeElement === document.body || $("terminal").contains(document.activeElement)) focusPrompt();
   }
-  if (modal === "term-split") {
-    const panel = $("split-output");
-    const other = tabs.get(panel?.dataset.tab);
-    if (other) setText(panel, other.scrollback);
+  if (phone && previous !== selectedTab) requestResize();
+  if (tab && !phone && (tab.scrollBottom || previous !== selectedTab))
+    pane.scrollTop = tab.scrollBottom ? pane.scrollHeight : tab.scrollTop;
+}
+
+function openEmulator(tab) {
+  const term = new Terminal({
+    fontFamily: 'ui-monospace, "SFMono-Regular", Consolas, monospace',
+    fontSize: 13, lineHeight: 1.2, scrollback: 3000, cursorBlink: true,
+    theme: { background: "#142a22", foreground: "#e4f2eb", cursor: "#c5e9d7", selectionBackground: "#3b6354" },
+    windowOptions: {}, screenReaderMode: true,
+  });
+  tab.mount = document.createElement("div");
+  tab.mount.className = "phone-emulator";
+  $("phone-screen").append(tab.mount);
+  tab.term = term;
+  tab.fit = new FitAddon.FitAddon();
+  term.loadAddon(tab.fit);
+  for (const code of [0, 1, 2, 4, 8, 9, 10, 11, 12, 52, 104, 110, 111, 112])
+    term.parser.registerOscHandler(code, () => true);
+  // Historical output may contain terminal queries. Rebuilding the grid must
+  // not send their answers to a process that did not request them.
+  for (const id of [{ final: "c" }, { prefix: ">", final: "c" }, { final: "n" },
+    { prefix: "?", final: "n" }, { intermediates: "$", final: "p" },
+    { prefix: "?", intermediates: "$", final: "p" }])
+    term.parser.registerCsiHandler(id, () => !tab.liveOutput);
+  term.parser.registerDcsHandler({ intermediates: "$", final: "q" }, () => !tab.liveOutput);
+  term.open(tab.mount);
+  tab.fit.fit();
+  term.textarea.setAttribute("aria-label", "Phone Shell input");
+  term.attachCustomKeyEventHandler(event => {
+    if (event.type !== "keydown") return true;
+    if (event.key === "F6" || (event.key === "Tab" && event.shiftKey)) {
+      event.preventDefault();
+      focusKey("shell-" + tab.id);
+      return false;
+    }
+    return true;
+  });
+  term.onData(data => queuePhone(tab, data));
+  readPhoneOutput();
+}
+
+async function readPhoneOutput() {
+  if (outputPolling) return;
+  outputPolling = true;
+  try {
+    while (true) {
+      const tracked = [...tabs.values()].filter(tab => tab.term && !tab.gap && !tab.outputEnded);
+      if (!tracked.length) return;
+      const cursors = tracked.map(tab => ({
+        id: tab.id, generation: tab.generation, offset: tab.offset, state: tab.outputState,
+      }));
+      try {
+        const response = await api("/api/terminal/output", { cursors });
+        let changed = false;
+        await Promise.all(response.sessions.map(async row => {
+          const tab = tabs.get(row.id);
+          if (!tab?.term) return;
+          if (row.gap) {
+            tab.gap = true;
+            stopPhoneInput(tab);
+            changed = true;
+            return;
+          }
+          if (row.data) {
+            const bytes = Uint8Array.from(atob(row.data), character => character.charCodeAt(0));
+            if (row.offset !== tab.offset + bytes.length) {
+              tab.gap = true;
+              stopPhoneInput(tab);
+              changed = true;
+              return;
+            }
+            // The next cursor acknowledges parsing, not merely receipt.
+            await new Promise(resolve => {
+              tab.finishWrite = resolve;
+              tab.term.write(bytes, resolve);
+            });
+            tab.finishWrite = null;
+            tab.offset = row.offset;
+          }
+          if (tab.state !== row.state && (tab.state === "starting" || tab.state === "ready")) {
+            tab.state = row.state;
+            changed = true;
+          }
+          tab.outputState = row.state;
+          tab.liveOutput ||= row.offset === row.head;
+          tab.outputEnded = !["starting", "ready"].includes(row.state) && row.offset === row.head;
+        }));
+        if (changed) renderTerminal();
+      } catch (error) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    }
+  } finally {
+    outputPolling = false;
   }
-  if (tab && (tab.scrollBottom || (previous !== selectedTab))) pane.scrollTop = tab.scrollBottom ? pane.scrollHeight : tab.scrollTop;
 }
 
 function focusPrompt() {
-  if (!focusKey("direct-command")) focusKey("new-shell");
+  const tab = activeTab();
+  if (tab?.term) tab.term.focus();
+  else if (!focusKey("direct-command")) focusKey("new-shell");
 }
 function selectTab(id, focus = true) {
   selectedTab = id;
   renderTerminal();
+  $("shell-tab-" + id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (focus) focusPrompt();
 }
 function requestResize() {
   clearTimeout(sizeTimer);
   sizeTimer = setTimeout(() => {
-    const tab = activeTab(), pane = $("terminal-output");
-    if (!terminalVisible() || !tabReady(tab) || tab.kind !== "phone" || !pane.clientWidth || !pane.clientHeight) return;
-    const style = getComputedStyle(pane);
-    const fontSize = parseFloat(style.fontSize), lineHeight = parseFloat(style.lineHeight);
-    const columns = Math.max(1, Math.floor((pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) / (fontSize * .602)));
-    const rows = Math.max(1, Math.floor(pane.clientHeight / (lineHeight || fontSize * 1.65)));
-    const key = [tab.id, columns, rows].join(":");
-    if (resizeKey === key) return;
-    resizeKey = key;
-    api("/api/terminal/resize", { id: tab.id, generation: tab.generation, columns, rows }).catch(error => {
-      if (error.status !== 409) announce(error.message);
-    });
-  }, 100);
+    const tab = activeTab();
+    if (!terminalVisible() || !tab?.fit || !tab.mount.clientWidth || !tab.mount.clientHeight) return;
+    tab.fit.fit();
+    if (!tabReady(tab)) return;
+    const { cols: columns, rows } = tab.term;
+    tab.requestedSize = { columns, rows, key: columns + ":" + rows };
+    resizePhone(tab);
+  }, 35);
 }
 
-function queuePhone(tab, data, action = "input") {
+async function resizePhone(tab) {
+  if (tab.resizing) return;
+  tab.resizing = true;
+  try {
+    while (tabReady(tab) && tab.requestedSize.key !== tab.geometry) {
+      const { columns, rows, key } = tab.requestedSize;
+      await api("/api/terminal/resize", { id: tab.id, generation: tab.generation, columns, rows });
+      tab.geometry = key;
+    }
+  } catch (error) {
+    if (error.status !== 409) announce(error.message);
+  } finally {
+    tab.resizing = false;
+  }
+}
+
+function stopPhoneInput(tab) {
+  tab.channels.closed = true;
+  tab.channels.pending = "";
+}
+function queuePhone(tab, data) {
   const channel = tab.channels;
   if (!tabReady(tab) || channel.closed) return;
-  if (channel.pending >= 256) { announce("Wait for the phone shell to accept the queued keys."); return; }
-  channel.pending++;
-  channel.tail = channel.tail.then(async () => {
-    if (!tabReady(tab) || channel.closed) return;
-    try {
-      await api("/api/terminal/" + action, { id: tab.id, generation: tab.generation, data });
-    } catch (error) {
-      channel.closed = true;
-      tab.draft = ""; tab.direct = false;
-      if (error.status !== 409) {
-        announce(error.message + " Queued input was discarded.");
-        tab.channels = { tail: Promise.resolve(), pending: 0, closed: false };
-      }
-      renderTerminal();
+  if (channel.pending.length + data.length > 64 * 1024) {
+    announce("This paste exceeds the Phone Shell input queue. Paste a smaller selection.");
+    return;
+  }
+  channel.pending += data;
+  if (!channel.sending) {
+    channel.sending = true;
+    queueMicrotask(() => sendPhoneInput(tab));
+  }
+}
+async function sendPhoneInput(tab) {
+  const channel = tab.channels;
+  try {
+    while (tabReady(tab) && !channel.closed && channel.pending) {
+      let length = Math.min(4096, channel.pending.length);
+      const end = channel.pending.charCodeAt(length - 1);
+      if (end >= 0xD800 && end <= 0xDBFF && length < channel.pending.length) length--;
+      const data = channel.pending.slice(0, length);
+      channel.pending = channel.pending.slice(length);
+      await api("/api/terminal/input", { id: tab.id, generation: tab.generation, data });
     }
-  }).finally(() => { channel.pending--; });
+  } catch {
+    // A lost response cannot tell us whether the PTY received those bytes.
+    stopPhoneInput(tab);
+    tab.inputError = "Input delivery could not be confirmed. Open a fresh shell to continue.";
+    renderTerminal();
+  } finally {
+    channel.sending = false;
+  }
 }
 
 function historyKey(tab, up) {
-  const history = tab.kind === "mac" ? tab.localHistory : tab.history;
+  const history = tab.localHistory;
   if (!history.length) return;
   if (tab.historyIndex === null) {
     tab.historyDraft = tab.draft;
@@ -243,40 +381,28 @@ function historyKey(tab, up) {
   tab.draft = history[tab.historyIndex] ?? tab.historyDraft;
   renderTerminal();
 }
-function terminalKey(event) {
+function macKey(event) {
   const tab = activeTab();
+  if (tab?.kind !== "mac" || !tabReady(tab) || event.isComposing) return;
   if (event.key === "Escape") {
-    event.preventDefault(); focusKey("shell-" + selectedTab) || focusKey("new-shell"); return;
+    event.preventDefault();
+    focusKey("shell-" + selectedTab);
+  } else if (event.ctrlKey && event.key.toLowerCase() === "c") {
+    event.preventDefault();
+    interruptTab(tab).catch(fail);
+  } else if (event.target === $("direct-command") && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+    event.preventDefault();
+    historyKey(tab, event.key === "ArrowUp");
   }
-  if (!tabReady(tab) || event.isComposing || event.metaKey || event.altKey || (event.key === "Tab" && event.shiftKey)) return;
-  const key = event.key;
-  if (event.ctrlKey && key.toLowerCase() === "c") {
-    event.preventDefault(); interruptTab(tab).catch(fail); return;
-  }
-  if (event.ctrlKey && key.toLowerCase() === "v") return;
-  const isPrompt = event.target === $("direct-command");
-  if (isPrompt && !tab.direct && ["ArrowUp", "ArrowDown"].includes(key)) {
-    event.preventDefault(); historyKey(tab, key === "ArrowUp"); return;
-  }
-  if (tab.kind === "mac" || isPrompt && !tab.direct && !event.ctrlKey && key !== "Tab") return;
-  const keys = { Enter: "\n", Backspace: "\x7f", Delete: "\x1b[3~", Tab: "\t", ArrowUp: "\x1b[A",
-    ArrowDown: "\x1b[B", ArrowLeft: "\x1b[D", ArrowRight: "\x1b[C", Home: "\x1b[H", End: "\x1b[F" };
-  const control = event.ctrlKey && /^[a-z]$/i.test(key) ? String.fromCharCode(key.toUpperCase().charCodeAt(0) - 64) : null;
-  const data = control ?? keys[key] ?? (!isPrompt && !event.ctrlKey && [...key].length === 1 ? key : null);
-  if (data == null) return;
-  event.preventDefault();
-  const prefix = isPrompt && !tab.direct && key === "Tab" ? tab.draft : "";
-  if (prefix) tab.draft = "";
-  if (isPrompt && key === "Tab") tab.direct = true;
-  queuePhone(tab, prefix + data);
-  if (tab.direct && key === "Enter") tab.direct = false;
-  renderTerminal();
 }
 
 async function interruptTab(tab) {
   if (!tabReady(tab)) return;
-  tab.draft = ""; tab.direct = false; tab.historyIndex = null;
-  if (tab.kind === "phone") queuePhone(tab, "", "interrupt");
+  tab.draft = ""; tab.historyIndex = null;
+  if (tab.kind === "phone") {
+    if (tab.channels.closed) await api("/api/terminal/interrupt", { id: tab.id, generation: tab.generation });
+    else queuePhone(tab, "\x03");
+  }
   else {
     const operation = await api("/api/mac-adb/interrupt", { tab: tab.id, generation: tab.generation });
     if (operation.ok) appendMac(tab, "^C · Stopping this tab’s copy…");
@@ -285,16 +411,11 @@ async function interruptTab(tab) {
 }
 async function runCommand({ command }) {
   const tab = activeTab();
-  if (!tabReady(tab)) return;
+  if (!tabReady(tab) || tab.kind !== "mac") return;
   tab.draft = ""; tab.historyIndex = null; tab.scrollBottom = true;
-  if (tab.kind === "phone") {
-    queuePhone(tab, command + "\n");
-    renderTerminal();
-    $("direct-command").focus();
-    return;
-  }
   if (!command) return;
   tab.localHistory.push(command);
+  if (tab.localHistory.length > 200) tab.localHistory.shift();
   appendMac(tab, "Mac ADB > " + command);
   renderTerminal();
   try {
@@ -347,7 +468,7 @@ async function newPhoneShell(_value, control) {
     tab.focusOnReady = true;
     dismissModal(false);
     selectTab(tab.id);
-    await tick();
+    await refreshShells();
   } finally { if (control.isConnected) control.disabled = false; }
 }
 async function newMacTab() {
@@ -359,17 +480,29 @@ async function newMacTab() {
   dismissModal(false);
   selectTab(tab.id);
 }
+async function retainedText(tab) {
+  if (tab.kind === "mac") return tab.scrollback;
+  if (tab.term && !tab.gap) {
+    const buffer = tab.term.buffer.active;
+    const lines = [];
+    for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i).translateToString(true));
+    return lines.join("\n").trimEnd();
+  }
+  const result = await api("/api/terminal/transcript?id=" + encodeURIComponent(tab.id) + "&generation=" + tab.generation);
+  return result.scrollback;
+}
 function terminalOptions() {
   const tab = activeTab();
   if (!tab) return;
+  const live = ["starting", "ready"].includes(tab.state);
   const extra = tab.kind === "phone" ? actions(button("Search output", "search-terminal"),
-    button("Export output", "export-terminal"), button("Clear command history", "erase-history"),
+    button("Export output", "export-terminal"),
+    button("Clear recorded command history", "erase-history"),
     button("Split view", "split-terminal", { disabled: tabs.size < 2 }),
-    button("Close shell", "close-shell", { disabled: !tabReady(tab) && tab.state !== "starting" })) :
-    actions(button("Export output", "export-terminal"), button("Close tab", "close-shell", { disabled: !tabReady(tab) }));
-  showModal("Terminal options", tab.label, actions(
-    button("Interrupt", "interrupt-shell", { disabled: !tabReady(tab) }),
-    tab.kind === "phone" ? button(tab.direct ? "Use inline editing" : "Direct input", "direct-mode", { disabled: !tabReady(tab) }) : "") + extra);
+    live ? button("Close shell", "close-shell") : button("Remove tab", "remove-shell")) :
+    actions(button("Export output", "export-terminal"),
+      live ? button("Close tab", "close-shell") : button("Remove tab", "remove-shell"));
+  showModal("Terminal options", tab.label, actions(button("Interrupt", "interrupt-shell", { disabled: !tabReady(tab) })) + extra);
 }
 const terminalActions = {
   "terminal-toggle": () => { drawer = !drawer; render(); if (drawer) focusPrompt(); },
@@ -381,30 +514,48 @@ const terminalActions = {
   "shell-tab": selectTab,
   "terminal-options": terminalOptions,
   "interrupt-shell": () => { dismissModal(); return interruptTab(activeTab()); },
-  "direct-mode": () => {
-    const tab = activeTab(); tab.direct = !tab.direct;
-    if (tab.direct && tab.draft) { queuePhone(tab, tab.draft); tab.draft = ""; }
-    dismissModal(false); renderTerminal(); focusPrompt();
-  },
   "close-shell": async () => {
     const tab = activeTab();
     if (tab.kind === "mac") await runCommand({ command: "exit" });
     else await api("/api/terminal/close", { id: tab.id });
-    dismissModal(); await tick();
+    dismissModal();
+    await refreshShells();
+  },
+  "remove-shell": async () => {
+    const tab = activeTab();
+    if (tab.kind === "phone") await api("/api/terminal/remove", { id: tab.id });
+    tab.finishWrite?.();
+    tab.term?.dispose();
+    tab.mount?.remove();
+    tabs.delete(tab.id);
+    selectedTab = tabs.keys().next().value || "";
+    dismissModal(false);
+    renderTerminal();
+    focusPrompt();
   },
   "search-terminal": () => showModal("Search output", activeTab().label, form("terminal-search", formField("Find in transcript", "query"), "Find")),
-  "export-terminal": () => download(activeTab().label + ".txt", activeTab().scrollback),
-  "erase-history": async () => { await api("/api/terminal/clear_history", { id: activeTab().id }); dismissModal(); await tick(); },
-  "split-terminal": () => {
+  "erase-history": async () => {
+    await api("/api/terminal/clear_history", { id: activeTab().id });
+    dismissModal();
+    announce("Recorded input history cleared. Android shell history is managed on the phone.");
+  },
+  "export-terminal": async () => {
+    const tab = activeTab();
+    download(tab.label + ".txt", await retainedText(tab));
+  },
+  "split-terminal": async () => {
     const other = [...tabs.values()].find(tab => tab !== activeTab());
-    showModal("Split view", other.label, `<pre class="operation-output" id="split-output" data-tab="${escape(other.id)}">${escape(other.scrollback)}</pre>`, "term-split", true);
+    showModal("Split view", other.label, '<pre class="operation-output">' + escape(await retainedText(other)) + '</pre>', "term-split", true);
   },
 };
 const terminalForms = {
   "terminal-command": runCommand,
   "authorize-mac": ({ authorization }) => { if (authorization === "on") return newMacTab(); },
-  "terminal-search": ({ query }) => showModal("Search results", activeTab().label, '<pre class="operation-output">' +
-    escape(activeTab().scrollback.split("\n").filter(line => line.toLowerCase().includes(query.toLowerCase())).join("\n") || "No matches") + '</pre>'),
+  "terminal-search": async ({ query }) => {
+    const tab = activeTab();
+    const matches = (await retainedText(tab)).split("\n").filter(line => line.toLowerCase().includes(query.toLowerCase()));
+    showModal("Search results", tab.label, '<pre class="operation-output">' + escape(matches.slice(0, 200).join("\n") || "No matches") + '</pre>');
+  },
 };
 
 document.addEventListener("keydown", event => {
@@ -418,3 +569,6 @@ document.addEventListener("keydown", event => {
   selectTab(buttons[next].dataset.value, false);
   focusKey(buttons[next].dataset.key);
 });
+
+refreshShells();
+setInterval(refreshShells, 1400);

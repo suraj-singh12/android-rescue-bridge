@@ -237,9 +237,9 @@ def execute(store, job, number, adb_bin, serial, transport, parent_pid, timeout=
             logger = engine.Logger(spool / "copy.log")
             adb = engine.Adb(adb_bin, serial, logger, transport_id=transport)
             verifier = engine.SourceVerifier(adb, logger)
-            for row in store.file_rows(job):
+            for row in store.iter_file_rows(job, staged_only=True):
                 reconcile_publication(store, job, row, scope)
-            for row in store.file_rows(job):
+            for row in store.iter_file_rows(job):
                 seq, item, old = row["seq"], row["spec"], row["current"]
                 check()
                 result = None
@@ -306,8 +306,8 @@ def execute(store, job, number, adb_bin, serial, transport, parent_pid, timeout=
                         "retained": old if old and old.get("receipt") else None,
                     }
                     store.outcome(job, number, seq, result, keep_stage=True)
-                    reconcile_publication(store, job, store.file_rows(job)[seq], scope)
-                    result = store.file_rows(job)[seq]["current"]
+                    reconcile_publication(store, job, store.file_row(job, seq), scope)
+                    result = store.file_row(job, seq)["current"]
                 mirror_case(engine, db, scope, item, result)
             info = store.job(job, include_files=False)
             status = ("partial" if info["unique_saved"] else "failed") if info["failed"] else (
@@ -318,7 +318,7 @@ def execute(store, job, number, adb_bin, serial, transport, parent_pid, timeout=
             store.set_attempt(job, number, status)
             return {"complete": 0, "partial": 2, "failed": 1}[status]
     except (KeyboardInterrupt, StaleConnection) as exc:
-        for row in store.file_rows(job):
+        for row in store.iter_file_rows(job, staged_only=True):
             reconcile_publication(store, job, row, scope)
         if identity and directory_identity(root) == scope["destination_inode"]:
             case_metadata(engine, root, scope, serial, "interrupted")

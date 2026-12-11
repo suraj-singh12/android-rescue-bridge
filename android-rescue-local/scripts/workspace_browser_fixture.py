@@ -17,6 +17,9 @@ from run_stateful_acceptance import LOCAL_ROOT, make_fixture
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("control", type=Path, help="Private temporary connection descriptor")
+    parser.add_argument("--app-root", type=Path, default=LOCAL_ROOT, help="Run another checkout with the same fixture")
+    parser.add_argument("--native-shell", action="store_true", help="Use interactive host Bash on the synthetic PTY")
+    parser.add_argument("--large-catalog", action="store_true", help="Add the issue #45 discovery fixtures")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rescue-browser-") as directory:
         root = Path(directory).resolve()
@@ -37,6 +40,20 @@ def main():
                 stream.truncate(length)
             os.utime(file, (modified, modified))
         (phone / "sdcard/DCIM/Outside the camera.jpg").write_bytes(b"cross-folder")
+        if args.large_catalog:
+            catalog = phone / "sdcard/ZZ qualification"
+            for batch in range(101):
+                folder = catalog / f"a{batch:03}"
+                folder.mkdir(parents=True)
+                for index in range(1000 if batch < 100 else 10):
+                    (folder / f"{index:03}.irrelevant").touch()
+            tail = catalog / "z_late"
+            tail.mkdir()
+            for name in ("draft café.docx", "late.PDF", "open.odt", "sheet.xlsx", "slides.PpTx"):
+                (tail / name).write_text(name, encoding="utf-8")
+            for index in range(61):
+                (tail / f"review {index:02}.txt").write_text("synthetic document", encoding="utf-8")
+            (tail / "alias").symlink_to(tail / "late.PDF")
         destinations = root / "mac"
         destinations.mkdir()
         home = root / "home"
@@ -46,12 +63,13 @@ def main():
         shutil.copy2(LOCAL_ROOT / "tests/stateful_adb.py", fakebin / "adb")
         (fakebin / "adb").chmod(0o755)
         state = phone / "sim-state.json"
+        app_root = args.app_root.resolve()
         os.environ.update(
             HOME=str(home), PATH=str(fakebin) + os.pathsep + os.environ["PATH"],
             ANDROID_RESCUE_SIM_ROOT=str(phone), ANDROID_RESCUE_SIM_STATE=str(state),
-            PYTHONPATH=str(LOCAL_ROOT),
+            PYTHONPATH=str(app_root), ANDROID_RESCUE_SIM_NATIVE_SHELL=str(int(args.native_shell)),
         )
-        sys.path.insert(0, str(LOCAL_ROOT))
+        sys.path.insert(0, str(app_root))
         from rescue_app.webapp import Handler, RescueServer
 
         app = RescueServer()

@@ -24,7 +24,7 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | Discovery/selection/acquisition functions | Find readable roots, index paths, register exact destinations, copy files/APKs/app archives/providers/metadata/diagnostics |
 | Report functions | Local SHA-256 manifests, path mappings, failures, source-verification reports and human-readable summaries |
 
-Python uses only the standard library. External executables are `adb` and optional `scrcpy`.
+Python uses only the standard library. External executables are `adb` and optional `scrcpy`. Phone Shell uses an official pinned [xterm.js bundle](docs/TERMINAL_DEPENDENCIES.md) embedded in the loopback page.
 
 ## Operator workspace trust model
 
@@ -34,7 +34,7 @@ The server binds to `127.0.0.1`, uses a random per-launch token, validates loopb
 
 ### Basic and Power workspace
 
-Basic presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and per-tab input and layout state. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
+Basic presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and one persistent emulator per attached Phone Shell. Independent bounded update paths handle terminal output, connection snapshots, scan progress, transfer summaries and visible file pages. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
 
 ## Connection and identity flow
 
@@ -57,7 +57,7 @@ Independent terminals are separate PTY processes rather than operation workers. 
 
 Shallow browsing resolves canonical storage aliases, prevents parent navigation outside the storage root and returns bounded browser rows. Metadata collection uses one shell round trip for batches of up to 100 paths when supported, falling back to per-entry metadata without losing kind/size/modified fields. Names are carried positionally or with control delimiters so whitespace/control characters are not corrupted.
 
-Recursive scans stream results incrementally, expose time-to-first-result/duration in the UI and can be cancelled. Cancelled scans are partial. Browser display is capped even when the scan catalog is larger; filtering/search is the intended large-catalog interaction.
+Recursive preflight streams file and link names, filters regular files before metadata probes and verifies candidate paths in batches. A device command with no output can time out. Flowing enumeration continues until it finishes, is cancelled, loses the generation, or reaches the explicit evidence budget. The UI uses bounded pages for reviewed matches and coverage details. [Storage and review contracts](docs/TRANSFER_INTEGRITY.md#review-and-identity)
 
 ## Copy, staging and resume mechanism
 

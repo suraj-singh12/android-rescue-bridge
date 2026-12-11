@@ -59,7 +59,9 @@ Supported behaviour:
 - clean termination of one terminal without affecting another terminal or a transfer;
 - explicit failed, disconnected and closed states with retained scrollback.
 
-The host interface must render output through `sanitize_output`, which strips terminal escape/control sequences before inserting text into a host widget. This protects the host display; it does not sandbox device shell commands and operators remain responsible for commands they deliberately run.
+Phone Shell renders raw PTY bytes through a persistent [xterm.js emulator](TERMINAL_DEPENDENCIES.md). A single browser poll carries incremental output from all attached Phone Shell views. It waits at most 800 ms when idle and returns on new output or a state change. Acknowledgements are the next requested byte offsets, sent after the emulator parses each chunk. The server limits output to 16 KiB per session per response, and allows up to four concurrent polls. This leaves browser HTTP connections available for input, scanning and copy status.
+
+The PTY reader uses 128 KiB and 32 KiB output watermarks while acknowledgement is advancing. After one second without acknowledgement advancement, it lets the shell run and retains the last 512 KiB for replay. An offset gap makes the browser view read-only with an explicit notice. Reload can reconstruct a grid from the beginning of the retained stream when all bytes remain available. The emulator keeps 3,000 scrollback lines. A reload starts with fresh browser view geometry, and historical terminal queries are suppressed during replay. Plain-text output remains available for export. Remove ended tabs to free the eight Phone Shell slots.
 
 ## Terminal disconnection rule
 
@@ -69,10 +71,11 @@ Loss or retirement of the verified transport makes its live tabs `disconnected`,
 
 ### Workspace API and input
 
-- `GET /api/terminal/list` returns each tab’s `id`, `serial`, `connection_generation`, `state`, `error`, `scrollback`, `command_history` and existing display metadata.
+- `GET /api/terminal/list?summary=1` returns tab metadata. The original list response and `GET /api/terminal/transcript?id=…&generation=…` include bounded plain-text output and recorded input history.
+- `POST /api/terminal/output` accepts `{cursors: [{id, generation, offset, state}]}`. Each returned row contains the session state, next byte offset, current head, and base64 bytes, or an explicit gap. Retired output is read-only and requires the original session generation.
 - `POST /api/terminal/new` takes the current connection `generation` and returns a new `id` and `connection_generation`. Admission rechecks the generation before and after a fresh connection probe. Remote shell readiness remains a separate PTY response.
 - `input`, `interrupt` and `resize` require `id` and `generation`. The tab must be ready on that verified generation. A stale request returns HTTP 409. A successful input response acknowledges staging in the bounded PTY queue. It does not acknowledge command completion. The reader writes nonblocking under the same generation guard.
-- The browser serializes input requests for each tab, including paste, Enter, editing keys and Ctrl-C. On loss or uncertain delivery it discards pending input without retrying. The focused terminal accepts Tab for shell completion, Esc to focus the tab controls and Shift-Tab to leave direct input. macOS Command-C is left to the browser’s normal copy behavior.
+- The browser coalesces input into ordered requests of up to 16 KiB. The server stages up to 64 KiB per shell and wakes the reader for nonblocking delivery. On loss or uncertain delivery the browser discards pending input. Tab, Escape and editing keys go to the phone. F6 and Shift-Tab move focus to the session tabs. The browser retains the layout and emulator when switching between the drawer and Power.
 
 ## Concurrency acceptance model
 

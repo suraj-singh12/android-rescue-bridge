@@ -21,3 +21,4 @@ Recommended reading order:
 17. `DEVELOPMENT.md` — contributor setup, commands and debugging
 18. `DOCUMENTATION_AUDIT.md` — documentation completeness and onboarding verification
 19. `adr/` — architecture decision records
+20. `TERMINAL_DEPENDENCIES.md` — xterm.js provenance, licenses and offline vendoring

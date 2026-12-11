@@ -3,6 +3,7 @@
 from pathlib import Path
 
 ASSETS = Path(__file__).with_name("ui")
+VENDOR = ASSETS / "vendor"
 INDEX_HTML = """<!doctype html>
 <html lang="en">
 <head>
@@ -11,7 +12,7 @@ INDEX_HTML = """<!doctype html>
 <title>Android Rescue Local</title>
 <link rel="icon" href="data:,">
 <style>
-""" + (ASSETS / "workspace.css").read_text(encoding="utf-8") + """
+""" + (VENDOR / "xterm.css").read_text(encoding="utf-8") + (ASSETS / "workspace.css").read_text(encoding="utf-8") + """
 </style>
 </head>
 <body>
@@ -24,6 +25,7 @@ INDEX_HTML = """<!doctype html>
       <div class="utilities" id="utilities"></div>
     </header>
     <nav aria-label="Basic workspace" id="navigation"></nav>
+    <div id="scan-activity" hidden></div>
     <div id="active-copy"></div>
     <main id="content" tabindex="-1"></main>
     <section id="terminal" aria-label="Terminal" hidden></section>
@@ -31,7 +33,10 @@ INDEX_HTML = """<!doctype html>
 </div>
 <div id="message" class="workspace-message" role="status" hidden></div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-<script>
+<script nonce="__RESCUE_NONCE__">
+""" + "\n".join((VENDOR / name).read_text(encoding="utf-8") for name in ("xterm.js", "addon-fit.js")) + """
+</script>
+<script nonce="__RESCUE_NONCE__">
 const TOKEN=__RESCUE_TOKEN__;
 """ + "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in (
     "workspace.js", "files.js", "transfers.js", "terminal.js", "tools.js",

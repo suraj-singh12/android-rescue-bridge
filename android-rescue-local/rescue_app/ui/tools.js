@@ -37,8 +37,8 @@ function reviewAdvanced(id) {
       <label class="ack"><input type="checkbox" name="authorize" required><span>I own this device or have explicit authorization for this operation.</span></label>`, "Start"));
 }
 
-function operationsView() {
-  const ops = connection.operations || [];
+async function operationsView() {
+  const { operations: ops } = await api("/api/operations");
   const content = `<div class="transfer-list">${ops.map(op => {
     const live = ["queued", "preparing", "running", "paused", "verifying"].includes(op.state);
     return `<div class="operation-row"><strong>${escape(op.description)}</strong> ${pill(op.state)}
@@ -53,8 +53,9 @@ function operationsView() {
     actions(button("Refresh status", "refresh-operations", { style: "text" })) + content, "operations", true);
 }
 
-function casesView() {
-  showModal("Rescue History", "Browse existing cases and their reports.", (connection.cases || []).map(item =>
+async function casesView() {
+  const { cases } = await api("/api/cases");
+  showModal("Rescue History", "Browse existing cases and their reports.", cases.map(item =>
     `<div class="operation-row"><strong>${escape(basename(item.path))}</strong> ${pill(item.status)}
       <small>${escape(item.path)} · ${item.failures} failures · ${escape(item.verification || "")}</small>
       ${actions(button("Open in Finder", "open-case", { value: item.path, key: "finder-" + item.path }),
@@ -77,11 +78,12 @@ const toolsActions = {
   advanced: advancedMenu,
   "advanced-review": reviewAdvanced,
   operations: operationsView,
-  "refresh-operations": async () => { await tick(); operationsView(); },
+  "refresh-operations": operationsView,
   cases: casesView,
   settings: settingsView,
-  "op-output": id => {
-    const op = connection.operations.find(item => item.id === id);
+  "op-output": async id => {
+    const { operations } = await api("/api/operations");
+    const op = operations.find(item => item.id === id);
     showModal("Operation output", op.description, `<pre class="operation-output">${escape(op.output_tail || "No output yet.")}</pre>`, "output", true);
   },
   "op-pause": id => changeOperation("pause", id),
@@ -104,7 +106,7 @@ const toolsActions = {
 async function changeOperation(action, id) {
   await api("/api/operation/" + action, { id });
   await tick();
-  operationsView();
+  await operationsView();
 }
 const toolForms = {
   settings: async values => {
@@ -137,7 +139,7 @@ const toolForms = {
     else await api("/api/worker", { action, extra });
     dismissModal();
     await tick();
-    operationsView();
+    await operationsView();
   },
 };
 
@@ -148,3 +150,5 @@ $("brand-mark").innerHTML = icon("rescue");
 render();
 tick();
 setInterval(tick, 750);
+pollTransfers();
+setInterval(pollTransfers, 750);

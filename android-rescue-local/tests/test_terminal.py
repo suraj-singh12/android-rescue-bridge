@@ -1,4 +1,5 @@
 """PTY terminal lifecycle tests using a local shell; no Android device is contacted."""
+import base64
 import os
 import tempfile
 import sys
@@ -6,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from rescue_app.terminal import TerminalManager, TerminalState, sanitize_output
+from rescue_app.terminal import OUTPUT_CAPACITY, TerminalManager, TerminalSession, TerminalState, sanitize_output
 
 
 def wait_for(predicate, timeout=4):
@@ -162,6 +163,36 @@ class TerminalTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: "€" in session.scrollback))
         self.assertTrue(manager.search_scrollback(session.id, "€"))
         self.assertTrue(wait_for(lambda: session.state in (TerminalState.CLOSED, TerminalState.DISCONNECTED, TerminalState.FAILED)))
+
+    def test_raw_output_is_ordered_and_preserves_terminal_controls(self):
+        manager = self.make_manager()
+        script = ("import os,time,tty; tty.setraw(1); "
+                  "os.write(1, b'ready-fixture\\r\\nfirst\\r\\x1b['); time.sleep(.08); "
+                  "os.write(1, b'K\\xe2'); time.sleep(.08); os.write(1, b'\\x82\\xac\\x08')")
+        session = manager.create_session("test", command=[sys.executable, "-c", script],
+                                         startup_marker="ready-fixture", generation=7)
+        cursor = {"id": session.id, "generation": 7, "offset": 0, "state": "starting"}
+        received = bytearray()
+        while cursor["state"] in {"starting", "ready"}:
+            rows = manager.poll_output([cursor])
+            if rows:
+                row = rows[0]
+                data = base64.b64decode(row["data"])
+                received.extend(data)
+                self.assertEqual(row["offset"], cursor["offset"] + len(data))
+                cursor.update(offset=row["offset"], state=row["state"])
+        self.assertEqual(received, b"first\r\x1b[K\xe2\x82\xac\x08")
+        self.assertNotIn("ready-fixture", session.scrollback)
+        self.assertTrue(manager.poll_output([{**cursor, "generation": 8}])[0]["gap"])
+
+    def test_output_overflow_is_explicit_and_bounded(self):
+        session = TerminalSession("test")
+        session.append_raw(b"x" * (OUTPUT_CAPACITY + 2))
+        self.assertEqual(len(session._raw), OUTPUT_CAPACITY)
+        self.assertTrue(session.read_output(0)["gap"])
+        row = session.read_output(2)
+        self.assertFalse(row.get("gap", False))
+        self.assertGreater(row["offset"], 2)
 
 
 if __name__ == "__main__":

@@ -133,3 +133,14 @@ Physical acceptance remains open in #38. On authorized Android and macOS hardwar
 The browser comparison exercises the real loopback application and synthetic ADB at 1280×800 and 800×800. Verify the approved reference archive before running the comparison in [the development guide](DEVELOPMENT.md#workspace-comparison). The browser scenarios cover USB approval, multi-device selection, synthetic local Wi-Fi pairing, exact and category review, selection and focus, shell input across modes, Mac ADB receipts and collision refusals, and same-phone recovery with normal and corrupted saved copies. The stateful and browser harnesses check bytes and durable receipts in their temporary output directories.
 
 Physical acceptance remains with the owner under #38. On macOS/Safari and a supported local destination, connect an authorized Android device by USB and local Wi-Fi. Check approval and identity, use a live Phone Shell and switch modes mid-command, then pull an exact file and reveal it in Finder. Interrupt a three-file copy after two commits, refuse another phone, reconnect the original, open a fresh shell and explicitly resume. Verify the final bytes and receipt totals for normal recovery and a deliberately corrupted synthetic saved copy.
+
+## Issue #45 qualification
+
+From `android-rescue-local/`, run the Local suite, launcher and Python syntax checks, and the standalone [stateful acceptance](#stateful-full-stack-acceptance) before the browser comparison. For the comparison, use a clean worktree at the accepted integration commit and the local Playwright/Chromium test tooling. The same fixture launches both checkouts and uses a genuine interactive host Bash under the authorized synthetic ADB transport.
+
+```bash
+git worktree add --detach /tmp/rescue-issue45-baseline d78b329c82dfde0ae37677482d91f3b3773c97d8
+node scripts/run_issue45_browser.cjs /tmp/rescue-issue45-baseline/android-rescue-local /tmp/rescue-issue45-browser
+```
+
+Set `CHROMIUM` if using an installed browser with a non-default executable path. The output includes PNG comparisons, time-stamped recording frames and JSON measurements. The comparison asserts native screen and cursor behavior, late document matches, partial coverage acknowledgement, compact geometry and cancellation of a live enumeration child. The previous prototype comparison remains historical and is reproducible from the accepted worktree using the R3.1 archive. See the PR evidence for environment details, metrics and limitations.

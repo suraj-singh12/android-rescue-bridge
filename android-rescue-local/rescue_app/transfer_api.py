@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from dataclasses import dataclass, field
 
 from .backend import load_engine
 from .connection import ConnectionManager, StaleConnection
@@ -33,25 +34,48 @@ def exact_fields(data, allowed):
         raise ValueError("Unsupported fields for this transfer action")
 
 
+@dataclass
+class Preflight:
+    id: str
+    generation: int
+    cancel: threading.Event = field(default_factory=threading.Event)
+    progress: dict = field(default_factory=dict)
+    state: str = "running"
+    detail: str = ""
+    started: float = field(default_factory=time.monotonic)
+
+
 class TransferAPI:
     def __init__(self, app, path):
         self.app = app
         self.store = TransferStore(path)
         self.instance = self.store.lock("workspace-transfers")
         self.lock = threading.RLock()
+        self.sync_lock = threading.Lock()
         self.reviews = {}
+        self.preflight = None
+        self.scan_slots = threading.BoundedSemaphore(2)
+        self.scanners = set()
         self.tabs = {}
         self.cancelled = set()
         self.sync()
 
     def close(self):
+        with self.lock:
+            self.cancel_scope()
+            for review in self.reviews.values():
+                if review.get("cancel"):
+                    review["cancel"].set()
+            scanners = tuple(self.scanners)
+        for worker in scanners:
+            worker.join(timeout=2)
         try:
             self.sync()
         finally:
             self.instance.close()
 
     def sync(self):
-        with self.lock:
+        with self.sync_lock:
             self._sync()
 
     def _sync(self):
@@ -60,14 +84,15 @@ class TransferAPI:
                 self.store.settle_cancelled(op.id, op.error)
                 self.cancelled.add(op.id)
         for attempt in self.store.outstanding():
-            op = self.app.ops.get(attempt["operation"])
-            if op and op.state in ACTIVE_STATES:
-                continue
-            job = attempt["job"]
-            try:
-                lock = self.store.lock(job)
-            except BlockingIOError:
-                continue
+            with self.lock:
+                op = self.app.ops.get(attempt["operation"])
+                if op and op.state in ACTIVE_STATES:
+                    continue
+                job = attempt["job"]
+                try:
+                    lock = self.store.lock(job)
+                except BlockingIOError:
+                    continue
             with lock:
                 state = "interrupted"
                 detail = "The workspace stopped before this attempt ended"
@@ -77,7 +102,7 @@ class TransferAPI:
                     state, detail = "failed", op.error
                 try:
                     scope = self.store.spec(job)
-                    for row in self.store.file_rows(job):
+                    for row in self.store.iter_file_rows(job, staged_only=True):
                         reconcile_publication(self.store, job, row, scope)
                 except (OSError, ValueError) as exc:
                     state, detail = "failed", f"Could not reconcile destination: {exc}"
@@ -101,13 +126,110 @@ class TransferAPI:
         name = engine.safe_name(name) if name else "operator-" + uuid.uuid4().hex[:12]
         return base / name, directory_identity(base, create=True), False
 
+    def cancel_scope(self, generation=None, token=None, detail="Scan cancelled"):
+        with self.lock:
+            job = self.preflight
+            if (job and (generation is None or job.generation == generation) and
+                    (token is None or job.id == token)):
+                job.detail = detail
+                job.cancel.set()
+                job.state = "cancelling" if job.state == "running" else "cancelled"
+            current = self.reviews.get(None)
+            if (current and (generation is None or current["generation"] == generation) and
+                    (token is None or current["id"] == token)):
+                if current.get("cancel"):
+                    current["cancel"].set()
+                del self.reviews[None]
+            if generation is not None and token is None:
+                for key, review in list(self.reviews.items()):
+                    if key and review["generation"] == generation:
+                        if review.get("cancel"):
+                            review["cancel"].set()
+                        del self.reviews[key]
+
+    def start_preflight(self, data):
+        exact_fields(data, {"generation", "paths", "categories", "destination"})
+        generation = generation_of(data)
+        with self.lock, self.app.conn.verified(generation):
+            if not self.scan_slots.acquire(blocking=False):
+                raise ValueError("Previous scans are still stopping. Try again in a moment")
+            self.cancel_scope()
+            job = self.preflight = Preflight(uuid.uuid4().hex, generation)
+            self.reviews[None] = {"id": job.id, "generation": generation, "expires": 0}
+            settings = self.settings_key()
+
+        def run():
+            try:
+                self._review(data, job=job, settings=settings)
+            except Exception as exc:
+                with self.lock:
+                    if not job.cancel.is_set():
+                        job.state, job.detail = "failed", str(exc)
+            finally:
+                with self.lock:
+                    if job.cancel.is_set():
+                        job.state = "cancelled"
+                    self.scanners.discard(threading.current_thread())
+                self.scan_slots.release()
+
+        worker = threading.Thread(target=run, name="rescue-preflight-" + job.id[:8], daemon=True)
+        with self.lock:
+            self.scanners.add(worker)
+            worker.start()
+        return {"id": job.id, "generation": generation}
+
+    def preflight_status(self, token, generation, *, offset=0, section=None):
+        with self.lock:
+            job = self.preflight
+            if not job or job.id != token or job.generation != generation:
+                raise StaleConnection("This scan was replaced. Review the current selection")
+            result = {"id": token, "generation": generation, "state": job.state,
+                      "detail": job.detail, **job.progress}
+            if job.state != "ready":
+                if job.progress and job.state in {"running", "cancelling"}:
+                    result["elapsed"] = time.monotonic() - job.started
+                return result
+            current = self.reviews.get(None)
+            if not current or current["id"] != token or current["expires"] <= time.monotonic():
+                raise StaleConnection("This review has expired")
+            scope = current["scope"]
+            page_size = 50
+            groups = {"files": current["files"], "exclusions": scope["exclusions"], "coverage": scope["coverage"]}
+            if section:
+                if section not in groups or offset < 0:
+                    raise ValueError("Invalid review page")
+                return {"offset": offset, "total": len(groups[section]),
+                        "rows": groups[section][offset:offset + page_size]}
+            return {**result, "review": token, "scope": {key: val for key, val in scope.items()
+                                                       if key not in ("exclusions", "coverage", "identity")},
+                    "file_count": len(groups["files"]), "exclusion_count": len(groups["exclusions"]),
+                    "coverage_count": len(groups["coverage"]),
+                    **{name: rows[:page_size] for name, rows in groups.items()}}
+
     def review(self, data, *, mac_tab=None):
+        if not self.scan_slots.acquire(blocking=False):
+            raise ValueError("Previous scans are still stopping. Try again in a moment")
+        try:
+            return self._review(data, mac_tab=mac_tab)
+        finally:
+            self.scan_slots.release()
+
+    def _review(self, data, *, mac_tab=None, job=None, settings=None):
         exact_fields(data, {"generation", "command"} if mac_tab
                      else {"generation", "paths", "categories", "destination"})
         generation = generation_of(data)
-        token = uuid.uuid4().hex
+        token = job.id if job else uuid.uuid4().hex
+        cancel = job.cancel if job else threading.Event()
         with self.lock:
-            self.reviews[mac_tab] = {"id": token, "expires": 0}
+            if not job:
+                if not mac_tab:
+                    self.cancel_scope()
+                old = self.reviews.get(mac_tab)
+                if old and old.get("cancel"):
+                    old["cancel"].set()
+                self.reviews[mac_tab] = {"id": token, "generation": generation, "expires": 0, "cancel": cancel}
+            elif job.cancel.is_set() or settings != self.settings_key():
+                raise StaleConnection("The selection or destination changed")
         self.fresh(generation)
         with self.app.conn.verified(generation) as binding:
             identity = {key: binding.identity[key] for key in ConnectionManager.MATCH_PROPS}
@@ -129,15 +251,40 @@ class TransferAPI:
                 raise ValueError("Unknown Quick Rescue category")
             if bool(paths) == bool(categories):
                 raise ValueError("Select phone paths or Quick Rescue categories")
-            settings_key = self.settings_key()
+            settings_key = settings if job else self.settings_key()
             destination, reviewed_inode, existing = self.case_destination(data.get("destination"))
         paths = list(dict.fromkeys(literal_phone_path(path) for path in paths))
         categories = sorted(set(categories))
         service = self.app.storage(binding)
         try:
-            result = transfer_scope(service, paths, categories, exact=bool(mac_tab))
+            def progress(snapshot):
+                with self.lock:
+                    if job:
+                        job.progress = snapshot
+
+            result = transfer_scope(service, paths, categories, exact=bool(mac_tab),
+                                    cancel=cancel, progress=progress if job else None)
         finally:
             service.close()
+        if result["cancelled"]:
+            raise StaleConnection("Scan was cancelled or the verified connection changed")
+        files = result["files"]
+        for item in files:
+            if mac_tab:
+                item["local_rel"] = item["path"].rsplit("/", 1)[-1]
+            else:
+                item["local_rel"] = str(Path("storage") / item["root"]["label"]
+                                        / item["path"][len(item["root"]["remote"]):].lstrip("/"))
+        if mode == "case" and existing:
+            self.case_identity(destination, identity)
+        scope = {
+            "mode": mode, "device": device, "identity": identity, "tab": mac_tab,
+            "paths": paths, "categories": categories, "destination": str(destination),
+            "reviewed_inode": reviewed_inode, "existing": existing,
+            "exclusions": result["exclusions"], "coverage": result["coverage"], "partial": result["partial"],
+            "known_bytes": sum(item["size"] or 0 for item in files),
+            "unknown_sizes": sum(item["size"] is None for item in files),
+        }
         self.fresh(generation)
         with self.lock, self.app.conn.verified(generation):
             if self.reviews.get(mac_tab, {}).get("id") != token:
@@ -146,37 +293,31 @@ class TransferAPI:
                 self.tab(mac_tab, generation)
             elif settings_key != self.settings_key():
                 raise StaleConnection("Destination settings changed during preflight")
-            if mode == "case" and existing:
-                self.case_identity(destination, identity)
-            files = result["files"]
-            for item in files:
-                if mac_tab:
-                    item["local_rel"] = item["path"].rsplit("/", 1)[-1]
-                else:
-                    item["local_rel"] = str(Path("storage") / item["root"]["label"]
-                                            / item["path"][len(item["root"]["remote"]):].lstrip("/"))
-            scope = {
-                "mode": mode, "device": device, "identity": identity, "tab": mac_tab,
-                "paths": paths, "categories": categories, "destination": str(destination),
-                "reviewed_inode": reviewed_inode, "existing": existing,
-                "exclusions": result["exclusions"], "partial": result["partial"],
-                "known_bytes": sum(item["size"] or 0 for item in files),
-                "unknown_sizes": sum(item["size"] is None for item in files),
-            }
             self.reviews[mac_tab] = {
                 "id": token, "scope": scope, "files": files, "settings": settings_key,
-                "generation": generation, "expires": time.monotonic() + 1800,
+                "generation": generation, "expires": time.monotonic() + 1800, "async": bool(job),
             }
-            return {"review": token, "generation": generation, "scope": scope, "files": files}
+            if job:
+                job.state = "ready"
+                return None
+            # The original synchronous endpoint keeps the historical exclusion
+            # shape for existing local automation. Stored counts are distinct.
+            compatible = {**scope, "exclusions": scope["exclusions"] + scope["coverage"]}
+            return {"review": token, "generation": generation, "scope": compatible, "files": files}
 
     def invalidate(self, data):
         exact_fields(data, {"review", "generation", "tab"})
-        generation_of(data)
+        generation = generation_of(data)
         tab = data.get("tab")
         if tab is not None and not isinstance(tab, str):
             raise ValueError("Unknown Mac ADB tab")
         with self.lock:
+            if tab is None:
+                self.cancel_scope(generation, data.get("review", ""))
             if self.reviews.get(tab, {}).get("id") == data.get("review"):
+                current = self.reviews[tab]
+                if current.get("cancel"):
+                    current["cancel"].set()
                 self.reviews.pop(tab, None)
         return {"ok": True}
 
@@ -260,7 +401,7 @@ class TransferAPI:
         return {"id": job, "operation": op_id, "attempt": number}
 
     def start(self, data):
-        exact_fields(data, {"review", "generation", "acknowledged", "tab"})
+        exact_fields(data, {"review", "generation", "acknowledged", "accept_partial", "tab"})
         if data.get("acknowledged") is not True or not isinstance(data.get("review"), str):
             raise ValueError("Acknowledge the reviewed scope and device-owner authorization")
         job, tab_id = data["review"], data.get("tab")
@@ -272,7 +413,9 @@ class TransferAPI:
             return self.existing_start(job, generation, tab_id, prior)
         self.fresh(generation)
         self.sync()
-        with self.lock, self.app.conn.verified(generation) as binding:
+        with self.lock:
+            with self.app.conn.verified(generation) as binding:
+                pass
             prior = self.store.spec(job)
             if prior:
                 return self.existing_start(job, generation, tab_id, prior)
@@ -281,6 +424,8 @@ class TransferAPI:
                     or generation != review["generation"]):
                 raise StaleConnection("Review expired or was replaced. Preflight the current draft again")
             scope, files = review["scope"], review["files"]
+            if review["async"] and scope["partial"] and data.get("accept_partial") is not True:
+                raise ValueError("Acknowledge incomplete scan coverage before starting this copy")
             if not files:
                 raise ValueError("The review contains no recoverable files")
             if tab_id:
@@ -293,10 +438,15 @@ class TransferAPI:
             if not created:
                 return self.existing_start(job, generation, tab_id, scope)
             del self.reviews[tab_id]
-            if tab_id:
-                tab["operation"] = op_id
-                tab["transfer"] = job
-            return self.enqueue(binding, job, 1, op_id, scope)
+            try:
+                with self.app.conn.verified(generation):
+                    if tab_id:
+                        tab["operation"] = op_id
+                        tab["transfer"] = job
+                    return self.enqueue(binding, job, 1, op_id, scope)
+            except StaleConnection:
+                self.store.set_attempt(job, 1, "interrupted", "Phone connection changed before copy started")
+                raise
 
     def existing_start(self, job, generation, tab, scope):
         with self.app.conn.verified(generation):
@@ -386,7 +536,7 @@ class TransferAPI:
 
     def open_result(self, data):
         exact_fields(data, {"id", "seq"})
-        job = self.store.job(data.get("id"))
+        job = self.store.job(data.get("id"), include_files=False)
         root = Path(job["scope"]["destination"])
         if directory_identity(root) != job["scope"]["destination_inode"]:
             raise ValueError("The reviewed destination moved or changed")
@@ -394,7 +544,7 @@ class TransferAPI:
         if seq is None and job["scope"]["mode"] == "case" and job["unique_saved"]:
             subprocess.Popen(["/usr/bin/open", str(root)])
             return {"ok": True}
-        outcome = next((f["result"] for f in job["files"] if f["seq"] == seq), None)
+        outcome = self.store.file_row(job["id"], seq)["current"] if type(seq) is int else None
         if type(seq) is not int or not outcome or outcome["status"] not in {"copied", "reused"}:
             raise ValueError("Only a registered saved file can be revealed")
         result = root / outcome["local_rel"]

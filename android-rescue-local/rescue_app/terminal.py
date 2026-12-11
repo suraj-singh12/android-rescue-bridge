@@ -1,6 +1,7 @@
 """Persistent PTY-backed interactive Android shell sessions."""
 from __future__ import annotations
 
+import base64
 import codecs
 import errno
 import fcntl
@@ -32,6 +33,11 @@ OSC_RE = re.compile(r"\x1b\].*?(?:\x07|\x1b\\)", re.DOTALL)
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 INCOMPLETE_CSI_TAIL_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*)?\Z")
 MAX_PENDING_ESCAPE_CHARS = 4096
+OUTPUT_CAPACITY = 512 * 1024
+OUTPUT_HIGH = 128 * 1024
+OUTPUT_LOW = 32 * 1024
+OUTPUT_CHUNK = 16 * 1024
+SESSION_LIMIT = 8
 
 
 def sanitize_output(text: str) -> str:
@@ -69,7 +75,48 @@ class TerminalSession:
     _pending_input: bytearray = field(default_factory=bytearray, repr=False)
     _history_decoder: codecs.IncrementalDecoder = field(default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace"), repr=False)
     _pending_escape: str = field(default="", repr=False)
+    _raw: bytearray = field(default_factory=bytearray, repr=False)
+    _offset: int = 0
+    _ack: int = 0
+    _ack_at: float = 0
+    _backpressured: bool = False
+    _wake: Optional[int] = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+
+    def append_raw(self, data: bytes) -> None:
+        with self._lock:
+            self._raw.extend(data)
+            self._offset += len(data)
+            if len(self._raw) > OUTPUT_CAPACITY:
+                del self._raw[:-OUTPUT_CAPACITY]
+
+    def read_output(self, offset: int) -> dict:
+        with self._lock:
+            start = self._offset - len(self._raw)
+            if not start <= offset <= self._offset:
+                return {"id": self.id, "gap": True, "offset": self._offset, "state": self.state.value}
+            if offset > self._ack or not self._ack_at:
+                self._ack = offset
+                self._ack_at = time.monotonic()
+            data = self._raw[offset - start:offset - start + OUTPUT_CHUNK]
+            return {"id": self.id, "offset": offset + len(data), "state": self.state.value,
+                    "head": self._offset, "data": base64.b64encode(data).decode("ascii")}
+
+    def pause_output(self) -> bool:
+        with self._lock:
+            # A stalled or absent browser cannot wedge an interactive shell.
+            # The replay buffer then rolls over, with explicit gap detection.
+            limit = OUTPUT_LOW if self._backpressured else OUTPUT_HIGH
+            self._backpressured = (time.monotonic() - self._ack_at < 1.0
+                                   and self._offset - self._ack >= limit)
+            return self._backpressured
+
+    def wake(self) -> None:
+        if self._wake is not None:
+            try:
+                os.write(self._wake, b"\0")
+            except BlockingIOError:
+                pass
 
     def append(self, text: str, *, max_chars: int = 500_000) -> None:
         # PTY reads can split ESC from the remainder of a CSI sequence. Hold an
@@ -103,6 +150,7 @@ class TerminalSession:
             if self.state != TerminalState.READY or len(self._pending_input) + len(encoded) > 64 * 1024:
                 return False
             self._pending_input.extend(encoded)
+            self.wake()
             return True
 
     def flush_input(self, fd: int) -> None:
@@ -152,16 +200,20 @@ class TerminalSession:
             self._pending_input.clear()
             self._input_line = ""
             self._history_decoder.reset()
+            self.wake()
             return True
 
-    def snapshot(self) -> dict:
+    def snapshot(self, *, transcript=True) -> dict:
         with self._lock:
-            return {
+            result = {
                 "id": self.id, "title": self.title, "state": self.state.value, "serial": self.serial,
                 "connection_generation": self.generation, "error": self.error,
-                "scrollback": self.scrollback[-120000:], "created_at": self.created_at,
-                "command_history": list(self.command_history[-100:]), "truncated": self.truncated,
+                "created_at": self.created_at, "truncated": self.truncated,
             }
+            if transcript:
+                result.update(scrollback=self.scrollback[-120000:],
+                              command_history=list(self.command_history[-100:]))
+            return result
 
 
 OutputCallback = Callable[[TerminalSession, str], None]
@@ -199,6 +251,39 @@ class TerminalManager:
         self.startup_timeout = startup_timeout
         self.input_guard = input_guard
         self._lock = threading.RLock()
+        self._output = threading.Condition()
+        self._output_revision = 0
+        self._poll_slots = threading.BoundedSemaphore(4)
+
+    def _notify_output(self) -> None:
+        with self._output:
+            self._output_revision += 1
+            self._output.notify_all()
+
+    def poll_output(self, cursors):
+        if not self._poll_slots.acquire(blocking=False):
+            return None
+        try:
+            deadline = time.monotonic() + 0.8
+            while True:
+                with self._output:
+                    revision = self._output_revision
+                rows = []
+                for cursor in cursors:
+                    session = self.sessions.get(cursor["id"])
+                    if session is None or session.generation != cursor["generation"]:
+                        rows.append({"id": cursor["id"], "gap": True, "state": "closed"})
+                        continue
+                    row = session.read_output(cursor["offset"])
+                    if row.get("data") or row.get("gap") or row["state"] != cursor["state"]:
+                        rows.append(row)
+                if rows or time.monotonic() >= deadline:
+                    return rows
+                with self._output:
+                    if revision == self._output_revision:
+                        self._output.wait(max(0, deadline - time.monotonic()))
+        finally:
+            self._poll_slots.release()
 
     def create_session(
         self, serial: str, *, adb_path: str = "adb", title: Optional[str] = None,
@@ -209,22 +294,31 @@ class TerminalManager:
 
         session = TerminalSession(serial=serial, adb_path=adb_path, title=title or f"Shell — {serial}", generation=generation)
         with self._lock:
+            if len(self.sessions) >= SESSION_LIMIT:
+                raise ValueError("Remove an ended Phone Shell before opening another one (limit: eight)")
             self.sessions[session.id] = session
         if command is None:
             startup_marker = "android_rescue_" + uuid.uuid4().hex
             # This runs in the new remote PTY. The same remote process then execs
             # Android's interactive shell, without relying on a particular prompt.
-            bootstrap = f"printf '%s\\n' '{startup_marker}'; exec /system/bin/sh -i"
+            bootstrap = f"export TERM=xterm-256color; printf '%s\\n' '{startup_marker}'; exec /system/bin/sh -i"
             target = ["-t", transport_id] if transport_id else ["-s", serial]
             command = [adb_path, *target, "shell", "-tt", bootstrap]
-        master = slave = None
+        master = slave = wake = None
         try:
             master, slave = pty.openpty()
+            wake = os.pipe()
+            for descriptor in wake:
+                os.set_blocking(descriptor, False)
             os.set_blocking(master, False)
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
             session.process = self.command_factory(command, slave)
         except (OSError, subprocess.SubprocessError) as exc:
             if master is not None:
                 os.close(master)
+            if wake:
+                for descriptor in wake:
+                    os.close(descriptor)
             session.finish(TerminalState.FAILED, f"Could not start Phone Shell: {exc}")
             self._emit_state(session)
             return session
@@ -233,7 +327,10 @@ class TerminalManager:
                 os.close(slave)
         session.pid = session.process.pid
         session.master_fd = master
-        session.reader = threading.Thread(target=self._reader_loop, args=(session, startup_marker),
+        session._wake = wake[1]
+        if not startup_marker:
+            session.state = TerminalState.READY
+        session.reader = threading.Thread(target=self._reader_loop, args=(session, startup_marker, wake[0]),
                                           name=f"rescue-terminal-{session.id}", daemon=True)
         self._emit_state(session)
         session.reader.start()
@@ -255,10 +352,12 @@ class TerminalManager:
                 self._emit_state(session)
 
     def remove_session(self, session_id: str) -> bool:
-        if not self.close_session(session_id):
-            return False
         with self._lock:
-            self.sessions.pop(session_id, None)
+            session = self.sessions.get(session_id)
+            if not session or session.state in (TerminalState.STARTING, TerminalState.READY):
+                return False
+            del self.sessions[session_id]
+        self._notify_output()
         return True
 
     def interrupt(self, session_id: str, generation: Optional[int] = None) -> bool:
@@ -307,15 +406,20 @@ class TerminalManager:
             session.command_history.clear()
         return True
 
-    def _reader_loop(self, session: TerminalSession, marker: Optional[str]) -> None:
+    def _reader_loop(self, session: TerminalSession, marker: Optional[str], wake: int) -> None:
         fd = session.master_fd
         proc = session.process
         assert fd is not None and proc is not None
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         deadline = time.monotonic() + self.startup_timeout
-        startup_text = ""
+        startup = b""
+        marker_bytes = marker.encode("ascii") if marker else None
 
-        def output(text: str) -> None:
+        def output(data: bytes, *, final=False) -> None:
+            if data:
+                session.append_raw(data)
+                self._notify_output()
+            text = decoder.decode(data, final=final)
             if text:
                 session.append(text)
                 if self.output_callback:
@@ -331,36 +435,34 @@ class TerminalManager:
                     break
                 with session._lock:
                     pending = bool(session._pending_input)
-                readable, writable, _ = select.select([fd], [fd] if pending else [], [], 0.05)
-                if readable:
+                readers = [wake] if session.pause_output() else [wake, fd]
+                readable, writable, _ = select.select(readers, [fd] if pending else [], [], 0.025)
+                if wake in readable:
+                    os.read(wake, 4096)
+                if fd in readable:
                     try:
-                        data = os.read(fd, 65536)
+                        data = os.read(fd, OUTPUT_CHUNK)
                     except BlockingIOError:
                         continue
                     if not data:
                         break
-                    text = decoder.decode(data)
-                    if session.state == TerminalState.STARTING and marker:
-                        startup_text += text
-                        lines = startup_text.split("\n")
-                        startup_text = lines.pop()
+                    if session.state == TerminalState.STARTING and marker_bytes:
+                        lines = (startup + data).split(b"\n")
+                        startup = lines.pop()
                         for line in lines:
-                            if marker and line.rstrip("\r") == marker:
-                                marker = None
+                            if marker_bytes and line.rstrip(b"\r") == marker_bytes:
+                                marker_bytes = None
                                 with session._lock:
                                     if session.state == TerminalState.STARTING:
                                         session.state = TerminalState.READY
                                 self._emit_state(session)
                             else:
-                                output(line + "\n")
-                        if marker is None:
-                            output(startup_text)
-                            startup_text = ""
-                        elif len(startup_text) > 4096:
-                            output(startup_text)
-                            startup_text = ""
+                                output(line + b"\n")
+                        if marker_bytes is None or len(startup) > 4096:
+                            output(startup)
+                            startup = b""
                     else:
-                        output(text)
+                        output(data)
                 if writable:
                     try:
                         with self.input_guard(session.generation):
@@ -373,7 +475,7 @@ class TerminalManager:
                 state = TerminalState.FAILED if session.state == TerminalState.STARTING else TerminalState.DISCONNECTED
                 session.finish(state, str(exc))
         finally:
-            output(startup_text + decoder.decode(b"", final=True))
+            output(startup, final=True)
             rc = proc.poll()
             if rc is None and session.state in (TerminalState.STARTING, TerminalState.READY):
                 try:
@@ -389,6 +491,9 @@ class TerminalManager:
                     session.finish(TerminalState.DISCONNECTED, "Phone Shell transport ended; open a fresh shell")
             with session._lock:
                 os.close(fd)
+                os.close(wake)
+                os.close(session._wake)
+                session._wake = None
                 session.master_fd = None
                 session._pending_escape = ""
             if proc.poll() is None:
@@ -403,6 +508,7 @@ class TerminalManager:
             self._emit_state(session)
 
     def _emit_state(self, session: TerminalSession) -> None:
+        self._notify_output()
         if self.state_callback:
             try:
                 self.state_callback(session)

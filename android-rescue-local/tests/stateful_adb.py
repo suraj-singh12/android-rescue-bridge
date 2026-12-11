@@ -8,6 +8,7 @@ must never be represented as physical-device evidence.
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import shlex
 import shutil
 import signal
 import sys
+import termios
 import time
 import tty
 from pathlib import Path, PurePosixPath
@@ -113,6 +115,27 @@ def shell_once(command: str) -> int:
     if not connected():
         return fail("error: device offline")
     command = command.strip()
+    if command.startswith("root=") and "scope-v1" in command:
+        root_word, words = command.split("; for p in ", 1)
+        root = shlex.split(root_word)[0][5:]
+        denied = set(state().get("denied", []))
+        for raw in shlex.split(words.split("; do", 1)[0]):
+            p = host_path(raw)
+            real = ""
+            if raw in denied:
+                kind = "Q" if p.is_dir() else "P"
+            elif p.is_symlink():
+                kind = "L"
+            else:
+                kind = "D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M"
+            if kind in {"F", "D", "L"}:
+                real = canonical(raw)
+            size = modified = ""
+            if kind == "F" and (real == root or real.startswith(root + "/")):
+                size, modified = str(p.stat().st_size), str(p.stat().st_mtime_ns)
+            sys.stdout.buffer.write(b"".join(os.fsencode(item) + b"\0"
+                                             for item in ("scope-v1", kind, size, modified, real)))
+        return 0
     if command.startswith("p=") and "android_rescue_scope:" in command:
         raw = shlex.split(command.split("; if [", 1)[0])[0][2:]
         p = host_path(raw)
@@ -291,6 +314,11 @@ def exec_out(argv: list[str]) -> int:
         remote = "/sdcard"
     recursive = "-type" in tokens
     kind = ""
+    if "-maxdepth" in tokens and tokens[tokens.index("-maxdepth") + 1] == "0" and "-exec" in tokens:
+        if state().get("no_typed_find"):
+            return fail("find: batched -exec unavailable")
+        sys.stdout.buffer.write(os.fsencode(remote) + b"\0")
+        return 0
     if "-type" in tokens:
         try:
             kind = tokens[tokens.index("-type") + 1]
@@ -300,12 +328,34 @@ def exec_out(argv: list[str]) -> int:
     if scoped:
         recursive = True
         kind = ""
-    elif "-mindepth" in tokens:
+    elif "-maxdepth" in tokens:
         recursive = False
-    rows = list_remote(remote, recursive=recursive, kind=kind)
-    if scoped:
-        rows = [row for row in rows if host_path(row).is_file() or host_path(row).is_symlink()]
-    sys.stdout.buffer.write(b"".join(x.encode() + b"\0" for x in rows))
+    delay = state().get("find_delay", 0)
+    if delay:
+        (ROOT / "find-pid").write_text(str(os.getpid()))
+        time.sleep(delay)
+    typed = "-exec" in tokens
+    if recursive and (scoped or kind in {"f", "l"}):
+        base = ROOT / "sdcard"
+        for folder, dirs, files in os.walk(host_path(canonical(remote))):
+            dirs.sort()
+            prefix = "/storage/emulated/0/" + os.path.relpath(folder, base).removeprefix("./")
+            if prefix.endswith("/."):
+                prefix = prefix[:-1]
+            else:
+                prefix += "/"
+            rows = []
+            for name in sorted(files + [name for name in dirs if os.path.islink(os.path.join(folder, name))]):
+                local = os.path.join(folder, name)
+                link = os.path.islink(local)
+                if link and (scoped or kind == "l") or not link and kind != "l" and os.path.isfile(local):
+                    rows.append((b"L" if typed and link else b"") + os.fsencode(prefix + name) + b"\0")
+            if rows:
+                sys.stdout.buffer.write(b"".join(rows))
+                sys.stdout.buffer.flush()
+    else:
+        rows = list_remote(remote, recursive=recursive, kind=kind)
+        sys.stdout.buffer.write(b"".join(os.fsencode(row) + b"\0" for row in rows))
     if remote in state().get("partial_roots", []):
         return fail("find: permission denied in an unenumerated subtree")
     return 0
@@ -370,8 +420,19 @@ def repl(marker=None) -> int:
         return fail("error: device offline")
     cwd = "/storage/emulated/0"
     fd = sys.stdin.fileno()
+    if os.environ.get("ANDROID_RESCUE_SIM_NATIVE_SHELL") == "1":
+        # Dev fixture only. Production never invokes a host shell for Phone Shell.
+        fcntl.ioctl(fd, termios.TIOCSCTTY, 0)
+        if marker:
+            print(marker, flush=True)
+        os.chdir(ROOT / "sdcard")
+        os.environ.update(PS1="rescue:\\W $ ", PS2="> ", TERM="xterm-256color", HISTFILE="/dev/null")
+        os.execv("/bin/bash", ["bash", "--noprofile", "--norc", "-i"])
     if os.isatty(fd):
         tty.setraw(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[1] |= termios.OPOST | termios.ONLCR
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
     if marker:
         print(marker)
     print("/ $ ", end="", flush=True)
@@ -488,6 +549,10 @@ def main(argv: list[str]) -> int:
     if argv[0] == "shell":
         if len(argv) == 1:
             return repl()
+        if argv[1] == "-T" and len(argv) == 3:
+            if argv[2].startswith("find "):
+                return exec_out(["sh", "-c", argv[2]])
+            return shell_once(argv[2])
         if argv[1] == "-tt" and len(argv) == 3:
             marker = re.search(r"'(android_rescue_[0-9a-f]+)'; exec /system/bin/sh -i$", argv[2])
             return repl(marker.group(1)) if marker else fail("Unexpected synthetic PTY bootstrap")
