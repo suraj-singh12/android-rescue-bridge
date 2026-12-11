@@ -67,6 +67,8 @@ Manual Refresh and monitoring serialize their probes. Connect, pair and disconne
 | identity unverified | the selected transport returned insufficient identity | check the device and current platform-tools, then select again |
 | device mismatch | identity no longer matches active work | stop operations and select the intended original device |
 
+The Basic Files workspace requests `GET /api/storage/folder?generation=…&path=…`. It returns the canonical readable folder, available roots, known row metadata and explicit partial status. The server checks the verified generation before and after enumeration. The Files scoped-search request also supplies its generation at admission.
+
 ## Security boundaries
 
 - Only ordinary authorized ADB commands are used.

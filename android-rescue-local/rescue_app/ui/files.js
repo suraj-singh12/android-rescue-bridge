@@ -1,0 +1,274 @@
+const perPhoneDraft = new Map();
+const categories = [
+  ["photos", "Photos", "Photos and shared images", "image"],
+  ["videos", "Videos", "Camera clips and shared videos", "file"],
+  ["audio", "Audio", "Music and recordings", "music"],
+  ["documents", "Documents", "PDFs, notes and office files", "file"],
+  ["downloads", "Downloads", "Files kept in download folders", "download"],
+  ["app-media", "App media", "Media saved by apps in shared storage", "folder"],
+  ["backups", "Backups and archives", "Archive and backup files in shared storage", "layers"],
+];
+let folderRequest = 0;
+const withinSelected = (d, path) => [...d.selected].some(item => path !== item && within(path, item));
+
+function draft() {
+  if (!perPhoneDraft.has(selectedIdentity)) perPhoneDraft.set(selectedIdentity, {
+    root: "", roots: [], path: "", back: [], ahead: [], rows: [], selected: new Set(), categories: new Set(),
+    filter: "", sort: "name", ascending: true, anchor: null, loadedGeneration: null, search: null,
+  });
+  return perPhoneDraft.get(selectedIdentity);
+}
+
+function dateLabel(text) {
+  const date = new Date(text?.slice(0, 10) + "T12:00:00Z");
+  return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(date);
+}
+
+function shownRows() {
+  const d = draft();
+  const query = (d.search?.query ?? d.filter).toLocaleLowerCase();
+  const items = d.search ? d.search.rows : d.rows;
+  return items.filter(entry => entry.name.toLocaleLowerCase().includes(query)).sort((a, b) => {
+    const folders = Number(b.kind === "D") - Number(a.kind === "D");
+    if (folders) return folders;
+    const name = a.name.localeCompare(b.name, undefined, { numeric: true });
+    const comparison = d.sort === "size" ? (a.size ?? -1) - (b.size ?? -1) :
+      d.sort === "date" ? (a.modified || "").localeCompare(b.modified || "") : name;
+    return (d.ascending ? 1 : -1) * (comparison || name);
+  });
+}
+const selectable = entry => ["F", "D"].includes(entry.kind) && !entry.error;
+function filesView() {
+  const d = draft();
+  if (!ready()) return `<div class="page">${intro("Browse files", "Connect and verify your phone to browse its shared storage.", "folder")}
+    ${d.selected.size ? notice("Draft selection kept", "Your selection is here when the phone returns.") : ""}
+    ${button("Go to Rescue", "connect-view", { style: "primary", tail: "arrow" })}</div>`;
+  const rows = shownRows();
+  const visible = rows.filter(selectable);
+  const all = visible.length > 0 && visible.every(row => d.selected.has(row.path));
+  const crumbs = [d.root];
+  if (d.root && d.path !== d.root) {
+    for (const segment of d.path.slice(d.root.length + 1).split("/")) crumbs.push(crumbs.at(-1) + "/" + segment);
+  }
+  const known = [...d.selected].map(path => d.rows.find(row => row.path === path));
+  const filesOnly = known.every(row => row?.kind === "F");
+  const pickedCount = filesOnly ? countText(d.selected.size) : `${d.selected.size} ${d.selected.size === 1 ? "item" : "items"}`;
+  const knownSize = known.every(row => row?.kind === "F" && row.size != null) ?
+    " · " + size(known.reduce((total, row) => total + row.size, 0)) : "";
+  const sort = (label, value) => `<th scope="col"${d.sort === value ? ` aria-sort="${d.ascending ? "ascending" : "descending"}"` : ""}>
+    ${button(label + (d.sort === value ? d.ascending ? " ↑" : " ↓" : ""), "sort", { value, style: "sort-button", key: "sort-" + value })}</th>`;
+  return `<div class="page browse-page">
+    <div class="browse-intro">${intro("Files", "Shared storage on your verified phone")}
+      ${actions(button("Go to path", "go-path", { glyph: "search" }),
+        button("Copy to Mac", "copy-menu", { glyph: "download", tail: "down" }))}</div>
+    <section class="panel browser-panel" aria-label="Phone storage browser">
+      <div class="browser-toolbar"><div class="browser-location">
+        ${iconButton("Back to previous folder", "folder-back", "back", { disabled: !d.back.length })}
+        ${d.ahead.length ? iconButton("Forward to next folder", "folder-forward", "arrow") : ""}
+        ${iconButton("Up one folder", "folder-up", "up", { disabled: !d.path || d.path === d.root })}
+        <nav class="breadcrumbs" aria-label="Folder breadcrumb">${crumbs.map((path, i) =>
+          i === crumbs.length - 1 ? `<span aria-current="location">${escape(i === 0 ? "Phone storage" : basename(path))}</span>` :
+          button(i === 0 ? "Phone storage" : basename(path), "folder", { style: "crumb", value: path, key: "crumb-" + path }) + icon("chevron")
+        ).join("")}</nav></div>
+        <div class="browser-find"><label class="filter-box">${icon("search")}<span class="sr-only">Filter current folder</span>
+          <input type="search" autocomplete="off" placeholder="Filter this folder…" id="folder-filter" data-key="folder-filter" value="${escape(d.filter)}"${d.search ? " disabled" : ""}></label>
+          ${button("Search subfolders", "search", { style: "text", disabled: !d.path })}
+          ${d.roots.length > 1 ? button("Storage roots", "roots", { style: "text" }) : ""}</div></div>
+      ${d.error ? notice("Can’t open folder", d.error, "warning") : ""}
+      ${d.partial && !d.search ? notice("Some items couldn’t be listed", "The phone returned a partial list. Review shows the exact files that can be copied.", "warning") : ""}
+      ${d.search ? `<div class="search-status"><div><strong>${d.search.active ? "Searching…" : d.search.partial ? "Partial search results" : `${rows.length} ${rows.length === 1 ? "result" : "results"}`}</strong>
+        <span>“${escape(d.search.query)}” in ${escape(basename(d.path))} and subfolders</span></div>${actions(
+          d.search.active ? button("Cancel search", "cancel-search", { style: "text" }) : "",
+          button("Export results", "export-search", { style: "text", disabled: !rows.length }),
+          button("Close results", "close-search", { style: "text" }))}</div>` : ""}
+      <table class="file-table"><thead><tr><th scope="col"><span class="sr-only">Select</span></th>${sort("Name", "name")}${sort("Size", "size")}${sort("Date modified", "date")}</tr></thead>
+      <tbody>${rows.length ? rows.map(entry => fileRow(entry, d)).join("") : `<tr><td colspan="4" class="empty-inline">${d.loading || d.search?.active ? "Looking for files…" : d.filter || d.search ? "No matching files or folders." : "This folder is empty."}</td></tr>`}</tbody></table>
+      <div class="selection-bar"><div><strong>${d.selected.size ? pickedCount + " selected" + knownSize : "No items selected"}</strong>
+        <span>${d.selected.size ? "Folders include their subfolders." : "Click a row to select it, or use its checkbox."}</span></div>
+        <div class="actions"><label class="select-all-control" title="Applies to selectable rows in this list">
+          <input type="checkbox" role="switch" aria-label="Select all visible items" data-key="select-all" id="select-all"${all ? " checked" : ""}${!visible.length ? " disabled" : ""}>
+          <span class="select-all-track" aria-hidden="true"></span><span>Select all</span></label>
+          ${d.selected.size ? button("View selection", "selection", { style: "text" }) + button("Clear", "clear-selection", { style: "text" }) : ""}
+          ${button(d.selected.size ? "Review " + pickedCount : "Review selection", "review-files", { style: "primary", tail: "arrow", disabled: !d.selected.size })}</div></div>
+    </section></div>`;
+}
+
+function fileRow(entry, d) {
+  const selected = d.selected.has(entry.path);
+  return `<tr data-file-path="${escape(entry.path)}" class="${selected ? "selected" : ""}">
+    <td class="check-cell"><label class="check-target"><input type="checkbox" data-file-select
+      aria-label="Select ${escape(entry.name)}" data-key="select-${escape(entry.path)}"${selected ? " checked" : ""}${selectable(entry) ? "" : " disabled"}></label></td>
+    <td><div class="file-name">${entryIcon(entry.kind === "D" ? "folder" : "file", entry.kind === "D" ? "folder-icon" : "")}<div>
+      ${entry.kind === "D" && selectable(entry) ? button(entry.name, "folder", { value: entry.path, key: "open-" + entry.path, style: "file-button" }) : `<span class="filename">${escape(entry.name)}</span>`}
+      ${!selectable(entry) ? `<small class="row-note">${escape(entry.error || (entry.kind === "P" ? "Permission denied" : "Unavailable"))}</small>` :
+        !selected && withinSelected(d, entry.path) ? '<small class="row-note">Included through parent folder</small>' : ""}
+      ${d.search ? `<small class="row-note">${escape(parent(entry.path))}</small>` : ""}</div></div></td>
+    <td class="sizes">${entry.kind === "D" ? "—" : size(entry.size)}</td><td class="dates">${dateLabel(entry.modified)}</td></tr>`;
+}
+
+function ensureFolder() {
+  const d = draft();
+  if (ready() && !d.loading && d.loadedGeneration !== generation()) loadFolder(d.path, "stay");
+}
+
+async function loadFolder(path, history = "push") {
+  const d = draft(), bound = generation(), nonce = ++folderRequest;
+  d.loading = true; d.error = "";
+  render();
+  try {
+    const result = await api("/api/storage/folder?" + new URLSearchParams({ path, generation: bound }));
+    if (bound !== generation() || nonce !== folderRequest || !ready()) return;
+    if (history === "push" && d.path && result.path !== d.path) { d.back.push(d.path); d.ahead = []; }
+    if (history === "back") { d.ahead.push(d.path); d.back.pop(); }
+    if (history === "forward") { d.back.push(d.path); d.ahead.pop(); }
+    if (history !== "stay" && d.path !== result.path) { d.filter = ""; d.search = null; d.anchor = null; }
+    d.path = result.path; d.roots = result.roots; d.root = d.roots.filter(root => within(d.path, root)).sort((a, b) => b.length - a.length)[0];
+    d.rows = result.entries; d.partial = result.partial;
+  } catch (error) {
+    if (bound === generation() && nonce === folderRequest) d.error = error.message;
+  } finally {
+    if (nonce === folderRequest || draft() !== d) {
+      d.loading = false;
+      d.loadedGeneration = bound;
+      render();
+    }
+  }
+}
+
+function categoriesView() {
+  return `<div class="page categories-page">
+    <div class="rescue-scroll" role="region" aria-label="Quick Rescue categories" tabindex="0" data-rescue-scroll="categories">
+    ${steps(1)}${intro("Choose what to rescue", "Select the categories you want to copy. You can review every selection before starting.", "layers")}
+    <div class="panel category-list">${categories.map(([id, title, detail, glyph]) => `<label class="category-row">
+      <input type="checkbox" data-category="${id}" data-key="category-${id}"${draft().categories.has(id) ? " checked" : ""}>
+      ${entryIcon(glyph)}<span><strong>${title}</strong><small>${detail}</small></span></label>`).join("")}</div></div>
+    <div class="page-actions">${button("Back", "connect-view", { glyph: "back" })}${actions(
+      button("Browse exact files", "navigate", { value: "browse", style: "text" }),
+      button("Review selection", "review-categories", { style: "primary", tail: "arrow", disabled: !draft().categories.size }))}</div></div>`;
+}
+
+function changeSelection(path, { toggle = false, range = false, replaceVisible = false } = {}) {
+  const d = draft();
+  const visible = shownRows().filter(selectable).map(entry => entry.path);
+  const index = visible.indexOf(path);
+  const anchor = visible.indexOf(d.anchor);
+  if (index < 0) return;
+  if (replaceVisible || (range && !toggle && anchor >= 0)) {
+    for (const item of visible) d.selected.delete(item);
+  }
+  if (range && anchor >= 0) {
+    for (const item of visible.slice(Math.min(index, anchor), Math.max(index, anchor) + 1)) d.selected.add(item);
+  } else if (toggle && d.selected.has(path)) d.selected.delete(path);
+  else d.selected.add(path);
+  if (!range || anchor < 0) d.anchor = path;
+  cancelReview();
+  render();
+}
+
+function selectVisible(checked) {
+  for (const entry of shownRows().filter(selectable)) {
+    if (checked) draft().selected.add(entry.path);
+    else draft().selected.delete(entry.path);
+  }
+  cancelReview();
+  render();
+}
+
+function showSelection() {
+  showModal("Selected items", "Selections from other folders remain here.", `<div class="review-items">${[...draft().selected].map(path =>
+    `<div class="review-item">${entryIcon("file")}<div><strong>${escape(basename(path))}</strong><small>${escape(path)}</small></div>
+      ${iconButton("Remove " + basename(path), "remove-selection", "close", { value: path, key: "remove-" + path })}</div>`).join("") || "<p>Your selection is empty.</p>"}</div>
+    <div class="dialog-actions">${button("Review selection", "review-files", { style: "primary", disabled: !draft().selected.size })}</div>`, "selection");
+}
+
+document.addEventListener("input", event => {
+  if (event.target.id === "folder-filter") { draft().filter = event.target.value; render(); }
+});
+document.addEventListener("change", event => {
+  const target = event.target;
+  if (target.id === "select-all") selectVisible(target.checked);
+  if (target.dataset.category) {
+    const change = target.checked ? "add" : "delete";
+    draft().categories[change](target.dataset.category);
+    cancelReview(); render();
+  }
+});
+document.addEventListener("click", event => {
+  const row = event.target.closest("[data-file-path]");
+  if (!row || event.target.closest("button") || !ready()) return;
+  const checkbox = row.querySelector("input");
+  if (checkbox.disabled) return;
+  if (event.target.closest("label") && event.target !== checkbox) return;
+  event.preventDefault();
+  const toggle = event.metaKey || event.ctrlKey || event.target === checkbox && !event.shiftKey;
+  changeSelection(row.dataset.filePath, { toggle, range: event.shiftKey, replaceVisible: !toggle && !event.shiftKey });
+});
+document.addEventListener("dblclick", event => {
+  const row = event.target.closest("[data-file-path]");
+  if (row && !event.target.closest("button,input,label") && row.querySelector('[data-act="folder"]')) loadFolder(row.dataset.filePath);
+});
+document.addEventListener("keydown", event => {
+  const target = event.target.closest("[data-file-select]");
+  if (!target || !["ArrowDown", "ArrowUp", " "].includes(event.key)) return;
+  const controls = [...$("content").querySelectorAll("[data-file-select]:not(:disabled)")];
+  const index = controls.indexOf(target);
+  if (event.key === " ") {
+    event.preventDefault();
+    changeSelection(target.closest("tr").dataset.filePath, { range: event.shiftKey, toggle: !event.shiftKey || event.metaKey || event.ctrlKey });
+    return;
+  }
+  const next = controls[index + (event.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  event.preventDefault();
+  if (event.shiftKey) {
+    draft().anchor ||= target.closest("tr").dataset.filePath;
+    changeSelection(next.closest("tr").dataset.filePath, { range: true, toggle: event.metaKey || event.ctrlKey });
+  }
+  focusKey(next.dataset.key);
+});
+
+async function updateSearch() {
+  const search = draft().search;
+  if (!search?.active || search.generation !== generation()) return;
+  const response = await api("/api/scan/results");
+  if (draft().search !== search || response.generation !== search.generation) return;
+  search.rows = response.rows.map(path => ({ path, name: basename(path), kind: "F" }));
+  const op = connection.operations?.find(entry => entry.id === search.id);
+  search.active = !op || ["queued", "running", "preparing"].includes(op.state);
+  search.partial = !search.active && (!response.stats.complete || response.stats.files > response.rows.length);
+}
+
+const filesActions = {
+  folder: path => loadFolder(path),
+  "folder-back": () => loadFolder(draft().back.at(-1), "back"),
+  "folder-forward": () => loadFolder(draft().ahead.at(-1), "forward"),
+  "folder-up": () => loadFolder(parent(draft().path)),
+  roots: () => showModal("Storage roots", "Choose shared or external storage.",
+    actions(...draft().roots.map(path => button(path, "root", { value: path, key: path })))),
+  root: path => { dismissModal(); return loadFolder(path); },
+  sort: value => { const d = draft(); d.ascending = d.sort === value ? !d.ascending : true; d.sort = value; render(); },
+  "go-path": () => showModal("Go to phone path", "Open a folder or review an exact file or folder.",
+    form("path", formField("Phone path", "path", "", "/sdcard/DCIM/Camera/"), "Review path")
+    .replace("</form>", `${actions(button("Open folder", "open-pasted"))}</form>`)),
+  "open-pasted": (_value, control) => { const path = control.closest("form").elements.path.value; dismissModal(); return loadFolder(path); },
+  "copy-menu": () => showModal("Copy to Mac", "Review the selected files or paste an exact path.",
+    actions(button("Review selection", "review-files", { disabled: !draft().selected.size, style: "primary" }), button("Go to path", "go-path"))),
+  selection: showSelection,
+  "remove-selection": path => { draft().selected.delete(path); cancelReview(); showSelection(); render(); },
+  "clear-selection": () => { draft().selected.clear(); cancelReview(); render(); },
+  search: () => showModal("Search subfolders", "Look for file names within this folder and its subfolders.", form("search",
+    formField("File name contains", "query"), "Search")),
+  "cancel-search": () => api("/api/scan/cancel", {}),
+  "close-search": async () => { if (draft().search?.active) await api("/api/scan/cancel", {}); draft().search = null; render(); },
+  "export-search": () => download("phone-search.txt", shownRows().map(row => row.path).join("\n")),
+};
+const fileForms = {
+  path: async ({ path }) => { dismissModal(); await beginReview({ paths: [path] }, "browse"); },
+  search: async ({ query }) => {
+    const bound = generation(), d = draft();
+    const result = await api("/api/scan/start", { path: d.path, generation: bound });
+    if (bound !== generation() || d !== draft()) return;
+    d.search = { query, generation: bound, id: result.id, active: true, rows: [] };
+    dismissModal(); render();
+  },
+};

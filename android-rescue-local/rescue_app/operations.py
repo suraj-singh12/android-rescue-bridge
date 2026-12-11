@@ -69,6 +69,7 @@ class Operation:
             "id": self.id,
             "kind": self.kind,
             "device_serial": self.device_serial,
+            "connection_generation": self.connection_generation,
             "description": self.description,
             "state": self.state.value,
             "created_at": self.created_at,

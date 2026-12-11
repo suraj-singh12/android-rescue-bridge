@@ -30,12 +30,12 @@ class WorkspaceTests(unittest.TestCase):
         return svc
 
     def test_embedded_workspace_contains_required_operator_surfaces(self):
-        for text in ("Connection", "Quick Rescue", "Storage", "Scan & Search", "Operation Centre", "Terminal", "Rescue History", "Diagnostics"):
+        for text in ("Basic", "Power", "Quick Rescue", "Files", "Transfers", "Select all visible items",
+                     "Advanced acquisition", "Rescue History", "Diagnostics", "Export redacted diagnostics",
+                     "const TOKEN=__RESCUE_TOKEN__", "I own this device or have explicit authorization"):
             self.assertIn(text, INDEX_HTML)
-        self.assertIn("I own this device or have explicit authorization", INDEX_HTML)
-        self.assertNotIn("https://cdn", INDEX_HTML)
-        for text in ("Select visible", "Export visible", "storageBack()", "storageForward()", "Modified", "data-crumb", "not proof of source immutability", "Export redacted diagnostics", "const TOKEN=__RESCUE_TOKEN__", "runAdvanced", "data-serial"):
-            self.assertIn(text, INDEX_HTML)
+        for text in ("https://cdn", "Prototype controls", "loadPreset", "simulated destination"):
+            self.assertNotIn(text, INDEX_HTML)
 
     def test_incremental_scan_reports_batches_and_completion(self):
         svc = self.service(["/sdcard/a.jpg", "/sdcard/b.jpg"])
@@ -81,25 +81,54 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(parent_within("/sdcard", "/sdcard/DCIM/Camera"), "/sdcard/DCIM")
         self.assertEqual(parent_within("/sdcard", "/"), "/sdcard")
 
-    def test_device_rows_do_not_embed_serials_in_inline_javascript(self):
-        from rescue_app.web_ui import INDEX_HTML
-        self.assertNotIn("onclick=\"selectDevice(", INDEX_HTML)
-        self.assertIn("tr[data-serial]", INDEX_HTML)
+    def test_workspace_folder_normalizes_scope_and_preserves_partial_metadata(self):
+        from unittest.mock import patch
 
-    def test_terminal_workspace_exposes_resize_search_history_and_split_controls(self):
-        for text in ("api/terminal/resize", "Search output", "Command history", "Split view", "ResizeObserver", "command_history", "source_verification", "Number.isFinite(Number(r.stats.time_to_first_result))", "await refresh();show('rescue')", "terminalDrafts[activeTerm]"):
+        class ScopedAdb(FakeAdb):
+            def canonical_path(self, path, *, strict):
+                return path.replace("/sdcard", "/storage/emulated/0", 1)
+
+            def metadata_batch(self, paths, *, readable):
+                self.assert_readable = readable
+                return [("P" if path.endswith("denied") else "F", 12, "") for path in paths]
+
+            def iter_shallow(self, path, sink):
+                yield path + "/denied"
+                yield path + "/file"
+                sink(1, "Unreadable subtree")
+
+        service = self.service([])
+        service.engine = object()
+        service.adb = ScopedAdb([])
+        service.readable_roots = lambda: [{"remote": "/storage/emulated/0"}]
+        with patch("rescue_app.storage.scoped_metadata", return_value=("D", None, "")):
+            folder = service.workspace_folder("/sdcard/Documents")
+            self.assertEqual(folder["path"], "/storage/emulated/0/Documents")
+            self.assertTrue(folder["partial"])
+            self.assertEqual([row["kind"] for row in folder["entries"]], ["P", "F"])
+            self.assertTrue(service.adb.assert_readable)
+            with self.assertRaisesRegex(ValueError, "outside"):
+                service.workspace_folder("/system")
+
+    def test_device_rows_escape_values_and_use_delegated_controls(self):
+        self.assertNotIn("onclick=", INDEX_HTML)
+        self.assertIn('value: row.serial, key: "device-" + row.serial', INDEX_HTML)
+        self.assertIn('data-value="${escape(value)}"', INDEX_HTML)
+
+    def test_terminal_workspace_retains_the_native_prompt_and_pty_routes(self):
+        for text in ("api/terminal/resize", "Search output", "Clear command history", "Split view", "ResizeObserver",
+                     "command_history", 'id="direct-command"', "api/mac-adb/command", 'data-form="terminal-command"'):
             self.assertIn(text, INDEX_HTML)
         import rescue_app.webapp as webapp
-        source = open(webapp.__file__, encoding="utf-8").read()
+        from pathlib import Path
+        source = Path(webapp.__file__).read_text(encoding="utf-8")
         self.assertIn('path == "/api/terminal/search"', source)
         self.assertIn('host_name not in {"127.0.0.1", "localhost", "::1"}', source)
         self.assertIn('json.loads(line[6:].strip())', source)
 
     def test_operator_errors_are_humanized_and_export_redaction_preserves_time(self):
-        from rescue_app.web_ui import INDEX_HTML
         from rescue_app.webapp import RescueServer
-        self.assertIn("function humanError", INDEX_HTML)
-        self.assertIn("x.error||x.detail||t", INDEX_HTML)
+        self.assertIn("body.error || body.detail", INDEX_HTML)
         redacted = RescueServer.redact_diagnostics("time: 2026-12-06 10:43:37\nendpoint 192.168.1.20:5555 serial ABCD12345")
         self.assertIn("10:43:37", redacted)
         self.assertNotIn("192.168.1.20:5555", redacted)

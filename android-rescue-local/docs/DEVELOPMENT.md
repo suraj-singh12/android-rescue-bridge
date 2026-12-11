@@ -69,6 +69,16 @@ python3 scripts/run_stateful_acceptance.py --output /tmp/android-rescue-stateful
 
 This launches the real workspace and worker path while substituting a stateful simulator for the `adb` executable. Read `STATEFUL_SIMULATION.md` before interpreting the result. It is not emulator or physical-device evidence.
 
+## Workspace comparison
+
+From `android-rescue-local`, use an environment with Node, Playwright, Chromium and FFmpeg available separately from the application. Unpack the approved R3.1 archive and run:
+
+```bash
+node scripts/run_workspace_browser.cjs /path/to/Android-Rescue-Local-R3.1/index.html /tmp/rescue-workspace-review
+```
+
+The script opens the reference HTML as supplied and launches the actual loopback application with the existing stateful ADB fixture in a disposable home. It writes screenshots and results at 1280×800 and 800×800. Set `CHROMIUM` to a different installed Chromium path. Set `RECORD_WORKSPACE=0` if FFmpeg is unavailable. The launcher and installed application require no browser testing packages.
+
 ## Performance evidence
 
 Reduced development check:

@@ -62,16 +62,19 @@ class StorageService:
     def readable_roots(self) -> List[Dict[str, str]]:
         return self.engine.discover_storage_roots(self.adb, Path(self._temp.name), self.logger)
 
-    def list_directory(self, remote: str, *, limit: int = 2000) -> List[StorageEntry]:
+    def list_directory(self, remote: str, *, limit: int = 2000, workspace_status=None) -> List[StorageEntry]:
         errors: List[str] = []
         def sink(rc: int, err: str) -> None:
             if rc or err:
                 errors.append(err or f"find returned {rc}")
         paths = []
-        for path in self.adb.iter_shallow(remote, sink):
-            paths.append(path)
-            if len(paths) >= limit:
-                break
+        with closing(self.adb.iter_shallow(remote, sink)) as iterator:
+            for path in iterator:
+                if len(paths) >= limit:
+                    if workspace_status is not None:
+                        workspace_status["truncated"] = True
+                    break
+                paths.append(path)
         ordered = sorted(paths, key=lambda p: PurePosixPath(p).name.casefold())
         entries: List[StorageEntry] = []
 
@@ -96,7 +99,7 @@ class StorageService:
             rows = None
             if hasattr(self.adb, "metadata_batch"):
                 try:
-                    rows = self.adb.metadata_batch(chunk)
+                    rows = self.adb.metadata_batch(chunk) if workspace_status is None else self.adb.metadata_batch(chunk, readable=True)
                 except Exception:
                     rows = None
             for index, path in enumerate(chunk):
@@ -105,16 +108,37 @@ class StorageService:
                 try:
                     if rows is not None:
                         entry.kind, entry.size, entry.modified = rows[index]
+                    elif workspace_status is not None:
+                        entry.kind, entry.size, entry.modified = scoped_metadata(self.adb, self.engine, path)
+                        if entry.kind == "Q":
+                            entry.kind = "P"
                     else:
                         entry.kind, entry.size, entry.modified = fallback_metadata(path)
                 except Exception as exc:
                     entry.error = str(exc)
                 entries.append(entry)
-        if errors:
+        if workspace_status is not None:
+            workspace_status.update(partial=bool(workspace_status.get("truncated") or errors),
+                                    errors=errors[-4:])
+        elif errors:
             # Surface partial-list truth on every row set rather than pretending completeness.
             for entry in entries:
                 entry.error = errors[-1][:300]
         return entries
+
+    def workspace_folder(self, requested: str):
+        roots = [item["remote"] for item in self.readable_roots()]
+        if not roots:
+            raise ValueError("No readable shared storage is available")
+        remote = self.adb.canonical_path(literal_phone_path(requested), strict=True) if requested else roots[0]
+        if not any(remote == root or remote.startswith(root.rstrip("/") + "/") for root in roots):
+            raise ValueError("That folder is outside the phone’s readable shared storage")
+        kind, _, _ = scoped_metadata(self.adb, self.engine, remote)
+        if kind != "D":
+            raise ValueError("That path is missing, unreadable, or is not a folder")
+        status = {}
+        entries = self.list_directory(remote, workspace_status=status)
+        return {"path": remote, "roots": roots, "entries": [vars(entry) for entry in entries], **status}
 
     def scan_files(
         self,

@@ -14,9 +14,9 @@ The workspace is local-only. The token protects the loopback control API during 
 
 ## 1. Connection
 
-After a cable or wireless interruption, wait for automatic verification of the selected phone. Refresh remains available if discovery needs another attempt. A disconnected Phone Shell keeps its output read-only. Choose **New shell** after verification to type again.
+After a cable or wireless interruption, wait for automatic verification of the selected phone. Refresh remains available if discovery needs another attempt. A disconnected Phone Shell keeps its output read-only. Choose **New tab → Phone Shell** after verification to type again.
 
-Open **Connection** and inspect discovery state.
+Open **Rescue** in Basic and inspect discovery state.
 
 - If several devices appear, select the intended endpoint explicitly.
 - A device row by itself is not treated as connected. Android Rescue verifies the selected endpoint with an ordinary shell round trip.
@@ -24,45 +24,26 @@ Open **Connection** and inspect discovery state.
 - USB and already reachable wireless ADB endpoints use the same verified connection model. Wireless pairing and connection ports are separate; enter each exactly as Android displays it.
 - If the transport disconnects, reconnect the same device deliberately. The product must not silently substitute another device.
 
-## 2. Rescue setup and case selection
+## 2. Basic workspace
 
-Open **Rescue** before acquisition or sensitive advanced exports.
+Basic has **Rescue**, **Files** and **Transfers**. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
 
-1. Tick the authorization acknowledgement only when it is true.
-2. Choose an existing case or create a new case. A case is the unit of output, SQLite resume state, reports and verification records.
-3. Prefer narrow scoped work first when the device is unstable: targeted fetch or selective categories before broad acquisition.
+In **Rescue**, choose **Quick Rescue** to select categories or **Browse files** for exact paths. Review the verified phone, exact expanded list, destination and exclusions. Acknowledge permission to enable **Start copy**. Changing the selection or the draft destination requires renewed acknowledgement. Use **Tools → Rescue History** to choose an existing case or **Settings** for the default output. The review can choose a separate destination for just that phone’s draft.
 
-**Quick Rescue** reviews selected categories before starting a copy. Categories include photos, videos, audio, documents, downloads, app media and backups/archives.
+## 3. Files and search
 
-**Advanced acquisition** retains the comprehensive workflow. The operator chooses optional APKs, run-as app data, provider exports, bugreport and local hash manifest generation.
+- Navigate shared storage using folder names, breadcrumbs, Back and Up. Use **Go to path** to open a literal folder or review a pasted file or folder.
+- Filter the current folder, or choose **Search subfolders** for a scoped, cancellable search. Partial results are marked as partial. Search card entries are checked for readability during review.
+- Click a row or use its checkbox. Use Command-click to toggle an item and Shift-click to select a range. With keyboard focus on a checkbox, use Space or Shift plus Up/Down.
+- **Select all** applies to the current displayed rows. Switching it off clears explicit selections in that list and keeps picks from other folders. Known unreadable rows are disabled. Folder descendants and aliases are deduplicated by the server at review.
 
-## 3. Storage browsing
+## 4. Transfers
 
-Open **Storage** for shallow, lazy browsing of readable device storage.
-
-- Breadcrumbs show the current location. Parent navigation is confined to the storage root.
-- Rows can be filtered and sorted by name, type, size or modified time when metadata is available.
-- Very large directories are capped in the browser so the interface remains usable. Use Scan & Search for deeper discovery.
-- Select specific files or folders and choose **Review selected**. To paste an exact path, use the path field and choose **Review this path**.
-- A row error means that entry's metadata or accessibility could not be established; it is not silently treated as a successful copy.
-
-Directory metadata is gathered with ordinary shell commands and batched where supported. Android filesystem permissions still decide what is visible.
-
-## 4. Scan & Search
-
-Open **Scan & Search** for recursive discovery.
-
-1. Choose or confirm the source path.
-2. Start a scan. Results stream incrementally rather than waiting for the entire scan.
-3. Filter rows in the browser and select exact paths for targeted fetch.
-4. Cancellation is explicit: a cancelled scan is partial and must not be represented as complete.
-5. The browser caps displayed rows even when a larger scan has been indexed; use filtering/search rather than scrolling an unbounded catalog.
-
-Scans discover ADB-readable paths only. Permission denial, disappearing storage and device disconnection can produce partial results.
+Use **Transfers** to revisit saved files, failures and attempt history. The job view shows unique files saved, copied and reused this attempt, and exclusions. Reports distinguish checking saved copies locally from comparing their bytes with the phone. Choose **Open in Finder** to reveal the registered output. After a verified return of the same phone, **Resume copy** checks saved receipts and restarts incomplete files from the beginning.
 
 ## 5. Operations
 
-Open **Operations** to monitor independent work.
+Open **Tools → Operations** to monitor independent work.
 
 - Operations can run concurrently within the configured worker bound.
 - Pause/resume is available only where the operation type supports it. Cancellation terminates the selected operation's process group, not unrelated jobs or terminals.
@@ -72,29 +53,26 @@ Open **Operations** to monitor independent work.
 
 ## 6. Terminal
 
-Open **Terminal** for persistent independent PTY-backed device shells.
+Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or down, or press Up/Down while the handle has focus. Power uses the same tabs in a full-window terminal.
 
-- Multiple terminal sessions are independent; closing one does not close another.
-- Click the terminal and type directly, or use the command-history field and **Run command**.
-- Ctrl-C interrupts only the current foreground command in that shell; it does not cancel transfers or other terminals.
-- The pane is vertically resizable. Resize events are sent to the PTY where supported.
-- Search filters the visible scrollback. Export output when evidence is needed.
-- Split view can dock a second shell preview beside the active terminal.
-- Commands are operator-initiated. Previously entered commands are not automatically replayed after reconnection.
+- Choose **New tab → Phone Shell** after verifying the phone. Type at the inline prompt and press Enter. Up/Down recalls commands and Tab passes completion to Android. Use **Terminal options → Direct input** or focus the transcript for character-at-a-time PTY input.
+- Ctrl+C affects the focused tab’s foreground command. Command+C copies selection. Esc returns focus to the tabs. Search, live second-transcript preview, history clearing and output export are in Terminal options.
+- An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
+- Choose **New tab → Mac ADB** for an exact-file pull, then authorize the tab. Enter `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. Review and approve the copy inside Terminal. Mac ADB also accepts `help` and `exit`. Its Ctrl+C targets the tab’s transfer, and its saved path and receipt are recorded in Transfers.
 
-The terminal is an operator shell surface, not a promise of full xterm compatibility. Android shell permissions still apply.
+Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer contract](TRANSFER_INTEGRITY.md).
 
 ## 7. Rescue History
 
-Open **Rescue History** to inspect previous cases.
+Open **Tools → Rescue History** to inspect previous cases.
 
 The table shows case path, device association, operation type, status, failure count, pending count and verification summary. Source verification counts are shown separately because local hashing and source-side comparison are different evidence classes.
 
-Use **Open** to reveal output and **Resume** only for eligible incomplete work against the correct verified device. Device/build identity protects against accidentally resuming into the wrong case. Do not use force-resume except as a deliberate owner-approved exception.
+Use **Open in Finder** to reveal a case or **Use this case** to choose it for future work. The workspace checks case identity before reviewed copies. Existing compatibility CLI case options remain available.
 
 ## 8. Advanced operations
 
-Open **Advanced** for bounded Android-permitted operations:
+Open **Tools → Advanced acquisition** for bounded Android-permitted operations:
 
 - APK/split APK export;
 - run-as app data only where Android permits it;
@@ -108,7 +86,7 @@ These operations do not bypass Android permissions. Inaccessible providers or ap
 
 ## 9. Diagnostics
 
-Open **Diagnostics** for connection and operation troubleshooting.
+Open **Tools → Diagnostics** for connection and operation troubleshooting.
 
 - Refresh for current operator-readable state.
 - Export the redacted copy when sharing logs.
@@ -141,11 +119,3 @@ Completion never means every possible phone byte was recovered. Check pending/er
 ## 12. If something goes wrong
 
 Use `TROUBLESHOOTING.md` for concrete recovery steps. Do not repeatedly start broad jobs against a failing device; reduce scope, preserve what is already copied and diagnose the connection first.
-
-## Review and recover a copy
-
-Choose Quick Rescue categories or an exact Storage or Scan selection. Review the phone, expanded files, Mac destination and any exclusions. Confirm permission and choose **Start copy**. The Transfers view shows the committed file outcomes and every attempt.
-
-After reconnecting the original verified phone, choose **Resume copy** on the interrupted transfer. The workspace checks saved copies and starts any incomplete file from the beginning. Choose a new review to change the selection or destination. **Unpause process** in Operations is for an already paused process.
-
-To pull one exact file to an existing Mac folder, open **Mac ADB** and authorize a tab for the connected phone. Enter a literal command such as `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"`, then review and approve it. The result appears in Transfers. Ctrl+C in the command field affects only that tab's active copy. See [transfer integrity and recovery](TRANSFER_INTEGRITY.md).

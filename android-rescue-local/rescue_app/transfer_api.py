@@ -88,22 +88,22 @@ class TransferAPI:
             pass
         self.app.conn.scan()
 
-    def case_destination(self):
+    def case_destination(self, draft_output=None):
         engine = load_engine()
         settings = self.app.settings.copy()
-        active = str(settings.get("active_case") or "")
+        active = str(settings.get("active_case") or "") if draft_output is None else ""
         if active:
             root = directory_path(active)
             self.app.registered_case(root)
             return root, directory_identity(root), True
-        base = directory_path(str(settings.get("output_dir") or "~/AndroidRescue"))
-        name = str(settings.get("case_name") or "").strip()
+        base = directory_path(str(settings.get("output_dir") or "~/AndroidRescue") if draft_output is None else draft_output)
+        name = str(settings.get("case_name") or "").strip() if draft_output is None else ""
         name = engine.safe_name(name) if name else "operator-" + uuid.uuid4().hex[:12]
         return base / name, directory_identity(base, create=True), False
 
     def review(self, data, *, mac_tab=None):
         exact_fields(data, {"generation", "command"} if mac_tab
-                     else {"generation", "paths", "categories"})
+                     else {"generation", "paths", "categories", "destination"})
         generation = generation_of(data)
         token = uuid.uuid4().hex
         with self.lock:
@@ -130,7 +130,7 @@ class TransferAPI:
             if bool(paths) == bool(categories):
                 raise ValueError("Select phone paths or Quick Rescue categories")
             settings_key = self.settings_key()
-            destination, reviewed_inode, existing = self.case_destination()
+            destination, reviewed_inode, existing = self.case_destination(data.get("destination"))
         paths = list(dict.fromkeys(literal_phone_path(path) for path in paths))
         categories = sorted(set(categories))
         service = self.app.storage(binding)
@@ -391,6 +391,9 @@ class TransferAPI:
         if directory_identity(root) != job["scope"]["destination_inode"]:
             raise ValueError("The reviewed destination moved or changed")
         seq = data.get("seq")
+        if seq is None and job["scope"]["mode"] == "case" and job["unique_saved"]:
+            subprocess.Popen(["/usr/bin/open", str(root)])
+            return {"ok": True}
         outcome = next((f["result"] for f in job["files"] if f["seq"] == seq), None)
         if type(seq) is not int or not outcome or outcome["status"] not in {"copied", "reused"}:
             raise ValueError("Only a registered saved file can be revealed")
