@@ -28,7 +28,13 @@ Open **Rescue** in Basic and inspect discovery state.
 
 Basic has **Rescue**, **Files** and **Transfers**. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
 
-In **Rescue**, choose **Quick Rescue** to select categories or **Browse files** for exact paths. Watch the review scan report the last checked location, entries examined, matches and known bytes. Use **Cancel scan** to stop device enumeration. You can switch views while the scan runs and return through **View review**. Open the exact file list, page through large results, and check the destination and known exclusions. If folders could only be checked partially, also acknowledge that unknown files may remain. Acknowledge permission to enable **Start copy**. Changing the selection or the draft destination requires renewed acknowledgement. Use **Tools → Rescue History** to choose an existing case or **Settings** for the default output. The review can choose a separate destination for just that phone’s draft.
+In **Rescue → Quick Rescue**, choose categories and select **Discover files**. Audio includes music and recordings. Downloads includes every file type in the supported download folders. App media includes every file type in Android/media and the supported shared app folders. The live scan shows the location, entries checked, matches and known bytes. Use **Cancel discovery** to stop it.
+
+Open a matching folder to see its files and matching subfolders. A folder’s count and size cover unique matching descendants, with unknown sizes shown separately. Use the breadcrumb or Up button to move between folders. **Select files on this page** applies to visible file rows on a paged list. A folder checkbox or **Select matches in this folder** includes the discovered matches inside that folder and its subfolders. **Select all results** includes the whole catalog across categories. Filtering only changes the list you see. **View selected** shows your accumulated files and lets you remove any file. Your selection follows you across Basic, Power and the drawer.
+
+Choose **Review selection** for detailed checks on your picks. Open the exact file list and check the destination and exclusions. If discovery or review was incomplete, acknowledge the coverage notice to copy the listed files. Acknowledge permission to enable **Start copy**. Changing the selection or destination requires a new review. Discover again after a phone change, expired catalog or source changes. Changing categories or discovering again clears the old selection.
+
+Use **Browse files** when you already know the path. **Tools → Rescue History** lets you choose an existing case, and **Settings** controls the default output. The review can choose a separate destination for that draft.
 
 ## 3. Files and search
 
@@ -36,10 +42,11 @@ In **Rescue**, choose **Quick Rescue** to select categories or **Browse files** 
 - Filter the current folder, or choose **Search subfolders** for a scoped, cancellable search. Partial results are marked as partial. Search card entries are checked for readability during review.
 - Click a row or use its checkbox. Use Command-click to toggle an item and Shift-click to select a range. With keyboard focus on a checkbox, use Space or Shift plus Up/Down.
 - **Select all** applies to the current displayed rows. Switching it off clears explicit selections in that list and keeps picks from other folders. Known unreadable rows are disabled. Folder descendants and aliases are deduplicated by the server at review.
+- Open **View selection → Copy path** to paste an exact phone path into Mac ADB.
 
 ## 4. Transfers
 
-Use **Transfers** to revisit saved files, failures and attempt history. The job view shows unique files saved, copied and reused this attempt, and exclusions. Reports distinguish checking saved copies locally from comparing their bytes with the phone. Choose **Open in Finder** to reveal the registered output. After a verified return of the same phone, **Resume copy** checks saved receipts and restarts incomplete files from the beginning.
+Use **Transfers** to see what saved, failed, remains pending or was excluded. Open a file row in **Transfer report** for exact paths, a local SHA-256 receipt and the phone comparison status. **Attempt history** includes copy and reuse totals and recorded evidence from past attempts. **Open in Finder** reveals the registered output. After the original phone is verified again, **Resume copy** checks saved receipts and restarts incomplete files from the beginning.
 
 ## 5. Operations
 
@@ -56,9 +63,9 @@ Open **Tools → Operations** to monitor independent work.
 Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or down, or press Up/Down while the handle has focus. Power uses the same tabs in a full-window terminal.
 
 - Choose **New tab → Phone Shell** after verifying the phone. Type at the Android prompt. Use arrows, Backspace, Delete, Up/Down history and Tab completion as supported by the shell. Typed text stays in the active shell across Basic and Power.
-- Ctrl+C affects the focused tab’s foreground command. Command+C copies selection and Command+V pastes. F6 or Shift+Tab moves focus to the tabs. Terminal options provide a text search, a second-transcript preview, recorded history clearing and output export. Remove ended tabs when you no longer need the retained text.
+- Ctrl+C affects the focused tab’s foreground command. Command+C copies selection and Command+V pastes. F6 or Shift+Tab moves focus to the tabs. **Terminal options** opens a menu with search, a second-transcript preview, recorded input history clearing and output export. Use arrows to move through the menu and Escape to return to its button. Android’s own shell history stays on the phone when you clear the app’s recorded input history.
 - An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
-- Choose **New tab → Mac ADB** for an exact-file pull, then authorize the tab. Enter `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. Review and approve the copy inside Terminal. Mac ADB also accepts `help` and `exit`. Its Ctrl+C targets the tab’s transfer, and its saved path and receipt are recorded in Transfers.
+- Choose **New tab → Mac ADB** and type `yes` to authorize the tab. Try `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. The tab shows the exact source, size and destination filename. Type `y` or `yes` to approve the copy, or press Enter or type `no` to cancel. Use `help` for the syntax and `exit` to end the session. Ctrl+C stops checking, cancels pending approval or interrupts that tab’s copy. The tab shows the saved path and the available integrity evidence, and the result is recorded in Transfers.
 
 Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer contract](TRANSFER_INTEGRITY.md).
 

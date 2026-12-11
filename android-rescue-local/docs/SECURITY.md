@@ -5,6 +5,8 @@
 - It is not a remote access service, relay, internet-facing ADB exposure or persistent backdoor.
 - Operations use ordinary authorized ADB capabilities. No lock bypass, root exploit, sandbox bypass, credential extraction, hidden collection or unconsented sensitive-data acquisition is implemented.
 - Sensitive exports require explicit operator acknowledgement in the Rescue surface.
+- Category discovery retains a temporary catalog scoped to the verified generation. Selection and review refer to catalog entries by ID and revision. The review rechecks canonical paths within readable roots before the worker can copy approved files.
+- A Mac ADB inline approval token binds one verified tab to an exact file and destination. Only an affirmative response to that token can admit its copy. Tab closure, expiry, interrupt and generation retirement retire pending approval. The existing destination-inode and no-overwrite checks guard publication.
 - Case data can contain personal data and must remain outside source control.
 - Diagnostic export redacts device identifiers and network endpoints; pairing secrets are not stored or exported.
 - scrcpy is interactive control and can change the device. Do not describe a session using it as write-blocked.

@@ -65,6 +65,8 @@ The PTY reader uses 128 KiB and 32 KiB output watermarks while acknowledgement i
 
 ## Terminal disconnection rule
 
+Mac ADB uses a restricted exact-file command prompt. The tab prints help, checks one path and displays the phone file, size and destination inline. A human `y` or `yes` response is sent with the matching server review token. The server binds it to the tab, generation, reviewed file and destination. Enter, `n` and `no` discard the pending approval. Ctrl+C affects the tab’s active check, approval or copy. The token expires after 30 minutes and a consumed token cannot start another attempt. Terminal menus, Basic/Power switching and drawer resizing leave the prompt and saved output in the same tab. [Mac ADB protocol](TRANSFER_INTEGRITY.md#reviewed-transfer-api)
+
 A new Phone Shell starts as `starting`. Its ADB command requests a dedicated PTY and executes a fixed bootstrap on the selected transport. That bootstrap emits a per-session marker and execs the interactive Android shell. The reader removes the marker and retains other startup output. Only a complete response line carrying that marker makes the tab `ready`. A spawn error, early exit or eight-second readiness timeout leaves a read-only `failed` tab.
 
 Loss or retirement of the verified transport makes its live tabs `disconnected`, clears queued input and closes the ADB processes. Normal exit or an operator closing a tab produces `closed`. Ended tabs retain bounded scrollback. A verified return enables **New shell**. The old shell ID and its transcript remain tied to the old generation.

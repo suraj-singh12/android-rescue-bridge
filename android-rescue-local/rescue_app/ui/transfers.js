@@ -21,7 +21,7 @@ const waitingForRecheck = job => job.state === "interrupted" && samePhone(job) &
   attemptProcess(job)?.connection_generation === generation();
 const mayResume = job => samePhone(job) && !waitingForRecheck(job);
 
-let scanning = null, partialAccepted = false, macCandidate = null, macAcknowledged = false, macPartial = false;
+let scanning = null, partialAccepted = false;
 const reviewOffsets = { files: 0, exclusions: 0, coverage: 0, selection: 0 };
 const reviewing = () => !power() && route === "rescue" && step === "review";
 const fileCount = value => value?.file_count ?? value?.files?.length ?? 0;
@@ -31,9 +31,8 @@ function cancelReview() {
   acknowledged = partialAccepted = false;
   const token = review?.review || scanning?.id;
   const bound = review?.generation ?? scanning?.generation;
-  const tab = review?.scope.tab;
   review = scanning = null;
-  if (token) api("/api/transfers/invalidate", { review: token, generation: bound, ...(tab ? { tab } : {}) }).catch(() => {});
+  if (token) api("/api/transfers/invalidate", { review: token, generation: bound }).catch(() => {});
   paintScan();
 }
 
@@ -84,7 +83,7 @@ async function beginReview(selection, back) {
 
 function paintScan() {
   const strip = $("scan-activity");
-  const visible = (scanning || review && !review.scope.tab) && !reviewing();
+  const visible = (scanning || review) && !reviewing();
   strip.hidden = !visible;
   if (visible) replace("scan-activity", `<div class="scan-strip"><span id="scan-strip-label"></span>
     ${button("View review", "view-scan", { style: "text" })}
@@ -122,12 +121,11 @@ const excludeLabel = reason => ({
   "exact-file-required": "Choose one exact file", "not-regular": "Not a regular file", "unsafe-canonical-path": "Path couldn’t be verified",
   empty: "Empty folder", missing: "Path not found", truncated: "Selection list truncated", unverified: "Couldn’t verify",
   "root-unavailable": "Storage unavailable", "metadata-incomplete": "Some file metadata could not be verified",
-  "scan-stopped": "Scan stopped",
+  "scan-stopped": "Scan stopped", "source-changed": "Changed since discovery",
 })[reason] || reason;
 
-function pageControls(key, total, length, act = "review-page") {
+function pageControls(key, total, length, act = "review-page", offset = reviewOffsets[key]) {
   if (total <= 50) return "";
-  const offset = act === "report-page" ? reportOffset : reviewOffsets[key];
   return `<div class="list-paging"><span>${number.format(offset + 1)}–${number.format(offset + length)} of ${number.format(total)}</span>
     ${button("Previous page", act, { value: key + ":" + (offset - 50), key: key + "-previous", disabled: offset === 0, style: "text" })}
     ${button("Next page", act, { value: key + ":" + (offset + 50), key: key + "-next", disabled: offset + length >= total, style: "text" })}</div>`;
@@ -141,50 +139,45 @@ function disclosure(key, title, rows, total, html, open = false) {
 function excludedRow(item) {
   return `<li><strong>${escape(excludeLabel(item.reason))}</strong><span>${escape(item.path)}${item.detail ? " · " + escape(item.detail) : ""}</span></li>`;
 }
-function reviewPanels(value, isMac) {
+function reviewPanels(value) {
   const { scope, files } = value;
   const count = fileCount(value), exclusions = value.exclusions || scope.exclusions || [];
   const coverage = value.coverage || scope.coverage || [];
   const exclusionsTotal = value.exclusion_count ?? exclusions.length;
   const coverageTotal = value.coverage_count ?? coverage.length;
-  const rows = scope.paths.length ? scope.paths : scope.categories;
-  const selected = isMac ? rows : rows.slice(reviewOffsets.selection, reviewOffsets.selection + 50);
+  const rows = scope.catalog_selection ? [] : scope.paths.length ? scope.paths : scope.categories;
+  const selected = rows.slice(reviewOffsets.selection, reviewOffsets.selection + 50);
   const picked = selected.map(path => {
     const item = files.find(row => row.path === path || row.requested_path === path);
     return `<div class="review-item">${entryIcon(item ? "file" : "folder")}<div>
       <strong>${escape(basename(path))}</strong><span class="item-path">${escape(path)}</span>
       <small>${item ? size(item.size) : "See the exact file list below"}</small></div>
-      ${isMac ? "" : iconButton("Remove " + basename(path), "remove-review", "close", { value: path, key: "remove-review-" + path })}</div>`;
+      ${iconButton("Remove " + basename(path), "remove-review", "close", { value: path, key: "remove-review-" + path })}</div>`;
   }).join("");
   const total = `${countText(count)} · ${size(scope.known_bytes)} known size${scope.unknown_sizes ? " · " + scope.unknown_sizes + " unknown" : ""}`;
   return `<div class="review-grid">
     <section class="panel review-source"><div class="panel-heading"><div><h2>From your phone</h2><p>${escape(scope.device.model + " · " + scope.device.serial)}</p></div>${entryIcon("phone")}</div>
       <div class="review-items">${picked}</div>${pageControls("selection", rows.length, selected.length)}<div class="panel-foot"><strong>${total}</strong></div>
       ${disclosure("files", countText(count) + " in the exact list", files, count, file =>
-        `<li class="manifest-file">${entryIcon("file")}<div><strong>${escape(basename(file.path))}</strong><span>${escape(file.path)} · ${size(file.size)}</span></div></li>`, !isMac)}
+        `<li class="manifest-file">${entryIcon("file")}<div><strong>${escape(basename(file.path))}</strong><span>${escape(file.path)} · ${size(file.size)}</span></div></li>`, true)}
       ${disclosure("exclusions", `${exclusionsTotal} ${exclusionsTotal === 1 ? "item won’t" : "items won’t"} copy`,
         exclusions, exclusionsTotal, excludedRow, !count)}</section>
-    <section class="panel review-destination"><div class="panel-heading"><div><h2>To your Mac</h2><p>${isMac ? "Exact file destination" : "Rescue destination"}</p></div>${entryIcon("mac")}</div>
-      <div class="destination-body"><div class="destination-path"><strong>${escape(basename(scope.destination))}</strong><code>${escape(scope.destination)}${isMac && files.length ? "/" + escape(files[0].local_rel) : ""}</code></div>
-      ${isMac ? "" : button("Change destination", "destination", { style: "text", tail: "chevron" })}</div></section></div>
+    <section class="panel review-destination"><div class="panel-heading"><div><h2>To your Mac</h2><p>Rescue destination</p></div>${entryIcon("mac")}</div>
+      <div class="destination-body"><div class="destination-path"><strong>${escape(basename(scope.destination))}</strong><code>${escape(scope.destination)}</code></div>
+      ${button("Change destination", "destination", { style: "text", tail: "chevron" })}</div></section></div>
     ${scope.partial ? `<section class="review-coverage">
       ${notice("Some folders couldn’t be fully checked", "Unknown files may remain. Only the files in this exact list can be copied.", "warning")}
       ${disclosure("coverage", "What couldn’t be checked", coverage, coverageTotal, excludedRow)}
       </section>` : ""}`;
 }
-function reviewAck(value, isMac = false) {
+function reviewAck(value) {
   const disabled = !ready() || !fileCount(value);
-  const prefix = isMac ? "mac" : "review";
-  return `<div class="review-authorization"><label class="ack"><input type="checkbox" id="${prefix}-ack" data-key="${prefix}-ack"${(isMac ? macAcknowledged : acknowledged) ? " checked" : ""}
+  return `<div class="review-authorization"><label class="ack"><input type="checkbox" id="review-ack" data-key="review-ack"${acknowledged ? " checked" : ""}
     ${disabled ? " disabled" : ""}><span>I own this phone or have permission to copy these files.</span></label>
-    ${value.scope.partial ? `<label class="ack"><input type="checkbox" id="${prefix}-partial" data-key="${prefix}-partial"${(isMac ? macPartial : partialAccepted) ? " checked" : ""}
+    ${value.scope.partial ? `<label class="ack"><input type="checkbox" id="review-partial" data-key="review-partial"${partialAccepted ? " checked" : ""}
       ${disabled ? " disabled" : ""}><span>I accept the incomplete scan and want to copy only the listed files.</span></label>` : ""}</div>`;
 }
-function canStart(isMac = false) {
-  const candidate = isMac ? macCandidate : review;
-  return ready() && fileCount(candidate) && (isMac ? macAcknowledged : acknowledged) &&
-    (!candidate.scope.partial || (isMac ? macPartial : partialAccepted));
-}
+const canStart = () => ready() && fileCount(review) && acknowledged && (!review.scope.partial || partialAccepted);
 
 function reviewView() {
   const title = intro(reviewTitle, "Confirm what will be copied and where it will go on your Mac.");
@@ -193,65 +186,40 @@ function reviewView() {
     button("Cancel", "review-back", { glyph: "back" });
   return `<div class="page review-page"><section class="review-sheet">
     <div class="rescue-scroll" role="region" aria-label="Review details" tabindex="0" data-rescue-scroll="review">
-      ${steps(2)}<div class="review-heading">${title}</div>
-      ${review ? reviewPanels(review, false) + reviewAck(review) : scanPanel()}
+      ${steps(3)}<div class="review-heading">${title}</div>
+      ${review ? reviewPanels(review) + reviewAck(review) : scanPanel()}
     </div>
     <div class="page-actions review-confirm">${back}
       ${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: !canStart() })}</div></section></div>`;
 }
 
-function macReview(value) {
-  cancelMacReview();
-  macCandidate = value;
-  showModal(reviewTitle, "Confirm this exact file and its Mac directory.", reviewPanels(value, true) + reviewAck(value, true) +
-    `<div class="dialog-actions">${button("Back to Mac ADB", "close-dialog")}${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: true })}</div>`, "mac-review", true);
-}
-function cancelMacReview() {
-  const value = macCandidate;
-  macCandidate = null;
-  macAcknowledged = macPartial = false;
-  if (value) api("/api/transfers/invalidate", {
-    review: value.review, generation: value.generation, tab: value.scope.tab,
-  }).catch(() => {});
-}
 document.addEventListener("change", event => {
-  const id = event.target.id;
-  if (!["review-ack", "review-partial", "mac-ack", "mac-partial"].includes(id)) return;
-  const isMac = id.startsWith("mac-"), candidate = isMac ? macCandidate : review;
-  const checked = event.target.checked && ready() && candidate?.generation === generation();
-  if (id === "mac-ack") macAcknowledged = checked;
-  else if (id === "mac-partial") macPartial = checked;
-  else if (id === "review-ack") acknowledged = checked;
-  else partialAccepted = checked;
-  const start = $(isMac ? "dialog" : "content").querySelector('[data-act="start-copy"]');
-  if (start) start.disabled = !canStart(isMac);
+  const { id, checked } = event.target;
+  if (!["review-ack", "review-partial"].includes(id)) return;
+  const authorized = checked && ready() && review?.generation === generation();
+  if (id === "review-ack") acknowledged = authorized;
+  else partialAccepted = authorized;
+  const start = $("content").querySelector('[data-act="start-copy"]');
+  if (start) start.disabled = !canStart();
 });
 
 async function startCopy(_value, control) {
-  const isMac = control.closest("#dialog") !== null;
-  const value = isMac ? macCandidate : review;
-  if (!value || !canStart(isMac) || value.generation !== generation()) return;
-  const acceptPartial = isMac ? macPartial : partialAccepted;
-  if (isMac) macAcknowledged = false;
-  else acknowledged = false;
+  const value = review;
+  if (!value || !canStart() || value.generation !== generation()) return;
+  acknowledged = false;
   control.disabled = true;
   try {
-    const tab = value.scope.tab;
     const accepted = await api("/api/transfers/start", { review: value.review, generation: value.generation,
-      acknowledged: true, accept_partial: acceptPartial, ...(tab ? { tab } : {}) });
-    if (tab) {
-      macCandidate = null;
-      dismissModal(false);
-      recordMacJob(tab, accepted.id);
-      $("direct-command").focus();
-    } else {
-      review = null;
-      if (reviewInput?.paths?.every(path => draft().selected.has(path))) {
-        for (const path of reviewInput.paths) draft().selected.delete(path);
-      }
-      if (reviewInput?.categories) draft().categories.clear();
-      await openJob(accepted.id);
+      acknowledged: true, accept_partial: partialAccepted });
+    review = null;
+    if (reviewInput?.paths?.every(path => draft().selected.has(path))) {
+      for (const path of reviewInput.paths) draft().selected.delete(path);
     }
+    if (reviewInput?.catalog) {
+      retireCatalog();
+      draft().categories.clear();
+    }
+    await openJob(accepted.id);
     await pollTransfers();
     await tick();
   } catch (error) {
@@ -291,24 +259,22 @@ function verification(job) {
     ["Matched against phone", count("source-verified")],
     ["Phone comparison unavailable", count("source-unavailable") + count("locally-verified")],
     ["Source changed", count("source-changed")], ["Verification failed", count("verification-failed")]];
-  return `<section class="verification-summary" aria-labelledby="verification-title"><h2 id="verification-title">Verification</h2><dl>
+  return `<section class="verification-summary" aria-label="Verification"><h2>Verification</h2><dl>
     ${labels.filter(([, total], i) => i < 3 || total).map(([label, total]) => `<div><dt>${label}</dt><dd>${total}</dd></div>`).join("")}</dl></section>`;
 }
 
 function jobView(job) {
   if (!job) return `<div class="page">${intro("Opening transfer…", "")}</div>`;
   const running = liveTransfer.has(job.state), retry = recoverableTransfer.has(job.state);
-  const interrupted = job.state === "interrupted", counts = latest(job).counts;
+  const interrupted = job.state === "interrupted";
   const description = interrupted ? `${countText(job.unique_saved)} saved. ${countText(job.pending + job.failed)} remaining. Incomplete files restart from the beginning.` :
     running ? job.state === "checking" ? "Checking local integrity and which files could be compared with the phone." :
       "You can browse files or use Terminal while this selection copies to your Mac." :
-      job.unique_saved ? `${countText(job.unique_saved)} saved to your Mac.` : latest(job).detail || "This attempt left no saved files.";
+      job.unique_saved ? "Your files are available in the destination below." : latest(job).detail || "This attempt left no saved files.";
   const paused = attemptProcess(job)?.state === "paused";
   const display = paused ? "Copy paused" : transferTitle(job);
-  const metrics = [["Unique files saved", job.unique_saved], ["Copied this attempt", counts.copied],
-    ["Checked and reused", counts.reused], [interrupted ? "Remaining" : "Failed files", interrupted ? job.pending + job.failed : job.failed]];
-  if (!running && !interrupted) metrics.push(["Excluded items", job.excluded]);
-  return `<div class="page job-page">${steps(running && job.state !== "checking" || interrupted ? 3 : 4)}
+  const metrics = [["Saved", job.unique_saved], ["Pending", job.pending], ["Failed", job.failed], ["Excluded", job.excluded]];
+  return `<div class="page job-page">${steps(running && job.state !== "checking" || interrupted ? 4 : 5)}
     <section class="panel job-card${retry ? " attention-job" : ""}">
       ${intro(display, description, retry ? "alert" : running ? "download" : "check")}
       <div class="job-facts"><div>${icon("phone")}<span><small>Source phone</small><strong>${escape(job.scope.device.model + " · " + job.scope.device.serial)}</strong></span></div>
@@ -316,8 +282,6 @@ function jobView(job) {
       ${running ? `<div class="job-progress"><div><strong>${paused ? "Paused by operator" : job.state === "checking" ? "Checking file evidence" : "Saving files"}</strong>
         <span>${job.unique_saved} of ${totalFiles(job)} saved</span></div><progress aria-label="Files saved" value="${job.unique_saved}" max="${Math.max(1,totalFiles(job))}"></progress></div>` : ""}
       <div class="metrics${metrics.length === 5 ? " completion-metrics" : ""}">${metrics.map(([label, count]) => `<div><strong>${count}</strong><span>${label}</span></div>`).join("")}</div>
-      ${running ? `<p class="row-note">${job.pending} pending</p>` : ""}
-      ${(running || interrupted) && job.excluded ? `<p class="row-note">${job.excluded} excluded from this copy</p>` : ""}
       ${interrupted ? notice(mayResume(job) ? "Same phone verified" : waitingForRecheck(job) ? "Waiting for a fresh phone check" :
       ready() || connection.state === "device_mismatch" || connection.devices?.some(row => row.adb_state === "device" && row.serial !== job.scope.device.serial) ?
       "Different phone refused" : "Reconnect the same phone", mayResume(job) ? "Resume the copy when you’re ready. Choose New tab → Phone Shell to start a fresh session." :
@@ -333,44 +297,98 @@ function jobView(job) {
         ${!running && !interrupted ? button("Start another rescue", "connect-view", { style: "text", tail: "arrow" }) : ""}</div></section></div>`;
 }
 
-let reportOffset = 0, reportJob = null, reportNonce = 0, detailPolling = false;
+let reportJob = null, reportNonce = 0, detailPolling = false;
+const phoneComparison = status => ({
+  "source-verified": "Matched against phone", "locally-verified": "Phone comparison outside verification scope",
+  "source-unavailable": "Phone comparison unavailable", "source-changed": "Source changed",
+  "verification-failed": "Phone comparison failed",
+})[status] || "Phone comparison not recorded";
+const copyStatus = status => ({ copied: "Saved", reused: "Reused", pending: "Pending", failed: "Failed" })[status] || status;
 
-function report(job, section, page) {
-  const human = result => ({
-    copied: "Copied and saved", reused: "Checked and reused", pending: "Pending · starts from beginning", failed: "Failed",
-  })[result.status] || result.status;
-  const comparison = status => ({
-    "source-verified": "Matched against phone", "locally-verified": "Phone comparison outside verification scope",
-    "source-unavailable": "Phone comparison unavailable", "source-changed": "Source changed",
-    "verification-failed": "Verification failed",
-  })[status] || "—";
-  const menus = [["files", "Files", totalFiles(job)], ["exclusions", "Excluded items", job.excluded],
-    ["coverage", "Incomplete coverage", job.coverage]];
-  const rows = section === "files" ?
-    `<div class="report-scroll"><table class="report-table"><thead><tr><th>File</th><th>Copy result</th><th>Local integrity</th><th>Phone comparison</th></tr></thead>
-      <tbody>${page.rows.map(file => `<tr><td>${escape(basename(file.path))}<small>${escape(file.path)} · ${size(file.size)}</small></td>
-        <td>${human(file.result)}<small>${escape(file.result.detail || "")}</small></td>
-        <td>${escape(file.result.local_integrity || "—")}</td><td>${comparison(file.result.comparison)}</td></tr>`).join("")}</tbody></table></div>` :
-    `<ul class="review-file-list">${page.rows.map(excludedRow).join("")}</ul>`;
-  return `<div class="report-summary"><strong>${job.unique_saved} unique saved · ${job.failed} failed · ${job.pending} pending · ${job.excluded} excluded</strong></div>
-    ${verification(job)}
-    ${actions(...menus.filter(([, , count]) => count).map(([key, label, count]) =>
-      button(label + " · " + count, "report-page", { value: key + ":0", key: "report-" + key, attrs: `aria-pressed="${section === key}"` })))}
-    ${rows}${pageControls(section, page.total, page.rows.length, "report-page")}
-    <h3>Attempts</h3><ul class="attempt-list">${job.attempts.map(attempt =>
-      `<li><strong>Attempt ${attempt.number} · ${escape(transferTitle(attempt))}</strong><small>
-      ${attempt.counts.copied} copied · ${attempt.counts.reused} reused · ${attempt.counts.failed} failed · ${attempt.counts.pending} pending</small>
-      ${attempt.detail ? `<small>${escape(attempt.detail)}</small>` : ""}</li>`).join("")}</ul>`;
+function reportFile(file, job, historical) {
+  const outcome = file.result, name = basename(outcome.local_rel || file.path);
+  const saved = ["copied", "reused"].includes(outcome.status);
+  const fileType = /\.(jpg|jpeg|png|heic|webp|gif)$/i.test(name) ? "image" :
+    /\.(mp3|m4a|wav|ogg|flac)$/i.test(name) ? "music" : "file";
+  const local = outcome.local_rel ? job.scope.destination + "/" + outcome.local_rel : "";
+  const evidence = (label, value) => value ? `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>` : "";
+  return `<li><details class="report-file">
+    <summary>${entryIcon(fileType)}<span class="report-name"><strong>${escape(name)}</strong>
+      <small>${saved ? size(outcome.receipt?.size ?? file.size) :
+        escape(outcome.detail || (outcome.status === "pending" ? "Waiting to copy" : "See file details"))}</small></span>
+      ${pill(copyStatus(outcome.status), saved ? "green" : "amber")}${icon("down")}</summary>
+    <div class="report-file-detail"><dl class="report-evidence">
+      ${evidence("Phone path", file.path)}
+      ${file.requested_path !== file.path ? evidence("Requested path", file.requested_path) : ""}
+      ${evidence("Saved to", local)}
+      ${evidence("Local integrity", outcome.local_integrity === "verified" ? "Size and SHA-256 checked" : outcome.local_integrity)}
+      ${evidence("Phone comparison", phoneComparison(outcome.comparison))}
+      ${evidence("Saved SHA-256", outcome.receipt?.sha256)}
+      ${evidence("Phone SHA-256", outcome.remote_sha256)}
+      ${evidence("SHA-256 at review", file.review_sha256)}
+      ${evidence("Details", outcome.detail)}
+    </dl>
+    <details class="report-diagnostics"><summary>Recorded evidence</summary>
+      <pre>${escape(JSON.stringify(file, null, 2))}</pre></details>
+    ${saved && !historical ? button("Show file in Finder", "find-report-file", { value: file.seq, style: "text", glyph: "folder", key: "reveal-" + file.seq }) : ""}
+    </div></details></li>`;
 }
 
-async function showReportPage(job, section, offset, opening = false) {
+function report(job, section, page, attempt) {
+  const sections = [["files", "All files", totalFiles(job)], ["saved", "Saved", job.unique_saved],
+    ["failed", "Failed", job.failed], ["pending", "Pending", job.pending], ["exclusions", "Excluded", job.excluded],
+    ["coverage", "Incomplete locations", job.coverage]];
+  const details = section === "coverage" || section === "exclusions";
+  const active = section === "attempt" ? "attempt-" + attempt : section;
+  const status = job.state === "interrupted" ? "Copy interrupted" :
+    job.state === "failed" && job.unique_saved ? "Attempt failed" : transferTitle(job);
+  return `<section class="report-summary"><div class="report-result">
+      ${pill(status, job.state === "complete" ? "green" : recoverableTransfer.has(job.state) ? "amber" : "")}
+      <h3>${countText(job.unique_saved)} saved</h3>
+      <p>${job.failed} failed · ${job.pending} pending · ${job.excluded} excluded</p>
+    </div><div class="report-destination"><span>Destination</span><code>${escape(job.scope.destination)}</code></div></section>
+    ${job.coverage ? notice("Some locations couldn’t be fully checked", "Other files may exist outside the reviewed list.", "warning") : ""}
+    <div class="report-filters" role="group" aria-label="Filter transfer results">${sections.filter(([key, , count]) => count || key === "files")
+      .map(([key, label, count]) => button(label + " · " + count, "report-page", {
+        value: key + ":0", key: "report-" + key, attrs: `aria-pressed="${section === key}"`,
+      })).join("")}</div>
+    <div class="report-page" tabindex="-1" data-key="report-list" aria-label="Transfer entries">
+      ${section === "attempt" ? `<h3>Files recorded in attempt ${attempt}</h3>` : ""}
+      ${page.rows.length ? `<ul class="${details ? "review-file-list" : "report-files"}">${page.rows
+        .map(file => details ? excludedRow(file) : reportFile(file, job, section === "attempt")).join("")}</ul>` : "<p>No files recorded in this view.</p>"}
+      ${pageControls(active, page.total, page.rows.length, "report-page", page.offset)}</div>
+    <details class="report-history" data-keep-open="report-history"${section === "attempt" ? " open" : ""}>
+      <summary>Attempt history · ${job.attempts.length}</summary>
+      <ul class="attempt-list">${job.attempts.map(attempt => `<li>
+        <strong>Attempt ${attempt.number} · ${escape(transferTitle(attempt))}</strong>
+        <small>${attempt.counts.copied} copied · ${attempt.counts.reused} reused · ${attempt.counts.failed} failed · ${attempt.counts.pending} pending</small>
+        ${attempt.detail ? `<small>${escape(attempt.detail)}</small>` : ""}
+        ${button("View attempt files", "report-page", { value: "attempt-" + attempt.number + ":0",
+          key: "report-attempt-" + attempt.number, style: "text" })}</li>`).join("")}</ul>
+    </details>
+    <details class="report-history"><summary>How results are counted</summary>
+      <p>Saved counts each currently saved file once, including copies reused after a receipt check.
+      Local integrity and phone comparison are recorded separately.</p>${verification(job)}</details>`;
+}
+
+async function showReportPage(job, section, offset, trigger = null) {
   const nonce = ++reportNonce;
-  const page = await api("/api/transfers?" + new URLSearchParams({ id: job.id, section, offset }));
-  if (reportJob !== job || nonce !== reportNonce || (!opening && modal !== "report")) return;
-  reportOffset = offset;
-  showModal("Transfer report", job.scope.destination, report(job, section, page), "report", true);
+  const attempt = section.startsWith("attempt-") ? Number(section.slice(8)) : null;
+  const group = attempt ? "attempt" : section;
+  const page = await api("/api/transfers?" + new URLSearchParams({
+    id: job.id, section: group, offset, ...(attempt ? { attempt } : {}),
+  }));
+  if (reportJob !== job || nonce !== reportNonce || (!trigger && modal !== "report")) return;
+  const key = document.activeElement?.dataset.key;
+  const scroll = $("dialog").querySelector(".dialog-body")?.scrollTop || 0;
+  showModal("Transfer report", job.scope.device.model, report(job, group, page, attempt), "report", true,
+    actions(button("Open in Finder", "finder", { style: "primary", glyph: "folder", value: job.id, disabled: !job.unique_saved })));
+  if (trigger) modalReturn = trigger;
+  else {
+    $("dialog").querySelector(".dialog-body").scrollTop = scroll;
+    if (!focusKey(key)) focusKey("report-list");
+  }
 }
-
 const jobPath = id => "/api/transfers?compact=1&id=" + encodeURIComponent(id);
 
 async function openJob(id) {
@@ -411,11 +429,10 @@ async function resumeJob(id) {
   renderContent();
 }
 const transferActions = {
-  "review-categories": () => beginReview({ categories: [...draft().categories] }, "choose"),
   "review-files": () => { dismissModal(); return beginReview({ paths: [...draft().selected] }, "browse"); },
   "review-back": () => {
     cancelReview();
-    if (reviewBack === "choose") navigate("rescue", "choose");
+    if (reviewBack === "catalog") navigate("rescue", "catalog");
     else navigate("browse");
   },
   "view-scan": () => { if (power()) switchMode("basic"); navigate("rescue", "review"); },
@@ -470,16 +487,19 @@ const transferActions = {
   "resume-copy": resumeJob,
   "cancel-copy": id => api("/api/operation/cancel", { id }),
   "unpause-copy": id => api("/api/operation/resume", { id }),
-  report: async id => {
+  report: async (id, control) => {
     const nonce = ++reportNonce;
     const job = await api(jobPath(id));
     if (nonce !== reportNonce) return;
     reportJob = job;
-    await showReportPage(job, "files", 0, true);
+    await showReportPage(job, "files", 0, control);
   },
   "report-page": value => {
     const [section, raw] = value.split(":");
     if (reportJob && Number(raw) >= 0) return showReportPage(reportJob, section, Number(raw));
+  },
+  "find-report-file": seq => {
+    if (reportJob) return api("/api/transfers/reveal", { id: reportJob.id, seq: Number(seq) });
   },
   finder: async id => {
     const job = await api(jobPath(id));

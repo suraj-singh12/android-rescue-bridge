@@ -4,8 +4,8 @@ const categories = [
   ["videos", "Videos", "Camera clips and shared videos", "file"],
   ["audio", "Audio", "Music and recordings", "music"],
   ["documents", "Documents", "PDFs, notes and office files", "file"],
-  ["downloads", "Downloads", "Files kept in download folders", "download"],
-  ["app-media", "App media", "Media saved by apps in shared storage", "folder"],
+  ["downloads", "Downloads", "All file types inside Download and Downloads folders", "download"],
+  ["app-media", "App media", "All file types inside Android/media and supported app folders", "folder"],
   ["backups", "Backups and archives", "Archive and backup files in shared storage", "layers"],
 ];
 let folderRequest = 0;
@@ -153,13 +153,13 @@ async function loadFolder(path, history = "push") {
 function categoriesView() {
   return `<div class="page categories-page">
     <div class="rescue-scroll" role="region" aria-label="Quick Rescue categories" tabindex="0" data-rescue-scroll="categories">
-    ${steps(1)}${intro("Choose what to rescue", "Select the categories you want to copy. You can review every selection before starting.", "layers")}
+    ${steps(1)}${intro("Choose what to rescue", "Find matching files by category, then choose what to copy.", "layers")}
     <div class="panel category-list">${categories.map(([id, title, detail, glyph]) => `<label class="category-row">
       <input type="checkbox" data-category="${id}" data-key="category-${id}"${draft().categories.has(id) ? " checked" : ""}>
       ${entryIcon(glyph)}<span><strong>${title}</strong><small>${detail}</small></span></label>`).join("")}</div></div>
     <div class="page-actions">${button("Back", "connect-view", { glyph: "back" })}${actions(
       button("Browse exact files", "navigate", { value: "browse", style: "text" }),
-      button("Review selection", "review-categories", { style: "primary", tail: "arrow", disabled: !draft().categories.size }))}</div></div>`;
+      button(catalogDraft ? "Return to discovery" : "Discover files", "discover-categories", { style: "primary", tail: "arrow", disabled: !draft().categories.size }))}</div></div>`;
 }
 
 function changeSelection(path, { toggle = false, range = false, replaceVisible = false } = {}) {
@@ -192,7 +192,9 @@ function selectVisible(checked) {
 function showSelection() {
   showModal("Selected items", "Selections from other folders remain here.", `<div class="review-items">${[...draft().selected].map(path =>
     `<div class="review-item">${entryIcon("file")}<div><strong>${escape(basename(path))}</strong><small>${escape(path)}</small></div>
-      ${iconButton("Remove " + basename(path), "remove-selection", "close", { value: path, key: "remove-" + path })}</div>`).join("") || "<p>Your selection is empty.</p>"}</div>
+      ${actions(button("Copy path", "copy-file-path", { style: "text", value: JSON.stringify(path), key: "copy-path-" + JSON.stringify(path) }),
+        iconButton("Remove " + basename(path), "remove-selection", "close", { value: path, key: "remove-" + path }))}</div>`).join("") || "<p>Your selection is empty.</p>"}</div>
+    <div id="selection-status" role="status" class="row-note"></div>
     <div class="dialog-actions">${button("Review selection", "review-files", { style: "primary", disabled: !draft().selected.size })}</div>`, "selection");
 }
 
@@ -205,6 +207,7 @@ document.addEventListener("change", event => {
   if (target.dataset.category) {
     const change = target.checked ? "add" : "delete";
     draft().categories[change](target.dataset.category);
+    retireCatalog();
     cancelReview(); render();
   }
 });
@@ -291,6 +294,15 @@ const filesActions = {
   "copy-menu": () => showModal("Copy to Mac", "Review the selected files or paste an exact path.",
     actions(button("Review selection", "review-files", { disabled: !draft().selected.size, style: "primary" }), button("Go to path", "go-path"))),
   selection: showSelection,
+  "copy-file-path": async encodedPath => {
+    const status = $("selection-status");
+    try {
+      await navigator.clipboard.writeText(JSON.parse(encodedPath));
+      status.textContent = "Phone path copied.";
+    } catch {
+      status.textContent = "Clipboard unavailable. Select and copy the path shown above.";
+    }
+  },
   "remove-selection": path => { draft().selected.delete(path); cancelReview(); showSelection(); render(); },
   "clear-selection": () => { draft().selected.clear(); cancelReview(); render(); },
   search: () => showModal("Search subfolders", "Look for file names within this folder and its subfolders.", form("search",

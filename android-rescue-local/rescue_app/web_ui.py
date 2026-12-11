@@ -39,7 +39,7 @@ INDEX_HTML = """<!doctype html>
 <script nonce="__RESCUE_NONCE__">
 const TOKEN=__RESCUE_TOKEN__;
 """ + "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in (
-    "workspace.js", "files.js", "transfers.js", "terminal.js", "tools.js",
+    "workspace.js", "files.js", "catalog.js", "transfers.js", "terminal.js", "tools.js",
 )) + """
 </script>
 </body>

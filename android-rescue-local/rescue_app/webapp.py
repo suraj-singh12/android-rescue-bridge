@@ -78,6 +78,7 @@ class RescueServer:
     def _connection_changed(self, event):
         if event.retired_generation is not None:
             self.terms.disconnect_generation(event.retired_generation)
+            self.transfers.cancel_catalog(event.retired_generation)
             self.transfers.cancel_scope(event.retired_generation, detail="Phone connection changed during the scan")
             self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
 
@@ -509,11 +510,19 @@ class Handler(BaseHTTPRequestHandler):
                 compact = qs.get("compact") == ["1"]
                 section = qs.get("section", [""])[0]
                 if job and section:
-                    self.json(self.app.transfers.store.job_page(job, section, int(qs.get("offset", ["0"])[0])))
+                    attempt = int(qs.get("attempt", ["0"])[0]) if section == "attempt" else None
+                    self.json(self.app.transfers.store.job_page(job, section, int(qs.get("offset", ["0"])[0]), attempt))
                 elif job:
                     self.json(self.app.transfers.store.job(job, include_files=not compact, compact=compact))
                 else:
                     self.json({"transfers": self.app.transfers.store.list(compact=compact)})
+            elif path == "/api/catalog":
+                def query(name, default=""):
+                    return qs.get(name, [default])[0]
+
+                self.json(self.app.transfers.catalog_page(query("id"), int(query("generation")),
+                    query("folder", "/"), query("query"), query("sort", "name"),
+                    int(query("offset", "0")), query("section", "browse")))
             elif path == "/api/preflight":
                 self.json(self.app.transfers.preflight_status(
                     qs.get("id", [""])[0], int(qs.get("generation", ["-1"])[0]),
@@ -561,6 +570,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.review(data))
             elif path == "/api/preflight/start":
                 self.json(app.transfers.start_preflight(data), 202)
+            elif path == "/api/catalog/start":
+                self.json(app.transfers.start_catalog(data), 202)
+            elif path == "/api/catalog/select":
+                self.json(app.transfers.select_catalog(data))
+            elif path == "/api/catalog/cancel":
+                self.json(app.transfers.stop_catalog(data))
             elif path == "/api/transfers/start":
                 self.json(app.transfers.start(data))
             elif path == "/api/transfers/invalidate":
@@ -576,6 +591,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.mac_command(data))
             elif path == "/api/mac-adb/interrupt":
                 self.json({"ok": app.transfers.interrupt_tab(data)})
+            elif path == "/api/mac-adb/confirm":
+                self.json(app.transfers.confirm_mac(data))
+            elif path == "/api/mac-adb/close":
+                self.json(app.transfers.close_mac(data))
             elif path == "/api/worker":
                 self.json(app.submit_worker(str(data.get("action")), data.get("extra") or []))
             elif path == "/api/scan/start":

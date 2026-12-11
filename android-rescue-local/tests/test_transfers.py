@@ -10,9 +10,29 @@ from unittest.mock import Mock, patch
 
 from rescue_app.connection import ConnectionBinding, StaleConnection
 from rescue_app.operations import OperationManager, OperationState, TERMINAL_STATES
+from rescue_app.transfer_api import TransferAPI
 from rescue_app.transfer_worker import FileFailure, publish, reconcile_publication
 from rescue_app.transfers import TransferStore, directory_identity, parse_pull
 from rescue_app.webapp import RescueServer
+
+
+class InlineApprovalTests(unittest.TestCase):
+    def test_expired_token_cannot_admit_copy(self):
+        @contextmanager
+        def verified(generation):
+            self.assertEqual(generation, 3)
+            yield
+
+        api = TransferAPI.__new__(TransferAPI)
+        api.app = Mock()
+        api.app.conn.verified = verified
+        api.lock = threading.RLock()
+        api.tabs = {"tab": {"generation": 3, "closed": False}}
+        api.reviews = {"tab": {"request": "request", "id": "review", "expires": time.monotonic() - 1}}
+        with patch.object(api, "start") as start:
+            with self.assertRaisesRegex(StaleConnection, "expired"):
+                api.confirm_mac({"generation": 3, "tab": "tab", "review": "review", "response": "yes"})
+            start.assert_not_called()
 
 
 class DurableTransferTests(unittest.TestCase):

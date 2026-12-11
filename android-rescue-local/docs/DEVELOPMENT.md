@@ -71,6 +71,8 @@ This launches the real workspace and worker path while substituting a stateful s
 
 ## Workspace comparison
 
+For issue #47, compare the two actual application checkouts with the same stateful fixtures. The issue runner uses the existing PTY timing and screenshot helpers. It requires Node, Playwright, Chromium and FFmpeg for evidence capture. See [the qualification steps](TESTING.md#issue-47-qualification).
+
 From `android-rescue-local`, use an environment with Node, Playwright, Chromium and FFmpeg available separately from the application. Unpack the approved R3.1 archive and run:
 
 ```bash

@@ -116,6 +116,8 @@ def shell_once(command: str) -> int:
         return fail("error: device offline")
     command = command.strip()
     if command.startswith("root=") and "scope-v1" in command:
+        if delay := state().get("metadata_delay"):
+            time.sleep(delay)
         root_word, words = command.split("; for p in ", 1)
         root = shlex.split(root_word)[0][5:]
         denied = set(state().get("denied", []))
@@ -133,6 +135,8 @@ def shell_once(command: str) -> int:
             size = modified = ""
             if kind == "F" and (real == root or real.startswith(root + "/")):
                 size, modified = str(p.stat().st_size), str(p.stat().st_mtime_ns)
+                if raw in state().get("unknown_sizes", []):
+                    size = ""
             sys.stdout.buffer.write(b"".join(os.fsencode(item) + b"\0"
                                              for item in ("scope-v1", kind, size, modified, real)))
         return 0
