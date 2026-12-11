@@ -119,3 +119,11 @@ Physical validation must be performed by the owner with an authorized device and
 14. Test the packaged `.command` bundle from a clean user-facing install location.
 
 Record date, device model, Android version/build, transport, host macOS version, candidate commit SHA and command/log artifacts for every physical run.
+
+## Reviewed transfer regression
+
+The stateful harness exercises the real loopback server, operation manager and worker with simulated ordinary ADB. A three-file copy holds after two committed receipts when the simulator writes the first 262,144 bytes of the third staged pull. Unplug interrupts that live child. The normal recovery must save three unique files with one copied and two reused in attempt two. The corrupted recovery must save three with two copied and one reused, preserve attempt one across application restart, refuse another verified phone, and retain the corrupted destination bytes separately. Both checks compare actual file bytes, receipt size, SHA-256 and inode, and prove that a file added after review was excluded from the immutable scope.
+
+Focused tests cover staged publication crash windows, unrelated same-byte files, destination moves, symlinks and races, durable exact reservations, fixed Mac grammar and stale queued scans. Stateful checks also exercise partial preflight, immutable review, durable source-change failures, exact Mac pull and independent tab cancellation, and D7.1 shell isolation.
+
+Physical acceptance remains open in #38. On authorized Android and macOS hardware, retest USB and local Wi-Fi loss and same-phone identity, refuse a different phone, verify both three-file recovery counts and on-disk hashes, confirm Finder reveal and no-clobber publication on a supported local filesystem, and repeat Phone Shell input and Ctrl+C isolation during a concurrent copy.

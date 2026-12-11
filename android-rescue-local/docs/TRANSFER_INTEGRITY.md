@@ -2,7 +2,7 @@
 
 Android Rescue Local uses ordinary authorized `adb pull` operations only. A live Android device is not an atomic snapshot; files can change or disappear while copying.
 
-## Integrity model
+## Legacy CLI and advanced acquisition
 
 - Copies are first written under a case-local `.staging` area and promoted into their collision-safe final path only after `adb pull` reports success and the staged file exists.
 - Promotion uses same-filesystem replacement, so operators do not see a partially written temporary file as a completed result.
@@ -12,16 +12,54 @@ Android Rescue Local uses ordinary authorized `adb pull` operations only. A live
 - Case resume is bound to device/build identity. A wrong-device resume is refused unless the operator explicitly uses the documented force option.
 - Hash manifests are generated only after final metadata is written, avoiding self-invalidating verification reports.
 
-## Operator states and progress
+### Operator states and progress
 
 Operations expose queued, preparing, running, verifying, paused, interrupted, retrying/manual-retry, completed, failed and cancelled states where the scheduler can know them. Progress is parsed from real worker output as files completed/total and percent; the application must not invent byte progress or completion when ADB does not supply it. The live device can change during a pass, so reports distinguish copied, skipped, failed and pending rows.
 
-## Retry behavior
+### Retry behavior
 
-The acquisition engine already retries failed multi-file batches individually. Operators can retry a selected terminal operation or all failed/interrupted/cancelled process operations from Operation Centre. A retry starts the operation again but SQLite verification prevents repeating files already verified as done. Targeted-fetch path manifests are retained in operation state so queued or retried fetches do not lose their selections. Permanent inaccessible-source errors are not infinitely retried automatically; the operator is shown the failure reason and decides whether to retry after correcting the cause.
+The acquisition engine retries failed multi-file batches individually. Operators can retry eligible advanced process operations from Operations. SQLite verification skips previously saved files whose receipts still match, and permanent inaccessible-source errors remain visible for operator review.
 
 ## Limits
 
 - Ordinary ADB pulls do not themselves cryptographically verify source bytes. Android Rescue therefore performs bounded best-effort source-side SHA-256 comparison through the authorized device shell when `sha256sum` is available, while retaining local SHA-256 verification for every recorded file. Source verification is scoped and does not prove a live source remained frozen outside the measured interval; see `SOURCE_VERIFICATION.md`.
 - Android metadata, permissions and filesystem behavior vary. Unsupported metadata is reported as unavailable rather than fabricated.
 - Byte-level rates and exact completion times are shown only when defensible; file counts are the primary truthful progress signal.
+
+## Reviewed workspace transfers
+
+Exact Storage and Scan selections and Quick Rescue categories use the reviewed transfer contract. Comprehensive advanced acquisition and the compatibility CLI retain the legacy acquisition path described above. A reviewed transfer never expands a directory after approval. Results and retries use the reviewed canonical entries and frozen destination even when the operator changes the draft or active case.
+
+### Review and identity
+
+Preflight uses a fresh D7.1 verified generation and the exact ADB transport ID. It limits enumeration to readable shared/external roots and the requested literal paths or categories. Alias and folder/child overlap is deduplicated by canonical file path. Scoped rows include the requested path, canonical source, root, known size or null, reviewed modification time when available, and bounded source digest when available. Missing, unreadable, empty and unsafe entries remain in the exclusion list. An enumeration error, time limit or 10,000-entry preflight cap produces an explicit partial review. The operator can approve the listed files only.
+
+One unaccepted review is current for the case-selection surface and for each Mac ADB tab. A new preflight, dismissal, destination setting change, expired token or retired generation invalidates confirmation. Review tokens expire after 30 minutes. Confirmation includes owner authorization and approval of the exact list and destination. Same-generation duplicate starts return the first attempt ID. The server records the reviewed scope, case or exact local target and first attempt before enqueue. The scheduler and the worker independently guard admission. The worker rechecks stable identity, canonical regular source and reviewed metadata at copy boundaries. A changed or unavailable source is a scoped file failure. SHA-256 observations are bounded by the existing source verification budget and Android remains live.
+
+### Journal, publication and recovery
+
+The per-user application-support `transfers.sqlite3` database is authoritative for reviewed scope, file outcomes and attempt history. It is additive to existing `.state/rescue.sqlite3` cases. The application projects successful case files and evidence into the existing storage maps and reports. An existing case can be selected after fresh review when its stored identity is complete and matches the verified phone. For older cases with insufficient identity, choose a new case. Legacy targeted workspace operations require a fresh review because they did not persist the expanded list. Compatibility CLI flags and existing case schemas remain supported.
+
+The worker pulls a single authorized file to a private spool. It checks metadata against the review, hashes the copied bytes, and compares phone hashes within the existing budget. It then stages those bytes on the destination filesystem, fsyncs and checks the stage, records the expected digest and stage inode, and publishes with a descriptor-relative no-clobber hard link. The final entry must match the recorded inode, size and digest before the receipt commits. An occupied case filename gets a collision-safe name. If a recorded case copy was changed, the worker retains the existing bytes and saves the verified repair under a collision-safe name. Any displaced bytes remain outside that file's current receipt. Exact Mac ADB pulls require the same flat filename and refuse a collision, including an occupied name during recovery. A filesystem without safe hard-link publication returns a clear failure. Symlinked destination components are refused and directory identities are checked during publication.
+
+The scheduler interrupts the affected process group on transport retirement. Reconnect verifies the phone and allows an explicit **Resume copy**. **Unpause process** resumes an already paused process and creates no attempt. Recovery verifies every claimed saved file locally by size and SHA-256, and compares the bounded phone observation when available. Missing or invalid case copies restart at byte zero. No queue entry is replayed on restart. The journal reconciles recorded publication intents against the destination inode and bytes. A verified linked file can acquire its receipt after a crash. Unlinked owned stages are discarded. An abandoned spool or hidden stage without an attributable publication record is never counted as saved. Legacy reports project case data and the Transfers view retains the precise scoped disposition and exclusions.
+
+### D7.3 API contract
+
+All routes use the existing loopback token, Host and Origin checks. IDs are opaque. Send the current verified `generation` from `GET /api/state` for device-bound requests. A generation mismatch or failed identity gate returns HTTP 409. Validation and collision refusals return HTTP 400.
+
+| Route | Request and result |
+| --- | --- |
+| `POST /api/transfers/review` | `{generation, paths: string[]}` or `{generation, categories: string[]}`. Returns `{review, generation, scope, files}` with the exact recoverable list, source phone, destination, known bytes, unknown-size count, partial flag and exclusions. |
+| `POST /api/transfers/invalidate` | `{review, generation, tab?}`. Discards a matching unaccepted review. |
+| `POST /api/transfers/start` | `{review, generation, acknowledged: true, tab?}`. Returns `{id, operation, attempt}`. A matching duplicate returns the initial operation without enqueueing another. |
+| `GET /api/transfers` | Recent transfer summaries. `?id=<id>` returns full immutable scope and ordered files, latest outcomes, receipts and all attempts. |
+| `POST /api/transfers/resume` | `{id, generation, tab?}`. Rechecks the same stable phone and local destination and starts a new durable attempt. Mac ADB recovery requires a new or current ready Mac tab on that phone. |
+| `POST /api/transfers/reveal` | `{id, seq}`. Reveals a registered saved result with its recorded inode in Finder. |
+| `POST /api/mac-adb/new` | `{generation, authorized: true}`. Returns a generation-bound tab. |
+| `POST /api/mac-adb/command` | `{tab, generation, command}`. Literal `help`, `exit`, or `pull "absolute phone file" "absolute Mac directory/"` (also `~/` directories). Pull returns a review and requires explicit start with that tab. |
+| `POST /api/mac-adb/interrupt` | `{tab, generation}`. Cancels that tab's active transfer only. |
+
+The durable transfer states are `queued`, `preparing`, `copying`, `checking`, `interrupted`, `cancelled`, `partial`, `failed` and `complete`. Each attempt exposes `copied`, `reused`, `failed` and `pending` counts. Current `unique_saved` counts each canonical source with a committed receipt once. This count is distinct from attempt totals and recorded exclusions. File outcomes carry local integrity and a separate comparison status such as `source-verified`, `source-unavailable`, `source-changed`, `locally-verified` or `verification-failed`. A limited or unavailable comparison cannot be interpreted as a successful comparison. Earlier outcomes and their receipts remain visible after failure or retry.
+
+Mac ADB supports the fixed commands above. The application chooses the executable, ADB arguments, work directory, environment and verified device. Each tab submits at most one active exact-file transfer. Output uses the same scheduler, journal and verification as case copies. Normal macOS permissions apply.

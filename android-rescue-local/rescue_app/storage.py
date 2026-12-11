@@ -1,10 +1,13 @@
 """Storage browsing and scan services for the operator workspace."""
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterable, List, Optional
@@ -49,12 +52,15 @@ class StorageService:
 
     def roots(self) -> List[Dict[str, str]]:
         try:
-            roots = self.engine.discover_storage_roots(self.adb, Path(self._temp.name), self.logger)
+            roots = self.readable_roots()
             if roots:
                 return roots
         except Exception:
             pass
         return [{"label": "primary", "remote": "/sdcard"}]
+
+    def readable_roots(self) -> List[Dict[str, str]]:
+        return self.engine.discover_storage_roots(self.adb, Path(self._temp.name), self.logger)
 
     def list_directory(self, remote: str, *, limit: int = 2000) -> List[StorageEntry]:
         errors: List[str] = []
@@ -172,3 +178,167 @@ def parent_within(root: str, current: str) -> str:
     if parent == "." or not (parent == root or parent.startswith(root.rstrip("/") + "/")):
         return root
     return parent
+
+
+def literal_phone_path(path: str) -> str:
+    if not isinstance(path, str) or not path.startswith("/") or "\0" in path or len(os.fsencode(path)) > 4096:
+        raise ValueError("Use an absolute literal phone path")
+    if any(part in {".", ".."} for part in path.split("/")):
+        raise ValueError("Phone path traversal is unavailable")
+    return "/" + "/".join(part for part in path.split("/") if part)
+
+
+def scoped_metadata(adb, engine, path):
+    """Distinguish unreadable entries from missing paths and failed probes."""
+    q = engine.shell_quote(path)
+    probe = adb.shell(
+        f"p={q}; if [ -L \"$p\" ]; then k=L; elif [ -d \"$p\" ]; then "
+        'if [ -r "$p" ] && [ -x "$p" ]; then k=D; else k=Q; fi; '
+        'elif [ -f "$p" ]; then if [ -r "$p" ]; then k=F; else k=P; fi; '
+        'elif [ -e "$p" ]; then k=O; else '
+        'case "$(LC_ALL=C ls -d -- "$p" 2>&1)" in *"Permission denied"*) k=P;; *) k=M;; esac; fi; '
+        's=$(stat -c %s "$p" 2>/dev/null); m=$(stat -c %y "$p" 2>/dev/null); '
+        "printf 'android_rescue_scope:%s|%s|%s\\n' \"$k\" \"$s\" \"$m\"",
+        timeout=10,
+    )
+    if probe.returncode or not (probe.stdout or "").startswith("android_rescue_scope:"):
+        raise RuntimeError("Phone path metadata could not be verified")
+    kind, size, modified = probe.stdout.strip().split(":", 1)[1].split("|", 2)
+    return kind, int(size) if size.isdecimal() else None, modified
+
+
+def transfer_scope(service, paths, categories, *, exact=False, limit=10000, timeout=90):
+    from .worker import CATEGORY_EXTENSIONS, NAMED_CATEGORIES
+
+    adb, engine = service.adb, service.engine
+    roots = service.readable_roots()
+    roots = sorted(roots, key=lambda row: -len(row["remote"]))
+    exclusions, found = [], {}
+    deadline = time.monotonic() + timeout
+    verifier = engine.SourceVerifier(adb, service.logger)
+    inspected = 0
+    partial = False
+    catalog_roots = set()
+
+    def within(path, base):
+        return path == base or path.startswith(base.rstrip("/") + "/")
+
+    def exclude(path, reason, detail=""):
+        exclusions.append({"path": path, "reason": reason, "detail": detail})
+
+    def inspect(path, filters=None, *, nested=False):
+        nonlocal inspected, partial
+        if inspected >= limit or time.monotonic() >= deadline:
+            partial = True
+            return
+        inspected += 1
+        try:
+            # Known aliases are resolved explicitly. A direct foreign alias is
+            # never accepted merely because it happens to point into storage.
+            alias = next((a for a in ("/sdcard", "/storage/self/primary") if within(path, a)), None)
+            base = adb.canonical_path(alias, strict=True) if alias else ""
+            logical = base + path[len(alias):] if base else path
+            allowed = next((r for r in roots if within(logical, r["remote"])), None)
+            if not allowed:
+                if not roots:
+                    partial = True
+                exclude(path, "outside-readable-roots" if roots else "no-readable-roots")
+                return
+            kind, size, modified = scoped_metadata(adb, engine, logical)
+            real = adb.canonical_path(logical, strict=True) if kind in {"F", "D", "L"} else ""
+            if real and literal_phone_path(real) != real:
+                exclude(path, "unsafe-canonical-path")
+                return
+            if kind == "L":
+                if exact or not real or not within(real, allowed["remote"]):
+                    exclude(path, "unsafe-symlink")
+                    return
+                kind, size, modified = scoped_metadata(adb, engine, real)
+            if kind == "M":
+                exclude(path, "missing")
+                return
+            if kind in {"P", "Q"}:
+                if kind == "Q":
+                    partial = True
+                exclude(path, "permission-denied")
+                return
+            if kind not in {"F", "D"}:
+                exclude(path, "not-regular")
+                return
+            if not real or not within(real, allowed["remote"]) or exact and real != logical:
+                exclude(path, "unsafe-canonical-path")
+                return
+            if kind == "D":
+                if exact:
+                    exclude(path, "exact-file-required")
+                    return
+                if nested:
+                    exclude(path, "directory-symlink")
+                    return
+                if real in catalog_roots:
+                    return
+                catalog_roots.add(real)
+                errors = []
+                quoted = engine.shell_quote(real)
+                iterator = adb._iter_nul_command(
+                    f"find {quoted} -mindepth 1 \\( -type f -o -type l \\) -print0",
+                    lambda rc, msg: errors.append(msg[:400] or f"find returned {rc}"),
+                    timeout=max(.1, deadline - time.monotonic()),
+                )
+                seen = False
+                with closing(iterator):
+                    for child in iterator:
+                        if not within(child, real) or child == real:
+                            errors.append("Unexpected path in device enumeration")
+                            continue
+                        seen = True
+                        inspect(child, filters, nested=True)
+                        if partial and (inspected >= limit or time.monotonic() >= deadline):
+                            break
+                for error in errors:
+                    partial = True
+                    exclude(path, "enumeration-incomplete", error)
+                if not seen and not errors:
+                    exclude(path, "empty")
+                return
+            if filters and PurePosixPath(real).suffix.lower().lstrip(".") not in filters:
+                return
+            if real in found:
+                return
+            observation = verifier.begin(real)
+            found[real] = {
+                "path": real, "requested_path": path, "root": allowed, "size": size,
+                "modified": modified, "review_sha256": observation.get("before"),
+                "comparison": "source-observed" if observation.get("before") else observation.get("status"),
+            }
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            partial = True
+            exclude(path, "unverified", str(exc)[:400])
+
+    for path in paths:
+        inspect(path)
+    if categories:
+        filters = {
+            ext.lower().lstrip(".")
+            for category in categories if category in CATEGORY_EXTENSIONS
+            for ext in getattr(engine, CATEGORY_EXTENSIONS[category])
+        }
+        # Explicit named categories may override the extension filter for files
+        # in those subtrees. Enumerate them first, then scan once for extensions.
+        for root in roots:
+            for category in categories:
+                for name in NAMED_CATEGORIES.get(category, []):
+                    inspect(root["remote"].rstrip("/") + "/" + name)
+        if filters:
+            for root in roots:
+                inspect(root["remote"], filters)
+        if not roots:
+            partial = True
+            exclude("", "no-readable-roots")
+        if not found:
+            exclude("", "no-category-matches")
+    if inspected >= limit or time.monotonic() >= deadline:
+        partial = True
+        exclude("", "truncated", f"Preflight exceeded its {limit}-entry or time limit")
+    return {"files": sorted(found.values(), key=lambda row: row["path"]),
+            "exclusions": exclusions, "partial": partial}

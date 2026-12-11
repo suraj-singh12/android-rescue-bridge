@@ -32,9 +32,9 @@ Open **Rescue** before acquisition or sensitive advanced exports.
 2. Choose an existing case or create a new case. A case is the unit of output, SQLite resume state, reports and verification records.
 3. Prefer narrow scoped work first when the device is unstable: targeted fetch or selective categories before broad acquisition.
 
-**Quick Rescue** starts a comprehensive best-effort acquisition. Optional checkboxes control APKs, run-as app data, provider exports, bugreport and local hash manifest generation. Sensitive exports are not implicit.
+**Quick Rescue** reviews selected categories before starting a copy. Categories include photos, videos, audio, documents, downloads, app media and backups/archives.
 
-**Selective Rescue** offers prioritized categories: photos, videos, audio, documents, downloads, app media and backups/archives. These operations run independently and can be monitored or cancelled in Operations.
+**Advanced acquisition** retains the comprehensive workflow. The operator chooses optional APKs, run-as app data, provider exports, bugreport and local hash manifest generation.
 
 ## 3. Storage browsing
 
@@ -43,7 +43,7 @@ Open **Storage** for shallow, lazy browsing of readable device storage.
 - Breadcrumbs show the current location. Parent navigation is confined to the storage root.
 - Rows can be filtered and sorted by name, type, size or modified time when metadata is available.
 - Very large directories are capped in the browser so the interface remains usable. Use Scan & Search for deeper discovery.
-- Select specific files or folders and fetch them when broad acquisition is unnecessary.
+- Select specific files or folders and choose **Review selected**. To paste an exact path, use the path field and choose **Review this path**.
 - A row error means that entry's metadata or accessibility could not be established; it is not silently treated as a successful copy.
 
 Directory metadata is gathered with ordinary shell commands and batched where supported. Android filesystem permissions still decide what is visible.
@@ -66,7 +66,7 @@ Open **Operations** to monitor independent work.
 
 - Operations can run concurrently within the configured worker bound.
 - Pause/resume is available only where the operation type supports it. Cancellation terminates the selected operation's process group, not unrelated jobs or terminals.
-- Failed, interrupted or cancelled process operations can be retried after the cause is corrected. Retry starts the operation again, but verified completed files are skipped rather than copied again.
+- Use **Resume copy** in Transfers after an interrupted reviewed copy. Advanced worker operations retain their existing retry control in Operations.
 - Output is bounded in the UI; consult reports/logs for complete evidence.
 - Closing the workspace browser does not by itself prove a subprocess stopped. Use operation state and process cleanup evidence.
 
@@ -120,7 +120,7 @@ If an operation is interrupted or fails:
 
 1. Read the failure reason in Operations and reports.
 2. Correct the cause: reconnect/authorize the device, free disk space, narrow the selection or resolve a permission issue.
-3. Retry the operation or resume the case.
+3. Resume the reviewed copy in Transfers or retry an eligible advanced operation in Operations.
 4. Android Rescue skips only files whose local size and SHA-256 match the recorded integrity state. Missing, modified, corrupt or unverified files are copied again.
 5. Treat `verification-failed` files as untrusted until recopied and verified.
 
@@ -141,3 +141,11 @@ Completion never means every possible phone byte was recovered. Check pending/er
 ## 12. If something goes wrong
 
 Use `TROUBLESHOOTING.md` for concrete recovery steps. Do not repeatedly start broad jobs against a failing device; reduce scope, preserve what is already copied and diagnose the connection first.
+
+## Review and recover a copy
+
+Choose Quick Rescue categories or an exact Storage or Scan selection. Review the phone, expanded files, Mac destination and any exclusions. Confirm permission and choose **Start copy**. The Transfers view shows the committed file outcomes and every attempt.
+
+After reconnecting the original verified phone, choose **Resume copy** on the interrupted transfer. The workspace checks saved copies and starts any incomplete file from the beginning. Choose a new review to change the selection or destination. **Unpause process** in Operations is for an already paused process.
+
+To pull one exact file to an existing Mac folder, open **Mac ADB** and authorize a tab for the connected phone. Enter a literal command such as `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"`, then review and approve it. The result appears in Transfers. Ctrl+C in the command field affects only that tab's active copy. See [transfer integrity and recovery](TRANSFER_INTEGRITY.md).

@@ -16,6 +16,7 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | `rescue_app/operations.py` | Bounded concurrent operation scheduler, cancellation/pause support, process-group supervision, output backpressure and operation journal |
 | `rescue_app/terminal.py` | Independent PTY-backed shells with scrollback, command history/search support, Ctrl-C isolation, resizing and safe host rendering |
 | `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
+| `rescue_app/transfer_api.py`, `transfers.py`, `transfer_worker.py` | Reviewed scope, durable attempts/receipts and no-clobber publication on the existing scheduler |
 | `rescue_app/storage.py` | ADB storage browsing, shallow listing, batched metadata, incremental scanning and cancellation-friendly result streaming |
 | `rescue_app/webapp.py` / `rescue_app/web_ui.py` | Loopback-only token-protected workspace API and embedded offline browser UI |
 | `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |
@@ -44,7 +45,7 @@ The server binds to `127.0.0.1`, uses a random per-launch token, validates loopb
 
 Substantial acquisitions run in isolated worker subprocesses. The scheduler bounds concurrent workers, tracks queued/running/completed/failed/cancelled states, captures bounded output and writes a crash-safe journal. Cancellation targets the selected process group only. Completed operations are not restored as interrupted after clean shutdown; genuinely interrupted operations remain truthful and retryable.
 
-Targeted-fetch path manifests are retained in operation state so queued/retried operations preserve the operator's exact selections. A retry starts the operation again, but file state prevents already verified completed files from being copied again.
+Reviewed workspace copies persist a canonical expanded list and the accepted device/destination before queueing. A separate per-user SQLite journal owns reviewed outcomes and attempts. Explicit same-phone recovery rechecks individual receipts and never re-expands the draft. [Transfer contracts and API](docs/TRANSFER_INTEGRITY.md).
 
 Independent terminals are separate PTY processes rather than operation workers. Ctrl-C affects only the foreground command in that shell.
 
@@ -60,7 +61,7 @@ Recursive scans stream results incrementally, expose time-to-first-result/durati
 
 Storage transfers group paths by local parent and copy up to 32 files per ADB invocation. Failed batches retry individually. Collision-renamed basenames use exact destination pulls. SQLite's case-insensitive destination lookup handles common filename case collisions by adding a stable source-path-derived suffix; exact evidence remains in remote-to-local mappings.
 
-Transfers use a `.staging` area and atomic promotion into final case paths. On resume, done rows are skipped only when the local file matches its saved size and SHA-256. Missing, modified, corrupt or legacy unverified files are recopied. Resume is file-level, not byte-offset continuation and not synchronization of a mirror.
+Legacy CLI and advanced acquisition use a `.staging` area and atomic promotion into final case paths. Reviewed copies use a private spool and destination-filesystem staging with no-clobber publication. On resume, done rows are skipped only when the local file matches its saved size and SHA-256. Missing, modified, corrupt or legacy unverified files are recopied. Resume is file-level, not byte-offset continuation and not synchronization of a mirror.
 
 ## Source and local verification
 

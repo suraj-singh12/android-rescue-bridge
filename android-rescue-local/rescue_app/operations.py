@@ -30,11 +30,12 @@ class OperationState(str, Enum):
     INTERRUPTED = "interrupted"
     RETRYING = "retrying"
     FAILED = "failed"
+    PARTIAL = "partial"
     CANCELLED = "cancelled"
 
 
 ACTIVE_STATES = {OperationState.QUEUED, OperationState.PREPARING, OperationState.RUNNING, OperationState.PAUSED, OperationState.RETRYING, OperationState.VERIFYING}
-TERMINAL_STATES = {OperationState.COMPLETED, OperationState.FAILED, OperationState.CANCELLED, OperationState.INTERRUPTED}
+TERMINAL_STATES = {OperationState.COMPLETED, OperationState.FAILED, OperationState.PARTIAL, OperationState.CANCELLED, OperationState.INTERRUPTED}
 
 
 @dataclass
@@ -133,9 +134,12 @@ class OperationManager:
         env: Optional[Dict[str, str]] = None,
         initial_progress: Optional[Dict[str, object]] = None,
         connection_generation: Optional[int] = None,
+        operation_id: Optional[str] = None,
     ) -> Operation:
         op = Operation(kind=kind, device_serial=device_serial, description=description, case_path=case_path,
                        connection_generation=connection_generation)
+        if operation_id:
+            op.id = operation_id
         op.env_overlay = dict(env or {})
         op.progress.update(initial_progress or {})
         with self._wake:
@@ -411,6 +415,8 @@ class OperationManager:
                 op.error = op.error or "Cancelled by operator"
             elif rc == 0:
                 op.state = OperationState.COMPLETED
+            elif rc == 2 and op.kind == "reviewed-transfer":
+                op.state = OperationState.PARTIAL
             else:
                 op.state = OperationState.FAILED
                 op.error = op.error or f"Process exited with status {rc}"
