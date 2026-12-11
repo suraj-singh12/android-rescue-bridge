@@ -22,12 +22,14 @@ function addTab(id, kind, values) {
 function updatePhoneTabs(rows) {
   for (const row of rows) {
     let tab = tabs.get(row.id);
+    const device = connection.devices?.find(item => item.serial === row.serial);
     if (!tab) tab = addTab(row.id, "phone", {
-      device: model(connection.devices.find(device => device.serial === row.serial) || { serial: row.serial }),
+      device: model(device || { serial: row.serial }),
       serial: row.serial, generation: row.connection_generation,
     });
     if (ready() && row.connection_generation === generation() && row.serial === selectedDevice.serial) {
       tab.identity = identityKey(selectedDevice.identity);
+      tab.device = model(selectedDevice);
     }
     tab.state = row.state;
     tab.error = row.error;

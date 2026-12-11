@@ -337,6 +337,7 @@ async function auditCompact(browser, base, current) {
   try {
     await both("Files");
     await right.locator(".filename, .file-button").first().waitFor();
+    assert(!(await right.locator("#message").textContent()).includes("Cannot read properties"));
     await pair("files");
     await both("Go to path");
     await pair("go-to-path");
