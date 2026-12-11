@@ -66,11 +66,12 @@ async function beginReview(selection, back) {
           $("content").querySelector("h1")?.focus({ preventScroll: true });
         return;
       }
-      paintScan();
       if (["failed", "cancelled"].includes(result.state)) {
         if (reviewing()) renderContent();
+        paintScan();
         return;
       }
+      paintScan();
       await new Promise(resolve => setTimeout(resolve, 350));
     }
   } catch (error) {
