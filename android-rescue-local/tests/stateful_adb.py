@@ -130,6 +130,8 @@ def shell_once(command: str) -> int:
             for raw in shlex.split(words):
                 p = host_path(raw)
                 kind = "D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M"
+                if 'k=P;' in command and raw in state().get("denied", []):
+                    kind = "P"
                 if p.exists():
                     size = str(p.stat().st_size)
                     modified = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(p.stat().st_mtime))
@@ -454,21 +456,30 @@ def main(argv: list[str]) -> int:
         pass
     if argv[:1] == ["start-server"] or argv[:1] == ["kill-server"]:
         return 0
+    current = state()
+    serial = current.get("endpoint") or SERIAL
     if argv[:2] == ["devices", "-l"]:
         if connected():
             print("List of devices attached")
-            print(f"{SERIAL} device product:statefulsim model:Rescue_Simulator device:statefulsim transport_id:{state().get('transport_id', 1)}")
+            print(f"{serial} device product:statefulsim model:Rescue_Simulator device:statefulsim transport_id:{current.get('transport_id', 1)}")
+            if current.get("second_device"):
+                print("SIMULATOR-002 device product:statefulsim model:Other_Android device:statefulsim transport_id:99")
         elif state().get("visible", True):
             print("List of devices attached")
             print(f"{SERIAL} unauthorized transport_id:1")
         else:
             print("List of devices attached")
         return 0
+    if argv[:1] == ["pair"] and current.get("pairing_address") == (argv[1] if len(argv) > 1 else None):
+        if sys.stdin.readline().strip() != "123456":
+            return fail("Incorrect synthetic pairing code")
+        print("Successfully paired")
+        return 0
     if argv and argv[0] in {"connect", "disconnect", "pair"}:
         print("connected" if argv[0] != "disconnect" else "disconnected")
         return 0
     if len(argv) >= 2 and argv[0] in {"-s", "-t"}:
-        target = SERIAL if argv[0] == "-s" else str(state().get("transport_id", 1))
+        target = serial if argv[0] == "-s" else str(current.get("transport_id", 1))
         if argv[1] != target:
             return fail(f"error: device '{argv[1]}' not found")
         argv = argv[2:]

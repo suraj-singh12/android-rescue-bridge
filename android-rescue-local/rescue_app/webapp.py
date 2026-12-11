@@ -417,6 +417,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(html.encode(), ctype="text/html; charset=utf-8")
             elif path == "/api/state":
                 self.json(self.app.state())
+            elif path == "/api/storage/folder":
+                generation = int(qs.get("generation", [""])[0])
+                with self.app.conn.verified(generation) as binding:
+                    service = self.app.storage(binding)
+                try:
+                    payload = service.workspace_folder(qs.get("path", [""])[0])
+                finally:
+                    service.close()
+                with self.app.conn.verified(generation):
+                    pass
+                self.json(payload)
             elif path == "/api/storage/roots":
                 service = self.app.storage()
                 roots = [r.get("remote") or r.get("path") for r in service.roots()]
@@ -498,7 +509,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/worker":
                 self.json(app.submit_worker(str(data.get("action")), data.get("extra") or []))
             elif path == "/api/scan/start":
-                self.json(app.start_scan(str(data.get("path") or "/sdcard")))
+                remote = str(data.get("path") or "/sdcard")
+                if "generation" in data:
+                    generation = data["generation"]
+                    if type(generation) is not int:
+                        raise ValueError("A verified connection generation is required")
+                    with app.conn.verified(generation) as binding:
+                        result = app._start_scan(binding, remote)
+                else:
+                    result = app.start_scan(remote)
+                self.json(result)
             elif path == "/api/scan/cancel":
                 app.cancel_scan(); self.json({"ok": True})
             elif path in ("/api/operation/cancel", "/api/operation/pause", "/api/operation/resume", "/api/operation/retry"):

@@ -18,7 +18,7 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
 | `rescue_app/transfer_api.py`, `transfers.py`, `transfer_worker.py` | Reviewed scope, durable attempts/receipts and no-clobber publication on the existing scheduler |
 | `rescue_app/storage.py` | ADB storage browsing, shallow listing, batched metadata, incremental scanning and cancellation-friendly result streaming |
-| `rescue_app/webapp.py` / `rescue_app/web_ui.py` | Loopback-only token-protected workspace API and embedded offline browser UI |
+| `rescue_app/webapp.py` / `rescue_app/web_ui.py` / `rescue_app/ui/` | Loopback API and locally bundled Basic and Power workspace |
 | `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |
 | `StateDB` | SQLite WAL state for storage files, app artifacts, integrity and verification metadata |
 | Discovery/selection/acquisition functions | Find readable roots, index paths, register exact destinations, copy files/APKs/app archives/providers/metadata/diagnostics |
@@ -31,6 +31,10 @@ Python uses only the standard library. External executables are `adb` and option
 The initial Tkinter shell was abandoned after deviceless macOS inspection showed Tk text content failing to render even in a minimal reproduction. The replacement is a standard-library loopback web application: Python owns state and privileged subprocess work; the browser is only a rendering/control surface.
 
 The server binds to `127.0.0.1`, uses a random per-launch token, validates loopback Host/Origin values and does not expose ADB to the network. It is not a relay. Closing a browser tab does not inherently stop worker processes; authoritative lifecycle state is in the operation manager.
+
+### Basic and Power workspace
+
+Basic presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and per-tab input and layout state. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
 
 ## Connection and identity flow
 

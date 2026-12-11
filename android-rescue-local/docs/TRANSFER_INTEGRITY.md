@@ -50,12 +50,12 @@ All routes use the existing loopback token, Host and Origin checks. IDs are opaq
 
 | Route | Request and result |
 | --- | --- |
-| `POST /api/transfers/review` | `{generation, paths: string[]}` or `{generation, categories: string[]}`. Returns `{review, generation, scope, files}` with the exact recoverable list, source phone, destination, known bytes, unknown-size count, partial flag and exclusions. |
+| `POST /api/transfers/review` | `{generation, paths: string[]}` or `{generation, categories: string[]}`. An optional absolute or `~/` `destination` selects a new case under that folder for this review only. Returns `{review, generation, scope, files}` with the exact recoverable list, source phone, destination, known bytes, unknown-size count, partial flag and exclusions. |
 | `POST /api/transfers/invalidate` | `{review, generation, tab?}`. Discards a matching unaccepted review. |
 | `POST /api/transfers/start` | `{review, generation, acknowledged: true, tab?}`. Returns `{id, operation, attempt}`. A matching duplicate returns the initial operation without enqueueing another. |
 | `GET /api/transfers` | Recent transfer summaries. `?id=<id>` returns full immutable scope and ordered files, latest outcomes, receipts and all attempts. |
 | `POST /api/transfers/resume` | `{id, generation, tab?}`. Rechecks the same stable phone and local destination and starts a new durable attempt. Mac ADB recovery requires a new or current ready Mac tab on that phone. |
-| `POST /api/transfers/reveal` | `{id, seq}`. Reveals a registered saved result with its recorded inode in Finder. |
+| `POST /api/transfers/reveal` | `{id, seq}` reveals a registered saved file with its recorded inode. `{id}` opens the registered case folder when the transfer has saved files. |
 | `POST /api/mac-adb/new` | `{generation, authorized: true}`. Returns a generation-bound tab. |
 | `POST /api/mac-adb/command` | `{tab, generation, command}`. Literal `help`, `exit`, or `pull "absolute phone file" "absolute Mac directory/"` (also `~/` directories). Pull returns a review and requires explicit start with that tab. |
 | `POST /api/mac-adb/interrupt` | `{tab, generation}`. Cancels that tab's active transfer only. |

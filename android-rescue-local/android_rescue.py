@@ -351,7 +351,7 @@ class Adb:
         except ValueError:
             return None
 
-    def metadata_batch(self, paths: Sequence[str]) -> List[Tuple[str, Optional[int], str]]:
+    def metadata_batch(self, paths: Sequence[str], *, readable: bool = False) -> List[Tuple[str, Optional[int], str]]:
         """Return `(kind, size, modified)` for paths using one shell round trip per batch.
 
         Unit separators preserve whitespace-significant names because paths are not
@@ -360,9 +360,12 @@ class Adb:
         if not paths:
             return []
         words = " ".join(shell_quote(p) for p in paths)
+        access = ('if [ "$k" = D ] && { [ ! -r "$p" ] || [ ! -x "$p" ]; }; then k=P; '
+                  'elif [ "$k" = F ] && [ ! -r "$p" ]; then k=P; fi; ') if readable else ""
         script = (
             "for p in " + words + "; do "
             'if [ -d "$p" ]; then k=D; elif [ -f "$p" ]; then k=F; elif [ -e "$p" ]; then k=O; else k=M; fi; '
+            + access +
             's=$(stat -c %s "$p" 2>/dev/null); m=$(stat -c %y "$p" 2>/dev/null); '
             "printf '\\036%s\\036%s\\036%s' \"$k\" \"$s\" \"$m\"; "
             "done"
