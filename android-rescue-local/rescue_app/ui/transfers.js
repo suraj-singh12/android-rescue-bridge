@@ -124,9 +124,8 @@ const excludeLabel = reason => ({
   "scan-stopped": "Scan stopped", "source-changed": "Changed since discovery",
 })[reason] || reason;
 
-function pageControls(key, total, length, act = "review-page") {
+function pageControls(key, total, length, act = "review-page", offset = reviewOffsets[key]) {
   if (total <= 50) return "";
-  const offset = act === "report-page" ? reportOffset : reviewOffsets[key];
   return `<div class="list-paging"><span>${number.format(offset + 1)}–${number.format(offset + length)} of ${number.format(total)}</span>
     ${button("Previous page", act, { value: key + ":" + (offset - 50), key: key + "-previous", disabled: offset === 0, style: "text" })}
     ${button("Next page", act, { value: key + ":" + (offset + 50), key: key + "-next", disabled: offset + length >= total, style: "text" })}</div>`;
@@ -357,7 +356,7 @@ function report(job, section, page, attempt) {
       ${section === "attempt" ? `<h3>Files recorded in attempt ${attempt}</h3>` : ""}
       ${page.rows.length ? `<ul class="${details ? "review-file-list" : "report-files"}">${page.rows
         .map(file => details ? excludedRow(file) : reportFile(file, job, section === "attempt")).join("")}</ul>` : "<p>No files recorded in this view.</p>"}
-      ${pageControls(active, page.total, page.rows.length, "report-page")}</div>
+      ${pageControls(active, page.total, page.rows.length, "report-page", page.offset)}</div>
     <details class="report-history" data-keep-open="report-history"${section === "attempt" ? " open" : ""}>
       <summary>Attempt history · ${job.attempts.length}</summary>
       <ul class="attempt-list">${job.attempts.map(attempt => `<li>
