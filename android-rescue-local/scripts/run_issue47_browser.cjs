@@ -576,7 +576,7 @@ async function auditRecovery(browser, base, current) {
       const accepted = await f.request("/api/transfers/start", { generation, review: preflight.json.review, acknowledged: true });
       assert.equal(accepted.code, 200);
       await click(pages[i], "Transfers");
-      await pages[i].locator('[data-value="' + accepted.json.id + '"][data-act="show-job"]').click();
+      await pages[i].locator('#content [data-value="' + accepted.json.id + '"][data-act="show-job"]').click();
       const marker = path.join(f.phone, "copy-checkpoint.json");
       await until(() => fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker)),
         bytes => bytes?.file === "c.bin" && bytes.bytes < bytes.size, "interruption checkpoint");
