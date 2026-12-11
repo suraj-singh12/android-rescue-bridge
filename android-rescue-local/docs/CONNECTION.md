@@ -26,6 +26,8 @@ stateDiagram-v2
     device_mismatch --> connecting: explicit selection or original identity returns
 ```
 
+Preflight releases the connection lock during device enumeration and cancels the scanner on generation retirement. Each Phone Shell remains attached to the verified transport that created it. Retired raw output is available only under the original session generation. See [terminal lifecycle](OPERATIONS_TERMINAL.md#terminal-disconnection-rule).
+
 Readiness requires a selected authorized row, a numeric ADB transport ID, a bounded shell response on that exact transport, and nonempty, non-placeholder hardware serial, build fingerprint and model. Automatic return requires exact equality of those three identity fields with the selected device’s last verified identity. Model, build and a reused network address supply insufficient identity on their own. An explicit **Connect** can establish a different target after fresh verification. A phone that cannot supply the required identity remains unavailable, including after explicit selection. Use current Android platform-tools that expose transport IDs.
 
 ## First-time USB flow

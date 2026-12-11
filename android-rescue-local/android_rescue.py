@@ -31,6 +31,7 @@ import json
 import os
 import re
 import select
+import selectors
 import shlex
 import shutil
 import signal
@@ -65,7 +66,7 @@ AUDIO_EXTENSIONS = {
 }
 DOCUMENT_EXTENSIONS = {
     ".pdf", ".txt", ".rtf", ".md", ".csv", ".tsv", ".doc", ".docx",
-    ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+    ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".odf", ".odg", ".odb",
     ".pages", ".numbers", ".key", ".epub", ".mobi", ".html", ".htm",
     ".xml", ".json", ".yaml", ".yml", ".tex", ".log",
 }
@@ -257,6 +258,7 @@ class Adb:
         self.serial = serial
         self.logger = logger
         self.transport_id = transport_id
+        self.cancel_event = None
 
     @property
     def prefix(self) -> List[str]:
@@ -274,6 +276,28 @@ class Adb:
         check: bool = False,
     ) -> subprocess.CompletedProcess:
         cmd = self.prefix + list(args)
+        if self.cancel_event is not None:
+            if not capture:
+                raise ValueError("Cancellable ADB probes require captured output")
+            deadline = time.monotonic() + timeout if timeout is not None else float("inf")
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text) as proc:
+                try:
+                    while not self.cancel_event.is_set():
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(cmd, timeout)
+                        try:
+                            out, err = proc.communicate(timeout=min(remaining, 0.1))
+                        except subprocess.TimeoutExpired:
+                            continue
+                        result = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+                        if check:
+                            result.check_returncode()
+                        return result
+                    raise InterruptedError("Device scan cancelled")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
         kwargs = {
             "timeout": timeout,
             "text": text,
@@ -483,6 +507,54 @@ class Adb:
         cmd = f"find {shell_quote(remote)} -mindepth 1 -maxdepth 1 -print0"
         yield from self._iter_nul_command(cmd, error_sink)
 
+    def stream_shell(self, command, cancel, *, timeout=30, idle=30):
+        """Yield binary stdout with bounded diagnostics and cancellable ADB waits.
+
+        Shell v2 with no PTY preserves NULs and separates stderr and exit status.
+        The deadline may be disabled for traversal, where inactivity is the limit.
+        """
+        if cancel.is_set():
+            return
+        with subprocess.Popen(self.prefix + ["shell", "-T", command], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc, selectors.DefaultSelector() as selector:
+            last = started = time.monotonic()
+            error = bytearray()
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            selector.register(proc.stderr, selectors.EVENT_READ)
+            try:
+                while not cancel.is_set():
+                    now = time.monotonic()
+                    if now - last > idle or (timeout is not None and now - started > timeout):
+                        raise TimeoutError("Device command stopped making progress or exceeded its per-command timeout")
+                    if not selector.get_map() and proc.poll() is not None:
+                        if proc.returncode or error:
+                            raise RuntimeError(error.decode("utf-8", "replace").strip() or
+                                               f"ADB shell returned {proc.returncode}")
+                        return
+                    for key, _ in selector.select(0.1):
+                        data = os.read(key.fileobj.fileno(), 32768)
+                        if not data:
+                            selector.unregister(key.fileobj)
+                        else:
+                            last = time.monotonic()
+                            if key.fileobj is proc.stdout:
+                                yield data
+                                # Consumer processing is outside subprocess inactivity.
+                                last = time.monotonic()
+                            else:
+                                error.extend(data[:max(0, 1024 - len(error))])
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=0.5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+
+
+_UNMEASURED = object()
+
 
 class SourceVerifier:
     """Bounded best-effort source hashing through ordinary shell-visible sha256sum.
@@ -524,23 +596,25 @@ class SourceVerifier:
             return None, "sha256sum output was not a SHA-256 digest"
         return digest, ""
 
-    def begin(self, remote: str) -> Dict[str, object]:
+    def begin(self, remote: str, *, known_size=_UNMEASURED) -> Dict[str, object]:
         if not self.supported():
             return {"status": "source-unavailable", "detail": "sha256sum is not available in the device shell"}
         if self.used >= self.max_files:
             return {"status": "locally-verified", "detail": f"outside source-verification file budget ({self.max_files} per pass)"}
-        try:
-            size = self.adb.file_size(remote)
-        except Exception:
-            size = None
+        size = known_size
+        if size is _UNMEASURED:
+            try:
+                size = self.adb.file_size(remote)
+            except Exception:
+                size = None
         if size is None:
             return {"status": "source-unavailable", "detail": "source file size was not readable before copying"}
         if size > self.max_bytes:
             return {"status": "locally-verified", "detail": f"outside source-verification size scope ({human_bytes(self.max_bytes)} maximum)"}
+        self.used += 1
         before, error = self.remote_sha256(remote, size)
         if before is None:
             return {"status": "source-unavailable", "detail": f"source hash unavailable before copy: {error[:180]}"}
-        self.used += 1
         return {"pending": True, "before": before, "size": size}
 
     def finish(self, state: Dict[str, object], remote: str, local: Path) -> Dict[str, Optional[str]]:

@@ -9,9 +9,11 @@ class FakeAdb:
     def __init__(self, paths):
         self.paths = list(paths)
 
-    def iter_find(self, remote, kind, sink):
+    def stream_shell(self, command, cancel, *, timeout):
         for path in self.paths:
-            yield path
+            if cancel.is_set():
+                return
+            yield path.encode() + b"\0"
 
     def iter_shallow(self, remote, sink):
         yield from self.paths
@@ -27,6 +29,8 @@ class WorkspaceTests(unittest.TestCase):
     def service(self, paths):
         svc = object.__new__(StorageService)
         svc.adb = FakeAdb(paths)
+        from rescue_app.backend import load_engine
+        svc.engine = load_engine()
         return svc
 
     def test_embedded_workspace_contains_required_operator_surfaces(self):
@@ -116,8 +120,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn('data-value="${escape(value)}"', INDEX_HTML)
 
     def test_terminal_workspace_retains_the_native_prompt_and_pty_routes(self):
-        for text in ("api/terminal/resize", "Search output", "Clear command history", "Split view", "ResizeObserver",
-                     "command_history", 'id="direct-command"', "api/mac-adb/command", 'data-form="terminal-command"'):
+        for text in ("api/terminal/resize", "api/terminal/output", "Search output", "Clear recorded command history",
+                     "Split view", "ResizeObserver", "new Terminal(", 'id="direct-command"', "api/mac-adb/command",
+                     'data-form="terminal-command"'):
             self.assertIn(text, INDEX_HTML)
         import rescue_app.webapp as webapp
         from pathlib import Path

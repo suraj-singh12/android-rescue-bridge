@@ -104,13 +104,13 @@ function replace(id, html) {
     [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = node.querySelector("[data-rescue-scroll]");
   const scrollTop = scroll?.scrollTop;
-  const openDetails = [...node.querySelectorAll("details[data-keep-open][open]")].map(item => item.dataset.keepOpen);
+  const details = [...node.querySelectorAll("details[data-keep-open]")].map(item => [item.dataset.keepOpen, item.open]);
   node.innerHTML = html;
   const nextScroll = node.querySelector("[data-rescue-scroll]");
   if (scroll && nextScroll?.dataset.rescueScroll === scroll.dataset.rescueScroll) nextScroll.scrollTop = scrollTop;
-  for (const name of openDetails) {
+  for (const [name, open] of details) {
     const item = node.querySelector(`details[data-keep-open="${CSS.escape(name)}"]`);
-    if (item) item.open = true;
+    if (item) item.open = open;
   }
   current.set(id, html);
   if (key && focusKey(key) && cursor) document.activeElement.setSelectionRange(...cursor);
@@ -140,12 +140,7 @@ function render() {
   $("skip-workspace").href = power() ? "#terminal-toolbar" : "#content";
   $("navigation").hidden = $("content").hidden = $("active-copy").hidden = power();
   $("workbench").classList.toggle("dock-open", !power() && drawer);
-  const transport = selectedDevice?.connection_kind === "wireless" ? "Wi-Fi" : "USB";
-  const active = power() && transfers.find(job => liveTransfer.has(job.state));
-  const status = (ready() ? transport + " connected" : connectionStatus()) +
-    (active ? ` · ${active.unique_saved}/${totalFiles(active)} saved` : "");
-  replace("connection-status", `<span class="connection-dot ${ready() ? "online" : ""}"></span>
-    <span class="connection-label" title="${escape(status)}">${escape(selectedDevice ? model(selectedDevice) + " · " : "")}${escape(status)}</span>`);
+  renderConnectionBadge();
   replace("utilities", `<div class="basic-utilities">${button("Terminal", "terminal-toggle", {
     glyph: "terminal", style: "utility", attrs: `aria-expanded="${drawer}" aria-controls="terminal"`
   })}</div><div class="mode-switch" role="group" aria-label="Workspace mode">${["basic", "power"].map(name =>
@@ -157,11 +152,25 @@ function render() {
       attrs: route === name ? 'aria-current="page"' : ""
     })).join("") + button("Tools", "tools", { glyph: "tools", style: "text tools-button" }));
     replace("active-copy", activeStrip());
-    replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
+    renderContent();
+  }
+  paintScan();
+  renderTerminal();
+}
+
+function renderConnectionBadge() {
+  const transport = selectedDevice?.connection_kind === "wireless" ? "Wi-Fi" : "USB";
+  const active = power() && transfers.find(job => liveTransfer.has(job.state));
+  const status = (ready() ? transport + " connected" : connectionStatus()) +
+    (active ? ` · ${active.unique_saved}/${totalFiles(active)} saved` : "");
+  replace("connection-status", `<span class="connection-dot ${ready() ? "online" : ""}"></span>
+    <span class="connection-label" title="${escape(status)}">${escape(selectedDevice ? model(selectedDevice) + " · " : "")}${escape(status)}</span>`);
+}
+
+function renderContent() {
+  if (!power()) replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
       step === "review" ? reviewView() : step === "choose" && ready() ? categoriesView() :
       step === "job" ? jobView(shownJob()) : connectionView());
-  }
-  renderTerminal();
 }
 
 const model = row => row?.identity?.["ro.product.model"] || row?.model?.replaceAll("_", " ") || row?.serial || "Android phone";
@@ -236,7 +245,6 @@ function deviceOptions(rows) {
 }
 
 function navigate(next, nextStep = "connect") {
-  if (route !== next || step !== nextStep) cancelReview();
   route = next;
   step = nextStep;
   render();
@@ -275,7 +283,7 @@ function showModal(title, description, body, kind = "", wide = false) {
 }
 
 function dismissModal(restore = true) {
-  if (modal === "mac-review") cancelReview();
+  if (modal === "mac-review") cancelMacReview();
   modal = null;
   $("dialog").close();
   if (restore && modalReturn?.isConnected && modalReturn.getClientRects().length) modalReturn.focus();
@@ -287,11 +295,11 @@ function fail(error) {
   else announce(error.message);
 }
 
+let stateSignature = "";
 async function tick() {
-  if (ticking) return;
-  ticking = true;
-  try {
-    const [next, results, shells] = await Promise.all([api("/api/state"), api("/api/transfers"), api("/api/terminal/list")]);
+  if (ticking) return ticking;
+  ticking = (async () => {
+    const next = await api("/api/state?compact=1");
     const previous = generation();
     connection = next;
     selectedDevice = next.devices.find(row => row.serial === next.selected_serial && row.identity?.["ro.serialno"]);
@@ -299,23 +307,46 @@ async function tick() {
       const key = ready() ? identityKey(selectedDevice.identity) : "";
       if (key && selectedIdentity !== key && step !== "job") step = "connect";
       if (key) selectedIdentity = key;
-      if (review && review.generation !== generation()) {
-        if (modal === "mac-review") dismissModal();
-        else cancelReview();
+      if (macCandidate && macCandidate.generation !== generation()) dismissModal();
+      if ((review || scanning) && (review || scanning).generation !== generation()) {
+        cancelReview();
+        if (step === "review") step = "connect";
         announce("Phone connection changed. Review the current selection again.");
       }
       if (draft().search?.generation !== generation()) draft().search = null;
     }
-    updatePhoneTabs(shells.sessions);
-    transfers = results.transfers;
-    await updateJobDetails();
-    await updateSearch();
-    await updateMacResults();
-    render();
+    updatePhoneTabs([]);
+    const signature = JSON.stringify([next.state, next.detail, next.devices, next.selected_serial,
+      next.settings, next.connection_generation]);
+    if (signature !== stateSignature) {
+      stateSignature = signature;
+      render();
+    } else if (step === "job" && route === "rescue") renderContent();
     if (route === "browse" && ready()) ensureFolder();
+  })().catch(error => announce(error.message)).finally(() => { ticking = false; });
+  return ticking;
+}
+
+let transferPolling = false, transferSignature = "";
+async function pollTransfers() {
+  if (transferPolling) return;
+  transferPolling = true;
+  try {
+    const { transfers: rows } = await api("/api/transfers?compact=1");
+    const signature = JSON.stringify(rows);
+    if (transferSignature === signature) return;
+    transferSignature = signature;
+    transfers = rows;
+    requestAnimationFrame(() => {
+      if (!power()) replace("active-copy", activeStrip());
+      if (route === "history" || (route === "rescue" && step === "job")) renderContent();
+      if (power()) renderConnectionBadge();
+    });
+    updateJobDetails().then(renderContent).catch(fail);
+    updateMacResults().then(renderTerminal).catch(fail);
   } catch (error) {
     announce(error.message);
-  } finally { ticking = false; }
+  } finally { transferPolling = false; }
 }
 
 document.addEventListener("click", async event => {

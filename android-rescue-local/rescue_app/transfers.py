@@ -150,6 +150,8 @@ class TransferStore:
         self.path = path
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -174,6 +176,8 @@ class TransferStore:
                     result TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(job,number,seq),
                     FOREIGN KEY(job,number) REFERENCES attempts(job,number)
                 );
+                CREATE INDEX IF NOT EXISTS transfer_file_status ON files(job,status);
+                CREATE INDEX IF NOT EXISTS transfer_outcome_status ON outcomes(job,number,status);
             """)
 
     @contextmanager
@@ -245,13 +249,34 @@ class TransferStore:
             db.execute("UPDATE attempts SET state='cancelled',detail=? WHERE operation=? AND state='interrupted'",
                        (detail, operation))
 
-    def file_rows(self, job):
-        with self.db() as db:
-            return [{
-                "seq": row["seq"], "spec": json.loads(row["spec"]),
+    @staticmethod
+    def file_record(row):
+        return {"seq": row["seq"], "spec": json.loads(row["spec"]),
                 "current": json.loads(row["current"] or "null"),
-                "publication": json.loads(row["publication"] or "null"),
-            } for row in db.execute("SELECT * FROM files WHERE job=? ORDER BY seq", (job,))]
+                "publication": json.loads(row["publication"] or "null")}
+
+    def file_row(self, job, seq):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM files WHERE job=? AND seq=?", (job, seq)).fetchone()
+            if row is None:
+                raise ValueError("Unknown transfer file")
+            return self.file_record(row)
+
+    def file_rows(self, job):
+        return list(self.iter_file_rows(job))
+
+    def iter_file_rows(self, job, *, staged_only=False):
+        after = -1
+        while True:
+            where = " AND publication IS NOT NULL" if staged_only else ""
+            with self.db() as db:
+                page = list(db.execute(f"SELECT * FROM files WHERE job=? AND seq>?{where} ORDER BY seq LIMIT 100",
+                                       (job, after)))
+            if not page:
+                return
+            for row in page:
+                yield self.file_record(row)
+            after = page[-1]["seq"]
 
     def publication(self, job, seq, reservation):
         with self.db(write=True) as db:
@@ -272,7 +297,24 @@ class TransferStore:
     def counts(results):
         return {key: results.get(key, 0) for key in ("copied", "reused", "failed", "pending")}
 
-    def job(self, job, *, include_files=True):
+    def job_page(self, job, section, offset=0):
+        if offset < 0 or section not in {"files", "exclusions", "coverage"}:
+            raise ValueError("Invalid transfer page")
+        if section != "files":
+            scope = self.spec(job)
+            if scope is None:
+                raise ValueError("Unknown transfer")
+            rows = scope.get(section, [])
+            return {"rows": rows[offset:offset + 50], "offset": offset, "total": len(rows)}
+        with self.db() as db:
+            total = db.execute("SELECT COUNT(*) FROM files WHERE job=?", (job,)).fetchone()[0]
+            rows = [{"seq": row["seq"], **json.loads(row["spec"]),
+                     "result": json.loads(row["current"] or '{"status":"pending"}')}
+                    for row in db.execute(
+                        "SELECT seq,spec,current FROM files WHERE job=? AND seq>=? ORDER BY seq LIMIT 50", (job, offset))]
+        return {"rows": rows, "offset": offset, "total": total}
+
+    def job(self, job, *, include_files=True, compact=False, listing=False):
         with self.db() as db:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
             if not row:
@@ -280,7 +322,8 @@ class TransferStore:
             scope = json.loads(row["scope"])
             current = self.counts(dict(db.execute("SELECT status,COUNT(*) FROM files WHERE job=? GROUP BY status", (job,))))
             total = sum(current.values())
-            attempts = [dict(a) for a in db.execute("SELECT * FROM attempts WHERE job=? ORDER BY number", (job,))]
+            order = "DESC LIMIT 1" if listing else "ASC"
+            attempts = [dict(a) for a in db.execute(f"SELECT * FROM attempts WHERE job=? ORDER BY number {order}", (job,))]
             for attempt in attempts:
                 key = (job, attempt["number"])
                 counts = self.counts(dict(db.execute(
@@ -292,6 +335,14 @@ class TransferStore:
                         "SELECT seq,result FROM outcomes WHERE job=? AND number=? ORDER BY seq", key)]
             files = [{"seq": f["seq"], **json.loads(f["spec"]), "result": json.loads(f["current"] or '{"status":"pending"}')}
                      for f in db.execute("SELECT seq,spec,current FROM files WHERE job=? ORDER BY seq", (job,))] if include_files else None
+            verification = None
+            if compact and not listing and attempts[-1]["state"] not in ACTIVE:
+                verification = {}
+                for entry in db.execute("SELECT current FROM files WHERE job=? AND current IS NOT NULL", (job,)):
+                    result = json.loads(entry["current"])
+                    for key in (result.get("comparison"), result.get("local_integrity")):
+                        if key:
+                            verification[key] = verification.get(key, 0) + 1
         payload = {
             "id": job, "scope": scope, "created": row["created"], "attempts": attempts,
             "state": attempts[-1]["state"], "unique_saved": current["copied"] + current["reused"],
@@ -299,9 +350,13 @@ class TransferStore:
         }
         if include_files:
             payload["files"] = files
+        if compact:
+            payload["scope"] = {key: scope[key] for key in ("mode", "device", "identity", "destination", "partial")}
+            payload["coverage"] = len(scope.get("coverage", []))
+            payload["verification"] = verification
         return payload
 
-    def list(self):
+    def list(self, *, compact=False):
         with self.db() as db:
             ids = [row["id"] for row in db.execute("SELECT id FROM jobs ORDER BY created DESC LIMIT 50")]
-        return [self.job(job, include_files=False) for job in ids]
+        return [self.job(job, include_files=False, compact=compact, listing=compact) for job in ids]

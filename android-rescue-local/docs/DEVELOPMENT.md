@@ -131,3 +131,5 @@ The bundle is unsigned and unnotarized. Do not claim store/distribution readines
 - Terminal bytes/resizing: `rescue_app/terminal.py`; remember output may be incremental UTF-8 and must be decoded safely.
 - Case database: `.state/rescue.sqlite3` inside an output case. Do not inspect or commit real personal cases.
 - Transfer verification: `android_rescue.py` integrity tables, `.staging` directories and `docs/SOURCE_VERIFICATION.md`.
+
+The issue #45 comparison runs both the accepted and candidate checkouts against the same synthetic fixture. See [testing](TESTING.md#issue-45-qualification) for reproduction and [terminal dependencies](TERMINAL_DEPENDENCIES.md) for vendoring. The launcher and bundled app use the vendored files through the existing `rescue_app` packaging step.

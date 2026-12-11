@@ -23,7 +23,7 @@ from typing import Any, Dict, Optional
 
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
-from .terminal import TerminalManager
+from .terminal import SESSION_LIMIT, TerminalManager, TerminalState
 from .storage import StorageService, literal_phone_path
 from .transfer_api import TransferAPI
 from .transfers import directory_path, open_dir
@@ -78,6 +78,7 @@ class RescueServer:
     def _connection_changed(self, event):
         if event.retired_generation is not None:
             self.terms.disconnect_generation(event.retired_generation)
+            self.transfers.cancel_scope(event.retired_generation, detail="Phone connection changed during the scan")
             self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
 
     def _refresh_worker_case_paths(self) -> None:
@@ -89,7 +90,14 @@ class RescueServer:
                     op.case_path = "case:" + json.loads(line[6:].strip())
                     break
 
-    def state(self) -> Dict[str, Any]:
+    def state(self, *, compact=False) -> Dict[str, Any]:
+        if compact:
+            return {
+                **self.conn.snapshot(),
+                "settings": self.settings,
+                "operations": [{"id": op.id, "state": op.state.value, "connection_generation": op.connection_generation}
+                               for op in self.ops.list() if op.kind == "reviewed-transfer"],
+            }
         self._refresh_worker_case_paths()
         return {
             **self.conn.snapshot(),
@@ -205,8 +213,10 @@ class RescueServer:
         with self.conn.verified() as binding:
             return self._start_scan(binding, remote)
 
-    def _start_scan(self, binding, remote: str):
+    def _start_scan(self, binding, remote: str, query=None):
         remote = literal_phone_path(remote)
+        if query is not None and (not isinstance(query, str) or not query.strip() or len(query) > 512):
+            raise ValueError("Use a file name filter up to 512 characters")
         if self.scan_operation and self.scan_operation.state in {OperationState.QUEUED, OperationState.RUNNING, OperationState.PREPARING}:
             raise ValueError("A scan is already active")
         self.scan_rows = []
@@ -220,20 +230,31 @@ class RescueServer:
                 if cancel_event.is_set():
                     return
             service = self.storage(binding)
+            service.adb.cancel_event = cancel_event
+            matched, stored_bytes = 0, 0
+            folded = query.casefold() if query is not None else None
+            last_update = 0.0
 
             def progress(message, payload):
+                nonlocal matched, stored_bytes, last_update
                 batch = payload.get("batch") or []
                 if batch:
                     with self.lock:
-                        self.scan_rows.extend(batch)
-                        if len(self.scan_rows) > 10000:
-                            del self.scan_rows[10000:]
+                        for row in batch:
+                            if folded is not None and folded not in row.rsplit("/", 1)[-1].casefold():
+                                continue
+                            matched += 1
+                            if (folded is None and len(self.scan_rows) >= 10000) or stored_bytes >= 32 * 1024 * 1024:
+                                continue
+                            self.scan_rows.append(row)
+                            stored_bytes += len(os.fsencode(row)) + 128
                 count = int(payload.get("files") or 0)
-                try:
+                now = time.monotonic()
+                self.scan_stats = {"files": count, "matches": matched}
+                if now - last_update >= 0.25:
                     operation_progress(message, {"files": count})
-                except Exception:
-                    pass
-                self.scan_status = f"{message}: {count} files"
+                    self.scan_status = f"{message}: {count} files"
+                    last_update = now
 
             try:
                 canonical = service.adb.canonical_path(remote, strict=True)
@@ -243,7 +264,7 @@ class RescueServer:
                 result = service.scan_files(canonical, cancel=cancel_event, progress=progress)
                 complete = bool(result.get("complete"))
                 count = int(result.get("files") or 0)
-                self.scan_stats = dict(result)
+                self.scan_stats = {**result, "matches": matched}
                 self.scan_status = ("Complete: " if complete else "Partial or interrupted: ") + f"{count} files"
                 errors = result.get("errors") or []
                 if errors and not complete:
@@ -256,12 +277,12 @@ class RescueServer:
         self.scan_operation = op
         return {"id": op.id}
 
-    def cancel_scan(self):
-        if self.scan_operation:
+    def cancel_scan(self, operation=None):
+        if self.scan_operation and (operation is None or self.scan_operation.id == operation):
             self.ops.cancel(self.scan_operation.id)
 
-    def terminal_payload(self):
-        return {"sessions": [session.snapshot() for session in self.terms.list()]}
+    def terminal_payload(self, *, transcript=True):
+        return {"sessions": [session.snapshot(transcript=transcript) for session in self.terms.list()]}
 
     def retry_operation(self, op_id):
         with self.transfers.lock, self.conn.verified() as binding:
@@ -366,24 +387,26 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def authorized(self) -> bool:
-        host = (self.headers.get("Host") or "").split("@")[-1].lower()
+        host = (self.headers.get("Host") or "").lower()
         host_name = host.rsplit(":", 1)[0].strip("[]") if ":" in host else host
         if host_name not in {"127.0.0.1", "localhost", "::1"}:
             return False
         origin = self.headers.get("Origin") or ""
         if origin:
-            origin_host = urllib.parse.urlsplit(origin).hostname or ""
-            if origin_host.lower() not in {"127.0.0.1", "localhost", "::1"}:
+            if origin.lower() != "http://" + host:
                 return False
         if self.headers.get("X-Rescue-Token") == self.server.token:  # type: ignore[attr-defined]
             return True
         qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         return qs.get("token", [""])[0] == self.server.token  # type: ignore[attr-defined]
 
-    def send(self, data: bytes, status=200, ctype="text/plain; charset=utf-8"):
+    def send(self, data: bytes, status=200, ctype="text/plain; charset=utf-8", headers=()):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -394,11 +417,11 @@ class Handler(BaseHTTPRequestHandler):
     def error(self, exc: Exception):
         self.json({"error": str(exc)}, 400)
 
-    def body(self) -> Dict[str, Any]:
+    def body(self, limit=2 * 1024 * 1024) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
         if not length:
             return {}
-        if length < 0 or length > 2 * 1024 * 1024:
+        if length < 0 or length > limit:
             raise ValueError("Request is outside the local workspace size limit")
         data = json.loads(self.rfile.read(length).decode("utf-8"))
         if not isinstance(data, dict):
@@ -413,10 +436,20 @@ class Handler(BaseHTTPRequestHandler):
             path = urllib.parse.urlsplit(self.path).path
             qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if path in ("/", "/index.html"):
-                html = INDEX_HTML.replace("__RESCUE_TOKEN__", json.dumps(self.server.token), 1)  # type: ignore[attr-defined]
-                self.send(html.encode(), ctype="text/html; charset=utf-8")
+                nonce = secrets.token_urlsafe(24)
+                html = INDEX_HTML.replace("__RESCUE_NONCE__", nonce)
+                html = html.replace("__RESCUE_TOKEN__", json.dumps(self.server.token), 1)  # type: ignore[attr-defined]
+                policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+                          "connect-src 'self'; img-src data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+                self.send(html.encode(), ctype="text/html; charset=utf-8",
+                          headers=(("Content-Security-Policy", policy), ("Referrer-Policy", "no-referrer")))
             elif path == "/api/state":
-                self.json(self.app.state())
+                self.json(self.app.state(compact=qs.get("compact") == ["1"]))
+            elif path == "/api/operations":
+                self.app._refresh_worker_case_paths()
+                self.json({"operations": [op.public_dict() for op in self.app.ops.list()]})
+            elif path == "/api/cases":
+                self.json({"cases": self.app.cases()})
             elif path == "/api/storage/folder":
                 generation = int(qs.get("generation", [""])[0])
                 with self.app.conn.verified(generation) as binding:
@@ -445,15 +478,46 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"entries": [e.__dict__ for e in entries], "partial": partial})
             elif path == "/api/scan/results":
                 with self.app.lock:
-                    rows = list(self.app.scan_rows)
+                    paged = "offset" in qs
+                    offset = int(qs.get("offset", ["0"])[0])
+                    if offset < 0:
+                        raise ValueError("Invalid search page")
+                    listed = len(self.app.scan_rows)
+                    rows = self.app.scan_rows[offset:offset + 100] if paged else list(self.app.scan_rows)
+                    op = self.app.scan_operation
                 self.json({"rows": rows, "status": self.app.scan_status, "stats": self.app.scan_stats,
-                           "generation": self.app.scan_generation})
+                           "generation": self.app.scan_generation, "listed": listed,
+                           "operation": op.id if op else None, "running": bool(op and op.state in ACTIVE_STATES)})
+            elif path == "/api/scan/export":
+                generation = int(qs.get("generation", ["-1"])[0])
+                with self.app.lock, self.app.conn.verified(generation):
+                    op = self.app.scan_operation
+                    if not op or op.id != qs.get("id", [""])[0] or self.app.scan_generation != generation:
+                        raise StaleConnection("Search has changed. Open the current results")
+                    rows = list(self.app.scan_rows)
+                self.send("\n".join(rows).encode("utf-8", "backslashreplace"))
             elif path == "/api/terminal/list":
-                self.json(self.app.terminal_payload())
+                self.json(self.app.terminal_payload(transcript=qs.get("summary") != ["1"]))
+            elif path == "/api/terminal/transcript":
+                session = self.app.terms.sessions.get(qs.get("id", [""])[0])
+                if session is None or str(session.generation) != qs.get("generation", [""])[0]:
+                    raise StaleConnection("Phone Shell transcript does not match its session generation")
+                self.json(session.snapshot())
             elif path == "/api/transfers":
                 self.app.transfers.sync()
                 job = qs.get("id", [""])[0]
-                self.json(self.app.transfers.store.job(job) if job else {"transfers": self.app.transfers.store.list()})
+                compact = qs.get("compact") == ["1"]
+                section = qs.get("section", [""])[0]
+                if job and section:
+                    self.json(self.app.transfers.store.job_page(job, section, int(qs.get("offset", ["0"])[0])))
+                elif job:
+                    self.json(self.app.transfers.store.job(job, include_files=not compact, compact=compact))
+                else:
+                    self.json({"transfers": self.app.transfers.store.list(compact=compact)})
+            elif path == "/api/preflight":
+                self.json(self.app.transfers.preflight_status(
+                    qs.get("id", [""])[0], int(qs.get("generation", ["-1"])[0]),
+                    offset=int(qs.get("offset", ["0"])[0]), section=qs.get("section", [None])[0]))
             elif path == "/api/terminal/search":
                 session_id = qs.get("id", [""])[0]
                 query = qs.get("q", [""])[0]
@@ -464,6 +528,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(self.app.redact_diagnostics(self.app.diagnostics()).encode())
             else:
                 self.send(b"Not found", 404)
+        except StaleConnection as exc:
+            self.json({"error": str(exc)}, 409)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception as exc:
             self.error(exc)
 
@@ -473,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(b"Forbidden", 403)
                 return
             path = urllib.parse.urlsplit(self.path).path
-            data = self.body()
+            data = self.body(128 * 1024 if path.startswith("/api/terminal/") else 2 * 1024 * 1024)
             app = self.app
             if path == "/api/scan_devices":
                 app.conn.scan(verify_active=True)
@@ -491,6 +559,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"ok": True})
             elif path == "/api/transfers/review":
                 self.json(app.transfers.review(data))
+            elif path == "/api/preflight/start":
+                self.json(app.transfers.start_preflight(data), 202)
             elif path == "/api/transfers/start":
                 self.json(app.transfers.start(data))
             elif path == "/api/transfers/invalidate":
@@ -515,12 +585,12 @@ class Handler(BaseHTTPRequestHandler):
                     if type(generation) is not int:
                         raise ValueError("A verified connection generation is required")
                     with app.conn.verified(generation) as binding:
-                        result = app._start_scan(binding, remote)
+                        result = app._start_scan(binding, remote, data.get("query"))
                 else:
                     result = app.start_scan(remote)
                 self.json(result)
             elif path == "/api/scan/cancel":
-                app.cancel_scan(); self.json({"ok": True})
+                app.cancel_scan(data.get("id")); self.json({"ok": True})
             elif path in ("/api/operation/cancel", "/api/operation/pause", "/api/operation/resume", "/api/operation/retry"):
                 opid = str(data.get("id") or "")
                 if path.endswith("cancel"):
@@ -536,6 +606,20 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     ok = app.retry_operation(opid)
                 self.json({"ok": ok}, 200 if ok else 400)
+            elif path == "/api/terminal/output":
+                cursors = data.get("cursors")
+                if not isinstance(cursors, list) or not 0 < len(cursors) <= SESSION_LIMIT or any(
+                    not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                    or type(row.get("generation")) is not int or type(row.get("offset")) is not int
+                    or row["offset"] < 0 or row.get("state") not in {state.value for state in TerminalState}
+                    for row in cursors
+                ):
+                    raise ValueError("Invalid Phone Shell output cursors")
+                rows = app.terms.poll_output(cursors)
+                if rows is None:
+                    self.json({"error": "Too many concurrent Phone Shell output requests"}, 429)
+                else:
+                    self.json({"sessions": rows})
             elif path in {"/api/terminal/new", "/api/terminal/input", "/api/terminal/interrupt", "/api/terminal/resize"}:
                 generation = data.get("generation")
                 if type(generation) is not int:
@@ -552,7 +636,10 @@ class Handler(BaseHTTPRequestHandler):
                         result = {"id": session.id, "connection_generation": binding.generation}
                     else:
                         if path.endswith("/input"):
-                            ok = app.terms.write(session_id, str(data.get("data") or ""), generation)
+                            payload = data.get("data")
+                            if not isinstance(payload, str) or len(payload.encode("utf-8")) > 16 * 1024:
+                                raise ValueError("Phone Shell input exceeds the 16 KiB request limit")
+                            ok = app.terms.write(session_id, payload, generation)
                         elif path.endswith("/interrupt"):
                             ok = app.terms.interrupt(session_id, generation)
                         else:
@@ -564,6 +651,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(result)
             elif path == "/api/terminal/close":
                 ok = app.terms.close_session(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
+            elif path == "/api/terminal/remove":
+                ok = app.terms.remove_session(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/terminal/clear_history":
                 ok = app.terms.clear_history(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/settings":
@@ -571,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
                     previous = app.transfers.settings_key()
                     app.settings.update({k: v for k, v in data.items() if k in {"output_dir", "case_name", "max_workers", "active_case"}})
                     if previous != app.transfers.settings_key():
-                        app.transfers.reviews.pop(None, None)
+                        app.transfers.cancel_scope(detail="Destination changed during the scan")
                     save_json(SETTINGS_PATH, app.settings)
                 self.json({"ok": True})
             elif path == "/api/open_case":
@@ -592,6 +681,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(b"Not found", 404)
         except StaleConnection as exc:
             self.json({"error": str(exc)}, 409)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception as exc:
             self.error(exc)
 

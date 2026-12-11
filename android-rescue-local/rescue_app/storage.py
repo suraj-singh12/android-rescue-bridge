@@ -1,6 +1,7 @@
 """Storage browsing and scan services for the operator workspace."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -61,6 +62,20 @@ class StorageService:
 
     def readable_roots(self) -> List[Dict[str, str]]:
         return self.engine.discover_storage_roots(self.adb, Path(self._temp.name), self.logger)
+
+    def unavailable_roots(self, roots):
+        probes = json.loads((Path(self._temp.name) / "metadata" / "storage_root_probe.json").read_text())
+        available_users = {str(root["user_id"]) for root in roots if root["kind"] == "emulated"}
+        reported_users = set()
+        for item in probes:
+            if item["readable"]:
+                continue
+            if item["kind"] == "emulated":
+                user = str(item["user_id"])
+                if user in available_users or user in reported_users:
+                    continue
+                reported_users.add(user)
+            yield item["candidate"]
 
     def list_directory(self, remote: str, *, limit: int = 2000, workspace_status=None) -> List[StorageEntry]:
         errors: List[str] = []
@@ -150,14 +165,11 @@ class StorageService:
     ) -> Dict[str, object]:
         """Incrementally scan files while honouring cancellation between entries."""
         errors: List[str] = []
-        def sink(rc: int, err: str) -> None:
-            if rc or err:
-                errors.append(err or f"scan command returned {rc}")
         count = 0
         batch: List[str] = []
         started = time.monotonic()
         first_result_at: Optional[float] = None
-        iterator = self.adb.iter_find(remote, "f", sink)
+        iterator = nul_fields(self.adb, f"find {self.engine.shell_quote(remote)} -type f -print0", cancel, timeout=None)
         try:
             for path in iterator:
                 if cancel.is_set():
@@ -178,6 +190,8 @@ class StorageService:
                 progress("Scanning", {"files": count, "batch": list(batch), "partial": True, "time_to_first_result": first_result_at})
         except Exception as exc:
             errors.append(str(exc))
+        finally:
+            iterator.close()
         complete = not errors and not cancel.is_set()
         progress(
             "Scan complete" if complete else "Scan incomplete",
@@ -190,7 +204,8 @@ class StorageService:
                 "time_to_first_result": first_result_at,
             },
         )
-        return {"files": count, "complete": complete, "errors": errors, "duration": time.monotonic() - started}
+        return {"files": count, "complete": complete, "cancelled": cancel.is_set(),
+                "errors": errors, "duration": time.monotonic() - started}
 
 
 def parent_within(root: str, current: str) -> str:
@@ -231,138 +246,287 @@ def scoped_metadata(adb, engine, path):
     return kind, int(size) if size.isdecimal() else None, modified
 
 
-def transfer_scope(service, paths, categories, *, exact=False, limit=10000, timeout=90):
+# Review preflight has a byte budget for retained evidence, independent of the
+# number of entries walked or elapsed time. Unmatched names are never retained.
+SCOPE_EVIDENCE_BYTES = 64 * 1024 * 1024
+
+
+def nul_fields(adb, command, cancel, *, timeout=30):
+    tail = b""
+    with closing(adb.stream_shell(command, cancel, timeout=timeout)) as chunks:
+        for data in chunks:
+            records = (tail + data).split(b"\0")
+            tail = records.pop()
+            if len(tail) > 8192:
+                raise RuntimeError("Device returned an oversized discovery record")
+            for record in records:
+                yield os.fsdecode(record)
+    if tail and not cancel.is_set():
+        raise RuntimeError("Device returned an incomplete discovery record")
+
+
+def candidate_metadata(adb, engine, paths, root, cancel):
+    # Positional result records need no filename escaping. A sentinel preserves
+    # paths ending in a newline through shell command substitution.
+    words = " ".join(engine.shell_quote(path) for path in paths)
+    command = (
+        "root=" + engine.shell_quote(root) + "; for p in " + words + "; do "
+        'r=; s=; m=; if [ -L "$p" ]; then k=L; '
+        'elif [ -d "$p" ]; then if [ -r "$p" ] && [ -x "$p" ]; then k=D; else k=Q; fi; '
+        'elif [ -f "$p" ]; then if [ -r "$p" ]; then k=F; else k=P; fi; '
+        'elif [ -e "$p" ]; then k=O; else '
+        'case "$(LC_ALL=C ls -d -- "$p" 2>&1)" in *"Permission denied"*) k=P;; *) k=M;; esac; fi; '
+        'case "$k" in F|D|L) r=$(readlink -f "$p" 2>/dev/null && printf .) || r=; '
+        'r=${r%?}; r=${r%?};; esac; '
+        'case "$r" in "$root"|"$root"/*) if [ "$k" = F ]; then '
+        'v=$(stat -c "%s|%y" "$r" 2>/dev/null); case "$v" in *"|"*) s=${v%%|*}; m=${v#*|};; esac; '
+        'fi;; esac; printf "scope-v1\\000%s\\000%s\\000%s\\000%s\\000" "$k" "$s" "$m" "$r"; done'
+    )
+    rows = list(nul_fields(adb, command, cancel))
+    if cancel.is_set():
+        return []
+    if len(rows) != 5 * len(paths) or any(
+        rows[i] != "scope-v1" or rows[i + 1] not in {"F", "D", "L", "P", "Q", "M", "O"}
+        for i in range(0, len(rows), 5)
+    ):
+        raise RuntimeError("Device returned incomplete candidate metadata")
+    results = []
+    for index in range(0, len(rows), 5):
+        _, kind, size, modified, real = rows[index:index + 5]
+        results.append((kind, int(size) if size.isdecimal() else None, modified, real))
+    return results
+
+
+def walk_candidates(adb, engine, root, cancel, *, typed):
+    quoted = engine.shell_quote(root)
+    # Fast path tags links in one physical walk. Some Toybox releases lack
+    # batched -exec. The compatibility path walks files and links separately.
+    if typed:
+        command = (f"find {quoted} -mindepth 1 -type f -print0 -o -type l -exec "
+                   """sh -c 'printf "L%s\\000" "$@"' sh {} +""")
+        for record in nul_fields(adb, command, cancel, timeout=None):
+            yield record.removeprefix("L"), record.startswith("L")
+    else:
+        for kind in ("f", "l"):
+            command = f"find {quoted} -mindepth 1 -type {kind} -print0"
+            for record in nul_fields(adb, command, cancel, timeout=None):
+                yield record, kind == "l"
+
+
+def transfer_scope(service, paths, categories, *, exact=False, cancel=None, progress=None):
     from .worker import CATEGORY_EXTENSIONS, NAMED_CATEGORIES
 
+    cancel = cancel or threading.Event()
+    progress = progress or (lambda _status: None)
     adb, engine = service.adb, service.engine
-    roots = service.readable_roots()
-    roots = sorted(roots, key=lambda row: -len(row["remote"]))
-    exclusions, found = [], {}
-    deadline = time.monotonic() + timeout
+    adb.cancel_event = cancel
+    started = time.monotonic()
+    status = dict(phase="Checking readable storage", examined=0, matches=0, known_bytes=0,
+                  unknown_sizes=0, location="", roots_checked=0, exclusions=0, coverage=0)
+    exclusions, gaps, found, aliases, walked = [], [], {}, {}, {}
+    evidence = 0
+    typed = None
+    sent_at = 0.0
     verifier = engine.SourceVerifier(adb, service.logger)
-    inspected = 0
-    partial = False
-    catalog_roots = set()
+
+    def publish(phase=None, *, force=False):
+        nonlocal sent_at
+        now = time.monotonic()
+        if phase:
+            status["phase"] = phase
+        if force or now - sent_at >= 0.2:
+            progress({**status, "elapsed": now - started})
+            sent_at = now
 
     def within(path, base):
         return path == base or path.startswith(base.rstrip("/") + "/")
 
+    def reserve(row):
+        nonlocal evidence
+        evidence += len(json.dumps(row, ensure_ascii=True)) + 512
+        if evidence > SCOPE_EVIDENCE_BYTES:
+            raise OverflowError("Review reached the local evidence memory budget")
+
     def exclude(path, reason, detail=""):
-        exclusions.append({"path": path, "reason": reason, "detail": detail})
+        row = {"path": path, "reason": reason, "detail": detail}
+        reserve(row)
+        exclusions.append(row)
+        status["exclusions"] += 1
 
-    def inspect(path, filters=None, *, nested=False):
-        nonlocal inspected, partial
-        if inspected >= limit or time.monotonic() >= deadline:
-            partial = True
+    def gap(path, reason, detail=""):
+        row = {"path": path, "reason": reason, "detail": detail}
+        reserve(row)
+        gaps.append(row)
+        status["coverage"] += 1
+
+    def matches(path, filters):
+        return filters is None or PurePosixPath(path).suffix.lower() in filters
+
+    def verify(items, allowed, filters, *, nested=False):
+        if not items or cancel.is_set():
             return
-        inspected += 1
+        root = allowed["remote"]
+        publish("Verifying files")
         try:
-            # Known aliases are resolved explicitly. A direct foreign alias is
-            # never accepted merely because it happens to point into storage.
-            alias = next((a for a in ("/sdcard", "/storage/self/primary") if within(path, a)), None)
-            base = adb.canonical_path(alias, strict=True) if alias else ""
-            logical = base + path[len(alias):] if base else path
-            allowed = next((r for r in roots if within(logical, r["remote"])), None)
-            if not allowed:
-                if not roots:
-                    partial = True
-                exclude(path, "outside-readable-roots" if roots else "no-readable-roots")
+            rows = candidate_metadata(adb, engine, [logical for _, logical in items], root, cancel)
+        except (RuntimeError, TimeoutError) as exc:
+            if cancel.is_set():
                 return
-            kind, size, modified = scoped_metadata(adb, engine, logical)
-            real = adb.canonical_path(logical, strict=True) if kind in {"F", "D", "L"} else ""
-            if real and literal_phone_path(real) != real:
-                exclude(path, "unsafe-canonical-path")
+            if nested:
+                gap(str(PurePosixPath(items[0][0]).parent), "metadata-incomplete", str(exc)[:400])
                 return
+            # Compatibility for a limited shell. The same strict checks are
+            # applied; an unverifiable batch of discovered files is reported.
+            rows = []
+            for _, logical in items:
+                kind, size, modified = scoped_metadata(adb, engine, logical)
+                real = adb.canonical_path(logical, strict=True) if kind in {"F", "D", "L"} else ""
+                rows.append((kind, size, modified, real))
+        targets = list(dict.fromkeys(real for kind, _, _, real in rows if kind == "L" and not exact
+                                     and real and within(real, root) and literal_phone_path(real) == real))
+        resolved = dict(zip(targets, candidate_metadata(adb, engine, targets, root, cancel))) if targets else {}
+        for (path, logical), (kind, size, modified, real) in zip(items, rows):
+            if cancel.is_set():
+                break
+            if kind in {"F", "D", "L"} and (not real or literal_phone_path(real) != real or not within(real, root)
+                                          or exact and real != logical):
+                exclude(path, "unsafe-symlink" if kind == "L" else "unsafe-canonical-path")
+                continue
             if kind == "L":
-                if exact or not real or not within(real, allowed["remote"]):
-                    exclude(path, "unsafe-symlink")
-                    return
-                kind, size, modified = scoped_metadata(adb, engine, real)
-            if kind == "M":
-                exclude(path, "missing")
-                return
-            if kind in {"P", "Q"}:
-                if kind == "Q":
-                    partial = True
-                exclude(path, "permission-denied")
-                return
-            if kind not in {"F", "D"}:
-                exclude(path, "not-regular")
-                return
-            if not real or not within(real, allowed["remote"]) or exact and real != logical:
-                exclude(path, "unsafe-canonical-path")
-                return
-            if kind == "D":
                 if exact:
-                    exclude(path, "exact-file-required")
-                    return
-                if nested:
-                    exclude(path, "directory-symlink")
-                    return
-                if real in catalog_roots:
-                    return
-                catalog_roots.add(real)
-                errors = []
-                quoted = engine.shell_quote(real)
-                iterator = adb._iter_nul_command(
-                    f"find {quoted} -mindepth 1 \\( -type f -o -type l \\) -print0",
-                    lambda rc, msg: errors.append(msg[:400] or f"find returned {rc}"),
-                    timeout=max(.1, deadline - time.monotonic()),
-                )
-                seen = False
-                with closing(iterator):
-                    for child in iterator:
-                        if not within(child, real) or child == real:
-                            errors.append("Unexpected path in device enumeration")
-                            continue
-                        seen = True
-                        inspect(child, filters, nested=True)
-                        if partial and (inspected >= limit or time.monotonic() >= deadline):
-                            break
-                for error in errors:
-                    partial = True
-                    exclude(path, "enumeration-incomplete", error)
-                if not seen and not errors:
-                    exclude(path, "empty")
-                return
-            if filters and PurePosixPath(real).suffix.lower().lstrip(".") not in filters:
-                return
-            if real in found:
-                return
-            observation = verifier.begin(real)
-            found[real] = {
-                "path": real, "requested_path": path, "root": allowed, "size": size,
-                "modified": modified, "review_sha256": observation.get("before"),
-                "comparison": "source-observed" if observation.get("before") else observation.get("status"),
-            }
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            partial = True
-            exclude(path, "unverified", str(exc)[:400])
+                    exclude(path, "unsafe-symlink")
+                    continue
+                if real not in resolved:
+                    break
+                kind, size, modified, observed = resolved[real]
+                if kind in {"F", "D", "L"} and (observed != real or kind == "L"):
+                    exclude(path, "unsafe-symlink")
+                    continue
+            if kind in {"P", "Q"}:
+                exclude(path, "permission-denied")
+                if kind == "Q":
+                    gap(path, "enumeration-incomplete", "Folder could not be read")
+            elif kind == "M":
+                exclude(path, "missing")
+            elif kind == "D":
+                if exact or nested:
+                    exclude(path, "exact-file-required" if exact else "directory-symlink")
+                else:
+                    walk(path, real, allowed, filters)
+            elif kind != "F":
+                exclude(path, "not-regular")
+            elif matches(real, filters) and real not in found:
+                if verifier.used < verifier.max_files and size is not None and size <= verifier.max_bytes:
+                    publish("Checking source hashes")
+                observation = verifier.begin(real, known_size=size)
+                item = {"path": real, "requested_path": path, "root": allowed, "size": size,
+                        "modified": modified, "review_sha256": observation.get("before"),
+                        "comparison": "source-observed" if observation.get("before") else observation.get("status")}
+                reserve(item)
+                found[real] = item
+                status["matches"] += 1
+                status["known_bytes"] += size or 0
+                status["unknown_sizes"] += size is None
+                publish("Verifying files")
 
-    for path in paths:
-        inspect(path)
-    if categories:
-        filters = {
-            ext.lower().lstrip(".")
-            for category in categories if category in CATEGORY_EXTENSIONS
-            for ext in getattr(engine, CATEGORY_EXTENSIONS[category])
-        }
-        # Explicit named categories may override the extension filter for files
-        # in those subtrees. Enumerate them first, then scan once for extensions.
-        for root in roots:
-            for category in categories:
-                for name in NAMED_CATEGORIES.get(category, []):
-                    inspect(root["remote"].rstrip("/") + "/" + name)
-        if filters:
+    def walk(path, real, allowed, filters):
+        nonlocal typed
+        if any(key == allowed["remote"] and within(real, previous)
+               and (old_filters is None or filters is not None and old_filters >= filters)
+               for (key, previous), old_filters in walked.items()):
+            return
+        status["location"] = real
+        publish("Enumerating shared storage", force=True)
+        if typed is None:
+            # Exercise the exact Toybox syntax on the root alone.
+            try:
+                probe = f"find {engine.shell_quote(real)} -maxdepth 0 -type d -print0 -o -type l -exec echo {{}} +"
+                typed = list(nul_fields(adb, probe, cancel)) == [real]
+            except (RuntimeError, TimeoutError):
+                typed = False
+        batch = []
+        batch_bytes = 0
+        seen = False
+        failed = False
+        try:
+            with closing(walk_candidates(adb, engine, real, cancel, typed=typed)) as iterator:
+                for child, link in iterator:
+                    if cancel.is_set():
+                        break
+                    status["examined"] += 1
+                    if status["examined"] % 64 == 1:
+                        status["location"] = str(PurePosixPath(child).parent)
+                        publish("Enumerating shared storage")
+                    if child == real or not within(child, real) or literal_phone_path(child) != child:
+                        raise RuntimeError("Unexpected path in device enumeration")
+                    seen = True
+                    if not link and not matches(child, filters):
+                        continue
+                    if child in found and not link:
+                        continue
+                    batch.append((child, child))
+                    batch_bytes += len(os.fsencode(child)) * 4 + 4
+                    if len(batch) >= 100 or batch_bytes >= 16000:
+                        verify(batch, allowed, filters, nested=True)
+                        batch.clear()
+                        batch_bytes = 0
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            if not cancel.is_set():
+                gap(path, "enumeration-incomplete", str(exc)[:400])
+            failed = True
+        verify(batch, allowed, filters, nested=True)
+        if not failed and not cancel.is_set():
+            if not seen:
+                exclude(path, "empty")
+            walked[(allowed["remote"], real)] = filters
+            status["roots_checked"] += 1
+
+    def explicit(path, filters=None):
+        if cancel.is_set():
+            return
+        status["location"] = path
+        status["examined"] += 1
+        publish("Checking selection")
+        try:
+            alias = next((a for a in ("/sdcard", "/storage/self/primary") if within(path, a)), None)
+            if alias and alias not in aliases:
+                aliases[alias] = adb.canonical_path(alias, strict=True)
+            base = aliases.get(alias)
+            logical = base + path[len(alias):] if base else path
+            allowed = next((root for root in roots if within(logical, root["remote"])), None)
+            if not allowed:
+                exclude(path, "outside-readable-roots")
+                return
+            verify([(path, logical)], allowed, filters)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            if not cancel.is_set():
+                gap(path, "unverified", str(exc)[:400])
+
+    publish(force=True)
+    try:
+        roots = sorted(service.readable_roots(), key=lambda row: -len(row["remote"]))
+        if not roots and not cancel.is_set():
+            gap("", "no-readable-roots", "No shared storage root could be verified")
+        for path in paths:
+            explicit(path)
+        if categories and not cancel.is_set():
+            for path in service.unavailable_roots(roots):
+                gap(path, "root-unavailable", "This shared storage candidate could not be opened")
+            filters = {ext.lower() for category in categories if category in CATEGORY_EXTENSIONS
+                       for ext in getattr(engine, CATEGORY_EXTENSIONS[category])}
             for root in roots:
-                inspect(root["remote"], filters)
-        if not roots:
-            partial = True
-            exclude("", "no-readable-roots")
-        if not found:
-            exclude("", "no-category-matches")
-    if inspected >= limit or time.monotonic() >= deadline:
-        partial = True
-        exclude("", "truncated", f"Preflight exceeded its {limit}-entry or time limit")
-    return {"files": sorted(found.values(), key=lambda row: row["path"]),
-            "exclusions": exclusions, "partial": partial}
+                for category in categories:
+                    for name in NAMED_CATEGORIES.get(category, []):
+                        explicit(root["remote"].rstrip("/") + "/" + name)
+            if filters:
+                for root in roots:
+                    explicit(root["remote"], filters)
+    except (OSError, RuntimeError, OverflowError, ValueError, subprocess.SubprocessError) as exc:
+        if not cancel.is_set():
+            gaps.append({"path": status["location"], "reason": "scan-stopped", "detail": str(exc)[:400]})
+            status["coverage"] += 1
+    finally:
+        adb.cancel_event = None
+    publish("Cancelled" if cancel.is_set() else "Review ready", force=True)
+    return {"files": sorted(found.values(), key=lambda row: row["path"]), "exclusions": exclusions,
+            "coverage": gaps, "partial": bool(gaps) or cancel.is_set(), "cancelled": cancel.is_set()}

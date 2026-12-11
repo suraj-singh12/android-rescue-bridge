@@ -28,7 +28,7 @@ Open **Rescue** in Basic and inspect discovery state.
 
 Basic has **Rescue**, **Files** and **Transfers**. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
 
-In **Rescue**, choose **Quick Rescue** to select categories or **Browse files** for exact paths. Review the verified phone, exact expanded list, destination and exclusions. Acknowledge permission to enable **Start copy**. Changing the selection or the draft destination requires renewed acknowledgement. Use **Tools → Rescue History** to choose an existing case or **Settings** for the default output. The review can choose a separate destination for just that phone’s draft.
+In **Rescue**, choose **Quick Rescue** to select categories or **Browse files** for exact paths. Watch the review scan report the last checked location, entries examined, matches and known bytes. Use **Cancel scan** to stop device enumeration. You can switch views while the scan runs and return through **View review**. Open the exact file list, page through large results, and check the destination and known exclusions. If folders could only be checked partially, also acknowledge that unknown files may remain. Acknowledge permission to enable **Start copy**. Changing the selection or the draft destination requires renewed acknowledgement. Use **Tools → Rescue History** to choose an existing case or **Settings** for the default output. The review can choose a separate destination for just that phone’s draft.
 
 ## 3. Files and search
 
@@ -55,8 +55,8 @@ Open **Tools → Operations** to monitor independent work.
 
 Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or down, or press Up/Down while the handle has focus. Power uses the same tabs in a full-window terminal.
 
-- Choose **New tab → Phone Shell** after verifying the phone. Type at the inline prompt and press Enter. Up/Down recalls commands and Tab passes completion to Android. Use **Terminal options → Direct input** or focus the transcript for character-at-a-time PTY input.
-- Ctrl+C affects the focused tab’s foreground command. Command+C copies selection. Esc returns focus to the tabs. Search, live second-transcript preview, history clearing and output export are in Terminal options.
+- Choose **New tab → Phone Shell** after verifying the phone. Type at the Android prompt. Use arrows, Backspace, Delete, Up/Down history and Tab completion as supported by the shell. Typed text stays in the active shell across Basic and Power.
+- Ctrl+C affects the focused tab’s foreground command. Command+C copies selection and Command+V pastes. F6 or Shift+Tab moves focus to the tabs. Terminal options provide a text search, a second-transcript preview, recorded history clearing and output export. Remove ended tabs when you no longer need the retained text.
 - An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
 - Choose **New tab → Mac ADB** for an exact-file pull, then authorize the tab. Enter `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. Review and approve the copy inside Terminal. Mac ADB also accepts `help` and `exit`. Its Ctrl+C targets the tab’s transfer, and its saved path and receipt are recorded in Transfers.
 

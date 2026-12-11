@@ -22,7 +22,7 @@ The scan browser intentionally caps rendered rows at 10,000. This is a display b
 
 ## Concurrency
 
-Scanning uses the operation scheduler and does not occupy the UI thread. A terminal, screen-control session or storage browse can remain usable while scanning. Acquisition workers that write the same case are serialized to protect collision and report state; independent scan/read operations can continue.
+Scoped search uses the operation scheduler, streams a name-filtered catalog and returns 100 rows per page. The displayed result count and explicit partial state include traversal or retention limits. Reviewed discovery has its own cancellable preflight job and continues independently of the current view. [Preflight and coverage](TRANSFER_INTEGRITY.md#review-and-identity) A terminal, screen-control session or storage browse can remain usable while scanning. Acquisition workers that write the same case are serialized to protect collision and report state; independent scan/read operations can continue.
 
 ## Known boundaries
 

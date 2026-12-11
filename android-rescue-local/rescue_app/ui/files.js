@@ -9,33 +9,38 @@ const categories = [
   ["backups", "Backups and archives", "Archive and backup files in shared storage", "layers"],
 ];
 let folderRequest = 0;
+const fileCollator = new Intl.Collator(undefined, { numeric: true });
+const fileDates = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const withinSelected = (d, path) => [...d.selected].some(item => path !== item && within(path, item));
 
 function draft() {
   if (!perPhoneDraft.has(selectedIdentity)) perPhoneDraft.set(selectedIdentity, {
     root: "", roots: [], path: "", back: [], ahead: [], rows: [], selected: new Set(), categories: new Set(),
-    filter: "", sort: "name", ascending: true, anchor: null, loadedGeneration: null, search: null,
+    filter: "", sort: "name", ascending: true, anchor: null, loadedGeneration: null, search: null, offset: 0,
   });
   return perPhoneDraft.get(selectedIdentity);
 }
 
 function dateLabel(text) {
   const date = new Date(text?.slice(0, 10) + "T12:00:00Z");
-  return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(date);
+  return Number.isNaN(date.valueOf()) ? "—" : fileDates.format(date);
 }
 
-function shownRows() {
-  const d = draft();
-  const query = (d.search?.query ?? d.filter).toLocaleLowerCase();
+function sortedRows(d) {
+  const query = d.filter.toLocaleLowerCase();
   const items = d.search ? d.search.rows : d.rows;
-  return items.filter(entry => entry.name.toLocaleLowerCase().includes(query)).sort((a, b) => {
+  return items.filter(entry => d.search || entry.name.toLocaleLowerCase().includes(query)).sort((a, b) => {
     const folders = Number(b.kind === "D") - Number(a.kind === "D");
     if (folders) return folders;
-    const name = a.name.localeCompare(b.name, undefined, { numeric: true });
+    const name = fileCollator.compare(a.name, b.name);
     const comparison = d.sort === "size" ? (a.size ?? -1) - (b.size ?? -1) :
       d.sort === "date" ? (a.modified || "").localeCompare(b.modified || "") : name;
     return (d.ascending ? 1 : -1) * (comparison || name);
   });
+}
+function shownRows() {
+  const d = draft(), rows = sortedRows(d);
+  return d.search ? rows : rows.slice(d.offset, d.offset + 100);
 }
 const selectable = entry => ["F", "D"].includes(entry.kind) && !entry.error;
 function filesView() {
@@ -43,14 +48,18 @@ function filesView() {
   if (!ready()) return `<div class="page">${intro("Browse files", "Connect and verify your phone to browse its shared storage.", "folder")}
     ${d.selected.size ? notice("Draft selection kept", "Your selection is here when the phone returns.") : ""}
     ${button("Go to Rescue", "connect-view", { style: "primary", tail: "arrow" })}</div>`;
-  const rows = shownRows();
+  const sorted = sortedRows(d);
+  const rows = d.search ? sorted : sorted.slice(d.offset, d.offset + 100);
+  const offset = d.search?.offset ?? d.offset;
+  const listed = d.search?.listed ?? sorted.length;
   const visible = rows.filter(selectable);
   const all = visible.length > 0 && visible.every(row => d.selected.has(row.path));
   const crumbs = [d.root];
   if (d.root && d.path !== d.root) {
     for (const segment of d.path.slice(d.root.length + 1).split("/")) crumbs.push(crumbs.at(-1) + "/" + segment);
   }
-  const known = [...d.selected].map(path => d.rows.find(row => row.path === path));
+  const index = new Map(d.rows.map(row => [row.path, row]));
+  const known = [...d.selected].map(path => index.get(path));
   const filesOnly = known.every(row => row?.kind === "F");
   const pickedCount = filesOnly ? countText(d.selected.size) : `${d.selected.size} ${d.selected.size === 1 ? "item" : "items"}`;
   const knownSize = known.every(row => row?.kind === "F" && row.size != null) ?
@@ -76,13 +85,16 @@ function filesView() {
           ${d.roots.length > 1 ? button("Storage roots", "roots", { style: "text" }) : ""}</div></div>
       ${d.error ? notice("Can’t open folder", d.error, "warning") : ""}
       ${d.partial && !d.search ? notice("Some items couldn’t be listed", "The phone returned a partial list. Review shows the exact files that can be copied.", "warning") : ""}
-      ${d.search ? `<div class="search-status"><div><strong>${d.search.active ? "Searching…" : d.search.partial ? "Partial search results" : `${rows.length} ${rows.length === 1 ? "result" : "results"}`}</strong>
+      ${d.search ? `<div class="search-status"><div><strong>${d.search.active ? "Searching…" : d.search.partial ? "Partial search results" : `${d.search.matches} ${d.search.matches === 1 ? "result" : "results"}`}</strong>
         <span>“${escape(d.search.query)}” in ${escape(basename(d.path))} and subfolders</span></div>${actions(
           d.search.active ? button("Cancel search", "cancel-search", { style: "text" }) : "",
           button("Export results", "export-search", { style: "text", disabled: !rows.length }),
           button("Close results", "close-search", { style: "text" }))}</div>` : ""}
       <table class="file-table"><thead><tr><th scope="col"><span class="sr-only">Select</span></th>${sort("Name", "name")}${sort("Size", "size")}${sort("Date modified", "date")}</tr></thead>
       <tbody>${rows.length ? rows.map(entry => fileRow(entry, d)).join("") : `<tr><td colspan="4" class="empty-inline">${d.loading || d.search?.active ? "Looking for files…" : d.filter || d.search ? "No matching files or folders." : "This folder is empty."}</td></tr>`}</tbody></table>
+      ${listed > 100 ? `<div class="list-paging"><span>${offset + 1}–${offset + rows.length} of ${listed}</span>
+        ${button("Previous page", "browse-page", { value: offset - 100, disabled: offset === 0, key: "browse-previous" })}
+        ${button("Next page", "browse-page", { value: offset + 100, disabled: offset + rows.length >= listed, key: "browse-next" })}</div>` : ""}
       <div class="selection-bar"><div><strong>${d.selected.size ? pickedCount + " selected" + knownSize : "No items selected"}</strong>
         <span>${d.selected.size ? "Folders include their subfolders." : "Click a row to select it, or use its checkbox."}</span></div>
         <div class="actions"><label class="select-all-control" title="Applies to selectable rows in this list">
@@ -121,7 +133,10 @@ async function loadFolder(path, history = "push") {
     if (history === "push" && d.path && result.path !== d.path) { d.back.push(d.path); d.ahead = []; }
     if (history === "back") { d.ahead.push(d.path); d.back.pop(); }
     if (history === "forward") { d.back.push(d.path); d.ahead.pop(); }
-    if (history !== "stay" && d.path !== result.path) { d.filter = ""; d.search = null; d.anchor = null; }
+    if (history !== "stay" && d.path !== result.path) {
+      if (d.search?.active) api("/api/scan/cancel", { id: d.search.id }).catch(() => {});
+      d.filter = ""; d.search = null; d.anchor = null; d.offset = 0;
+    }
     d.path = result.path; d.roots = result.roots; d.root = d.roots.filter(root => within(d.path, root)).sort((a, b) => b.length - a.length)[0];
     d.rows = result.entries; d.partial = result.partial;
   } catch (error) {
@@ -182,7 +197,7 @@ function showSelection() {
 }
 
 document.addEventListener("input", event => {
-  if (event.target.id === "folder-filter") { draft().filter = event.target.value; render(); }
+  if (event.target.id === "folder-filter") { draft().filter = event.target.value; draft().offset = 0; renderContent(); }
 });
 document.addEventListener("change", event => {
   const target = event.target;
@@ -227,26 +242,48 @@ document.addEventListener("keydown", event => {
   focusKey(next.dataset.key);
 });
 
-async function updateSearch() {
+let searchPolling = false;
+async function updateSearch(force = false) {
   const search = draft().search;
-  if (!search?.active || search.generation !== generation()) return;
-  const response = await api("/api/scan/results");
-  if (draft().search !== search || response.generation !== search.generation) return;
-  search.rows = response.rows.map(path => ({ path, name: basename(path), kind: "F" }));
-  const op = connection.operations?.find(entry => entry.id === search.id);
-  search.active = !op || ["queued", "running", "preparing"].includes(op.state);
-  search.partial = !search.active && (!response.stats.complete || response.stats.files > response.rows.length);
+  if (searchPolling || !search || !force && (!search.active || route !== "browse" || power()) ||
+      search.generation !== generation()) return;
+  searchPolling = true;
+  const offset = search.offset;
+  try {
+    const response = await api("/api/scan/results?offset=" + offset);
+    if (draft().search !== search || response.generation !== search.generation || response.operation !== search.id) return;
+    if (offset !== search.offset) return;
+    const signature = JSON.stringify([offset, response.rows, response.running, response.listed, response.stats.matches]);
+    if (signature === search.signature) return;
+    search.signature = signature;
+    search.rows = response.rows.map(path => ({ path, name: basename(path), kind: "F" }));
+    search.active = response.running;
+    search.matches = response.stats.matches || 0;
+    search.listed = response.listed;
+    search.partial = !search.active && (!response.stats.complete || search.matches > search.listed);
+    if (route === "browse") renderContent();
+  } catch (error) {
+    fail(error);
+  } finally {
+    searchPolling = false;
+    if (draft().search === search && offset !== search.offset) updateSearch(true);
+  }
 }
 
 const filesActions = {
   folder: path => loadFolder(path),
   "folder-back": () => loadFolder(draft().back.at(-1), "back"),
   "folder-forward": () => loadFolder(draft().ahead.at(-1), "forward"),
+  "browse-page": value => {
+    const offset = Number(value), d = draft();
+    if (d.search) { d.search.offset = offset; updateSearch(true); }
+    else { d.offset = offset; d.anchor = null; renderContent(); }
+  },
   "folder-up": () => loadFolder(parent(draft().path)),
   roots: () => showModal("Storage roots", "Choose shared or external storage.",
     actions(...draft().roots.map(path => button(path, "root", { value: path, key: path })))),
   root: path => { dismissModal(); return loadFolder(path); },
-  sort: value => { const d = draft(); d.ascending = d.sort === value ? !d.ascending : true; d.sort = value; render(); },
+  sort: value => { const d = draft(); d.ascending = d.sort === value ? !d.ascending : true; d.sort = value; d.offset = 0; renderContent(); },
   "go-path": () => showModal("Go to phone path", "Open a folder or review an exact file or folder.",
     form("path", formField("Phone path", "path", "", "/sdcard/DCIM/Camera/"), "Review path")
     .replace("</form>", `${actions(button("Open folder", "open-pasted"))}</form>`)),
@@ -258,17 +295,22 @@ const filesActions = {
   "clear-selection": () => { draft().selected.clear(); cancelReview(); render(); },
   search: () => showModal("Search subfolders", "Look for file names within this folder and its subfolders.", form("search",
     formField("File name contains", "query"), "Search")),
-  "cancel-search": () => api("/api/scan/cancel", {}),
-  "close-search": async () => { if (draft().search?.active) await api("/api/scan/cancel", {}); draft().search = null; render(); },
-  "export-search": () => download("phone-search.txt", shownRows().map(row => row.path).join("\n")),
+  "cancel-search": () => api("/api/scan/cancel", { id: draft().search?.id }),
+  "close-search": async () => { if (draft().search?.active) await api("/api/scan/cancel", { id: draft().search.id }); draft().search = null; render(); },
+  "export-search": async () => {
+    const query = new URLSearchParams({ id: draft().search.id, generation: generation() });
+    download("phone-search.txt", await api("/api/scan/export?" + query, undefined, true));
+  },
 };
 const fileForms = {
   path: async ({ path }) => { dismissModal(); await beginReview({ paths: [path] }, "browse"); },
   search: async ({ query }) => {
     const bound = generation(), d = draft();
-    const result = await api("/api/scan/start", { path: d.path, generation: bound });
+    const result = await api("/api/scan/start", { path: d.path, generation: bound, query });
     if (bound !== generation() || d !== draft()) return;
-    d.search = { query, generation: bound, id: result.id, active: true, rows: [] };
+    d.search = { query, generation: bound, id: result.id, active: true, rows: [], offset: 0, listed: 0, matches: 0 };
     dismissModal(); render();
   },
 };
+
+setInterval(updateSearch, 500);
