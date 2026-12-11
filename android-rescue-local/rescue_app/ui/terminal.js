@@ -157,8 +157,8 @@ function renderTerminal() {
   else $("shell-panel").removeAttribute("aria-labelledby");
   const kind = tab?.kind === "mac" ? "MAC ADB / PINNED TO" : "ANDROID DEVICE / " + (enabled ? "AUTHORIZED" : "BOUND TO");
   setText($("shell-context"), tab ? kind + " " + tab.device.toUpperCase() + (tab.serial ? " · " + tab.serial : "") : "NO SESSION");
-  setText($("shell-state"), tab ? shellState[tab.state] : "");
-  $("shell-state").classList.toggle("ready", enabled);
+  setText($("shell-state"), tab ? (tab.gap || tab.inputError ? "Read-only view" : shellState[tab.state]) : "");
+  $("shell-state").classList.toggle("ready", enabled && !tab.gap && !tab.inputError);
   const phone = tab?.kind === "phone";
   const host = $("phone-screen");
   host.hidden = !phone;

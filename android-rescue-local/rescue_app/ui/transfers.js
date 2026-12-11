@@ -147,7 +147,7 @@ function reviewPanels(value, isMac) {
   const exclusionsTotal = value.exclusion_count ?? exclusions.length;
   const coverageTotal = value.coverage_count ?? coverage.length;
   const rows = scope.paths.length ? scope.paths : scope.categories;
-  const selected = rows.slice(reviewOffsets.selection, reviewOffsets.selection + 50);
+  const selected = isMac ? rows : rows.slice(reviewOffsets.selection, reviewOffsets.selection + 50);
   const picked = selected.map(path => {
     const item = files.find(row => row.path === path || row.requested_path === path);
     return `<div class="review-item">${entryIcon(item ? "file" : "folder")}<div>

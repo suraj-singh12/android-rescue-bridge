@@ -318,7 +318,7 @@ function assertDocuments(scan) {
     await input.press("Control+c");
     await r.waitForFunction(() => {
       const b = activeTab().term.buffer.active;
-      return b.getLine(b.baseY + b.cursorY)?.translateToString().endsWith("$ ");
+      return b.getLine(b.baseY + b.cursorY)?.translateToString(true).endsWith("$");
     });
     await command(r, true, "echo interrupted-flood");
     await waitLine(r, true, "interrupted-flood");
