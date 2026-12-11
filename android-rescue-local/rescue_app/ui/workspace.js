@@ -102,8 +102,12 @@ function replace(id, html) {
   const key = node.contains(focused) ? focused.dataset.key : null;
   const cursor = key && typeof focused.selectionStart === "number" ?
     [focused.selectionStart, focused.selectionEnd] : null;
+  const scroll = node.querySelector("[data-rescue-scroll]");
+  const scrollTop = scroll?.scrollTop;
   const openDetails = [...node.querySelectorAll("details[data-keep-open][open]")].map(item => item.dataset.keepOpen);
   node.innerHTML = html;
+  const nextScroll = node.querySelector("[data-rescue-scroll]");
+  if (scroll && nextScroll?.dataset.rescueScroll === scroll.dataset.rescueScroll) nextScroll.scrollTop = scrollTop;
   for (const name of openDetails) {
     const item = node.querySelector(`details[data-keep-open="${CSS.escape(name)}"]`);
     if (item) item.open = true;

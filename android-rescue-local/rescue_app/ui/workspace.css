@@ -139,7 +139,7 @@ code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; overflo
 .entry-icon.folder-icon { color: #447154; background: #e9f2e9; }
 .entry-icon .icon { width: 17px; height: 17px; }
 .page-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 17px; }
-.category-list + .page-actions { max-width: 860px; }
+.categories-page > .page-actions { max-width: 860px; }
 .review-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 15px; align-items: start; }
 .panel-heading { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 15px 17px; border-bottom: 1px solid var(--line); }
 .panel-heading h2 { font-size: 17px; letter-spacing: -.023em; }
@@ -601,6 +601,11 @@ dialog::backdrop { background: #17271fc0; }
 .tool-grid { display: grid; gap: 9px; }
 .form-error { color: #875320; padding: 8px 0; }
 
-.dock-open .review-confirm { position: sticky; bottom: -1px; z-index: 1; background: #fafcf9; padding: 7px 0 1px; border-top: 1px solid var(--line); }
-.dock-open .review-confirm .ack { margin-block: 4px 6px; }
-.dock-open .review-confirm .page-actions { margin-top: 7px; }
+.categories-page, .review-page { display: flex; flex-direction: column; block-size: 100%; }
+.review-page .review-sheet { display: flex; flex-direction: column; min-block-size: 0; }
+.rescue-scroll { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: 5px; margin: -5px; }
+.rescue-scroll:focus-visible { outline-offset: -2px; }
+.categories-page > .page-actions, .review-confirm { flex: none; }
+.review-confirm { padding-top: 8px; border-top: 1px solid var(--line); }
+.dock-open :is(.categories-page, .review-page) { padding-bottom: 12px; }
+.dock-open .review-confirm { margin-top: 12px; }

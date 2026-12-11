@@ -136,10 +136,12 @@ async function loadFolder(path, history = "push") {
 }
 
 function categoriesView() {
-  return `<div class="page">${steps(1)}${intro("Choose what to rescue", "Select the categories you want to copy. You can review every selection before starting.", "layers")}
+  return `<div class="page categories-page">
+    <div class="rescue-scroll" role="region" aria-label="Quick Rescue categories" tabindex="0" data-rescue-scroll="categories">
+    ${steps(1)}${intro("Choose what to rescue", "Select the categories you want to copy. You can review every selection before starting.", "layers")}
     <div class="panel category-list">${categories.map(([id, title, detail, glyph]) => `<label class="category-row">
       <input type="checkbox" data-category="${id}" data-key="category-${id}"${draft().categories.has(id) ? " checked" : ""}>
-      ${entryIcon(glyph)}<span><strong>${title}</strong><small>${detail}</small></span></label>`).join("")}</div>
+      ${entryIcon(glyph)}<span><strong>${title}</strong><small>${detail}</small></span></label>`).join("")}</div></div>
     <div class="page-actions">${button("Back", "connect-view", { glyph: "back" })}${actions(
       button("Browse exact files", "navigate", { value: "browse", style: "text" }),
       button("Review selection", "review-categories", { style: "primary", tail: "arrow", disabled: !draft().categories.size }))}</div></div>`;

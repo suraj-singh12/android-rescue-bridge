@@ -24,6 +24,9 @@ function updatePhoneTabs(rows) {
       device: model(connection.devices.find(device => device.serial === row.serial) || { serial: row.serial }),
       serial: row.serial, generation: row.connection_generation,
     });
+    if (ready() && row.connection_generation === generation() && row.serial === selectedDevice.serial) {
+      tab.identity = identityKey(selectedDevice.identity);
+    }
     tab.state = row.state; tab.scrollback = row.scrollback || ""; tab.history = row.command_history || [];
     tab.error = row.error;
 
@@ -110,6 +113,20 @@ function resizeDock(height) {
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
+function retiredShellHint(tab) {
+  if (ready()) {
+    if (!tab.identity) return "Phone connected. Confirm it’s the original phone before opening a new shell.";
+    return tab.identity === identityKey(selectedDevice.identity) ? "Phone connected. Open a new shell to continue." :
+      "Different phone. Reconnect the original phone to continue.";
+  }
+  if (connection.state === "device_mismatch") {
+    return "Different phone. Reconnect the original phone to continue.";
+  }
+  if (["reconnecting", "disconnected", "no_device"].includes(connection.state)) {
+    return "Phone disconnected. Reconnect it to open a new shell.";
+  }
+  return "Phone not verified. Verify the original phone before opening a new shell.";
+}
 function renderTerminal() {
   if (!termOpened) { initTerminal(); termOpened = true; }
   const panel = $("terminal");
@@ -137,7 +154,7 @@ function renderTerminal() {
   const prompt = enabled && tab.kind === "phone" && !tab.direct && text.match(/(?:^|\n)([^\n]{0,120}[#$>] )$/)?.[1];
   setText(transcript, prompt ? text.slice(0, -prompt.length) : text);
   const hint = !tab ? (ready() ? "Open a new Phone Shell or Mac ADB tab." : "Verify your phone in Basic before opening a session.") :
-    tab.state === "disconnected" ? "Read-only transcript. Open a new tab after verifying the phone." :
+    tab.state === "disconnected" ? retiredShellHint(tab) :
     tab.state === "starting" ? "Waiting for the phone shell to respond…" : tab.error || (tab.state === "closed" ? "Session ended. Scrollback retained." : "");
   const hintNode = $("shell-status");
   hintNode.hidden = !hint;
@@ -323,9 +340,10 @@ async function newPhoneShell(_value, control) {
   if (!ready() || control.disabled) return;
   control.disabled = true;
   const bound = generation(), device = model(selectedDevice), serial = selectedDevice.serial;
+  const identity = identityKey(selectedDevice.identity);
   try {
     const session = await api("/api/terminal/new", { generation: bound });
-    const tab = tabs.get(session.id) || addTab(session.id, "phone", { device, serial, generation: bound });
+    const tab = tabs.get(session.id) || addTab(session.id, "phone", { device, serial, generation: bound, identity });
     tab.focusOnReady = true;
     dismissModal(false);
     selectTab(tab.id);
@@ -334,8 +352,9 @@ async function newPhoneShell(_value, control) {
 }
 async function newMacTab() {
   const bound = generation();
+  const serial = selectedDevice?.serial, identity = selectedDevice && identityKey(selectedDevice.identity);
   const response = await api("/api/mac-adb/new", { generation: bound, authorized: true });
-  const tab = addTab(response.id, "mac", { device: response.phone, serial: selectedDevice?.serial, generation: bound, state: "ready" });
+  const tab = addTab(response.id, "mac", { device: response.phone, serial, generation: bound, identity, state: "ready" });
   if (bound !== generation()) tab.state = "disconnected";
   dismissModal(false);
   selectTab(tab.id);

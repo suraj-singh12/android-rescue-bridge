@@ -82,9 +82,9 @@ function reviewPanels(value, isMac) {
   return `<div class="review-grid">
     <section class="panel review-source"><div class="panel-heading"><div><h2>From your phone</h2><p>${escape(scope.device.model + " · " + scope.device.serial)}</p></div>${entryIcon("phone")}</div>
       <div class="review-items">${picked}</div><div class="panel-foot"><strong>${total}</strong></div>
-      <details class="review-exclusions" data-keep-open="manifest"><summary data-key="manifest">${countText(files.length)} in the exact list</summary><ul>
+      <details class="review-exclusions" data-keep-open="manifest"${isMac ? "" : " open"}><summary data-key="manifest">${countText(files.length)} in the exact list</summary><ul>
       ${files.map(file => `<li><strong>${escape(basename(file.path))}</strong><span>${escape(file.path)} · ${size(file.size)}</span></li>`).join("")}</ul></details>
-      ${exclusionsView(scope, !files.length)}</section>
+      ${exclusionsView(scope, !isMac || !files.length)}</section>
     <section class="panel review-destination"><div class="panel-heading"><div><h2>To your Mac</h2><p>${isMac ? "Exact file destination" : "Rescue destination"}</p></div>${entryIcon("mac")}</div>
       <div class="destination-body"><div class="destination-path"><strong>${escape(basename(scope.destination))}</strong><code>${escape(scope.destination)}${isMac && files.length ? "/" + escape(files[0].local_rel) : ""}</code></div>
       ${isMac ? "" : button("Change destination", "destination", { style: "text", tail: "chevron" })}</div></section></div>
@@ -98,10 +98,13 @@ function reviewAck(files) {
 
 function reviewView() {
   const title = intro(reviewTitle, "Confirm what will be copied and where it will go on your Mac.");
-  return `<div class="page review-page"><section class="review-sheet">${steps(2)}<div class="review-heading">${title}</div>
-    ${review ? reviewPanels(review, false) : notice("Checking your selection…", "Looking up the exact files and destination on the verified phone.")}
-    <div class="review-confirm">${review ? reviewAck(review.files) : ""}<div class="page-actions">${button("Back to selection", "review-back", { glyph: "back" })}
-      ${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: !ready() || !acknowledged || !review?.files.length })}</div></div></section></div>`;
+  return `<div class="page review-page"><section class="review-sheet">
+    <div class="rescue-scroll" role="region" aria-label="Review details" tabindex="0" data-rescue-scroll="review">
+      ${steps(2)}<div class="review-heading">${title}</div>
+      ${review ? reviewPanels(review, false) + reviewAck(review.files) : notice("Checking your selection…", "Looking up the exact files and destination on the verified phone.")}
+    </div>
+    <div class="page-actions review-confirm">${button("Cancel", "review-back", { glyph: "back" })}
+      ${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: !ready() || !acknowledged || !review?.files.length })}</div></section></div>`;
 }
 
 function macReview(value) {

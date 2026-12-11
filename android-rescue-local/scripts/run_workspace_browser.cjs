@@ -214,7 +214,7 @@ async function runWidth(browser, width) {
     await button(app, "Review selection").click();
     await heading(app, "From your phone");
     assert(await button(app, "Start copy").isDisabled());
-    await button(app, "Back to selection").click();
+    await button(app, "Cancel").click();
 
     await button(app, "Files").click();
     await go(app, "/sdcard/Documents");
