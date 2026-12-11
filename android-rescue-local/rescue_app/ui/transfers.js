@@ -371,19 +371,20 @@ function report(job, section, page, attempt) {
       Local integrity and phone comparison are recorded separately.</p>${verification(job)}</details>`;
 }
 
-async function showReportPage(job, section, offset, opening = false) {
+async function showReportPage(job, section, offset, trigger = null) {
   const nonce = ++reportNonce;
   const attempt = section.startsWith("attempt-") ? Number(section.slice(8)) : null;
   const group = attempt ? "attempt" : section;
   const page = await api("/api/transfers?" + new URLSearchParams({
     id: job.id, section: group, offset, ...(attempt ? { attempt } : {}),
   }));
-  if (reportJob !== job || nonce !== reportNonce || (!opening && modal !== "report")) return;
+  if (reportJob !== job || nonce !== reportNonce || (!trigger && modal !== "report")) return;
   const key = document.activeElement?.dataset.key;
   const scroll = $("dialog").querySelector(".dialog-body")?.scrollTop || 0;
   showModal("Transfer report", job.scope.device.model, report(job, group, page, attempt), "report", true,
     actions(button("Open in Finder", "finder", { style: "primary", glyph: "folder", value: job.id, disabled: !job.unique_saved })));
-  if (!opening) {
+  if (trigger) modalReturn = trigger;
+  else {
     $("dialog").querySelector(".dialog-body").scrollTop = scroll;
     if (!focusKey(key)) focusKey("report-list");
   }
@@ -486,12 +487,12 @@ const transferActions = {
   "resume-copy": resumeJob,
   "cancel-copy": id => api("/api/operation/cancel", { id }),
   "unpause-copy": id => api("/api/operation/resume", { id }),
-  report: async id => {
+  report: async (id, control) => {
     const nonce = ++reportNonce;
     const job = await api(jobPath(id));
     if (nonce !== reportNonce) return;
     reportJob = job;
-    await showReportPage(job, "files", 0, true);
+    await showReportPage(job, "files", 0, control);
   },
   "report-page": value => {
     const [section, raw] = value.split(":");

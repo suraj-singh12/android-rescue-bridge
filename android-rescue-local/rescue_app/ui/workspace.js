@@ -290,7 +290,9 @@ function showModal(title, description, body, kind = "", wide = false, footer = "
 function dismissModal(restore = true) {
   modal = null;
   $("dialog").close();
-  if (restore && modalReturn?.isConnected && modalReturn.getClientRects().length) modalReturn.focus();
+  if (!restore) return;
+  if (modalReturn?.isConnected && modalReturn.getClientRects().length) modalReturn.focus();
+  else if (!focusKey(modalReturn?.dataset.key)) $("content").querySelector("h1")?.focus();
 }
 
 function fail(error) {
