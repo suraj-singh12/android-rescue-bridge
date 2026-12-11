@@ -259,7 +259,7 @@ function verification(job) {
     ["Matched against phone", count("source-verified")],
     ["Phone comparison unavailable", count("source-unavailable") + count("locally-verified")],
     ["Source changed", count("source-changed")], ["Verification failed", count("verification-failed")]];
-  return `<section class="verification-summary" aria-labelledby="verification-title"><h2 id="verification-title">Verification</h2><dl>
+  return `<section class="verification-summary" aria-label="Verification"><h2>Verification</h2><dl>
     ${labels.filter(([, total], i) => i < 3 || total).map(([label, total]) => `<div><dt>${label}</dt><dd>${total}</dd></div>`).join("")}</dl></section>`;
 }
 

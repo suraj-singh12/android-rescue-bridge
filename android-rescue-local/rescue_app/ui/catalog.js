@@ -56,11 +56,11 @@ function catalogBrowser(state, page) {
       <div class="browser-toolbar">
         <div class="browser-location">
           ${state.section !== "browse" ? button("Matching folders", "catalog-section", { value: "browse", glyph: "back" }) :
-            iconButton("Up one folder", "catalog-folder", "up", { value: up, disabled: here === "/" || state.busy })}
+            iconButton("Up one folder", "catalog-folder", "up", { value: JSON.stringify(up), disabled: here === "/" || state.busy })}
           <div class="catalog-location"><strong>${escape(sectionTitle[state.section])}</strong>
             ${browsing && here !== "/" ? `<nav class="breadcrumbs" aria-label="Matching folder breadcrumb">
               ${crumbs.slice(0, -1).map(path => button(path === "/" ? "Storage" : basename(path), "catalog-folder", {
-                value: path, key: "cat-crumb-" + path, style: "crumb", disabled: state.busy }) + icon("chevron")).join("")}
+                value: JSON.stringify(path), key: "cat-crumb-" + JSON.stringify(path), style: "crumb", disabled: state.busy }) + icon("chevron")).join("")}
               <span aria-current="location" title="${escape(here)}">${escape(basename(here))}</span></nav>` : ""}</div>
         </div>
         ${details ? "" : `<div class="catalog-filters">
@@ -92,14 +92,16 @@ function catalogBrowser(state, page) {
 function catalogRow(row, busy) {
   const folder = row.kind === "folder", checked = folder ? row.selected === row.count : row.selected;
   const whenMixed = folder && row.selected && !checked ? ' data-mixed="true" aria-checked="mixed"' : "";
-  const key = folder ? row.path : row.id;
+  // HTML normalizes literal carriage returns even in attributes. Keep folder
+  // identifiers intact in delegated actions independently of the display text.
+  const key = folder ? JSON.stringify(row.path) : row.id;
   const ext = row.name.includes(".") ? row.name.split(".").at(-1).toUpperCase() : "File";
   return `<li class="catalog-row">
     <input type="checkbox" data-catalog-${row.kind}="${escape(key)}" data-key="catalog-${escape(key)}"
       aria-label="${escape(folder ? "Select matching files in " + row.path : "Select " + row.name)}"
       ${checked ? " checked" : ""}${whenMixed}${busy ? ' aria-disabled="true"' : ""}>
     ${entryIcon(folder ? "folder" : "file")}
-    <div class="catalog-name">${folder ? button(row.name, "catalog-folder", { value: row.path, key: "open-" + row.path, style: "file-button", tail: "chevron", disabled: busy }) :
+    <div class="catalog-name">${folder ? button(row.name, "catalog-folder", { value: key, key: "open-" + key, style: "file-button", tail: "chevron", disabled: busy }) :
       `<strong>${escape(row.name)}</strong>`}
       <small>${escape(row.path)}</small></div>
     <span class="catalog-meta">${folder ? countText(row.count) + " · " + catalogBytes(row.size, row.unknown) :
@@ -203,7 +205,7 @@ document.addEventListener("change", event => {
   if (control.id === "catalog-sort") updateCatalog(state, { sort: control.value, offset: 0 });
   if (!("catalogFile" in control.dataset || "catalogFolder" in control.dataset)) return;
   const scope = "catalogFile" in control.dataset ? { file: Number(control.dataset.catalogFile) } :
-    { folder: control.dataset.catalogFolder };
+    { folder: JSON.parse(control.dataset.catalogFolder) };
   const row = state.page?.rows.find(item => item.id === scope.file && "file" in scope || item.path === scope.folder);
   if (state.busy && row) {
     control.checked = row.kind === "folder" ? row.selected === row.count : row.selected;
@@ -235,7 +237,7 @@ const catalogActions = {
     paintCatalog();
     await api("/api/catalog/cancel", { id: state.id, generation: state.generation });
   },
-  "catalog-folder": folder => updateCatalog(catalogDraft, { folder, section: "browse", query: "", offset: 0 }),
+  "catalog-folder": folder => updateCatalog(catalogDraft, { folder: JSON.parse(folder), section: "browse", query: "", offset: 0 }),
   "catalog-section": section => updateCatalog(catalogDraft, { section, query: "", offset: 0 }),
   "catalog-page": offset => updateCatalog(catalogDraft, { offset: Number(offset) }),
   "catalog-all": () => pickCatalog({ folder: "/" }, true),

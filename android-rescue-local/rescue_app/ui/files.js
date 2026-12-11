@@ -192,7 +192,7 @@ function selectVisible(checked) {
 function showSelection() {
   showModal("Selected items", "Selections from other folders remain here.", `<div class="review-items">${[...draft().selected].map(path =>
     `<div class="review-item">${entryIcon("file")}<div><strong>${escape(basename(path))}</strong><small>${escape(path)}</small></div>
-      ${actions(button("Copy path", "copy-file-path", { style: "text", value: path, key: "copy-path-" + path }),
+      ${actions(button("Copy path", "copy-file-path", { style: "text", value: JSON.stringify(path), key: "copy-path-" + JSON.stringify(path) }),
         iconButton("Remove " + basename(path), "remove-selection", "close", { value: path, key: "remove-" + path }))}</div>`).join("") || "<p>Your selection is empty.</p>"}</div>
     <div id="selection-status" role="status" class="row-note"></div>
     <div class="dialog-actions">${button("Review selection", "review-files", { style: "primary", disabled: !draft().selected.size })}</div>`, "selection");
@@ -294,10 +294,10 @@ const filesActions = {
   "copy-menu": () => showModal("Copy to Mac", "Review the selected files or paste an exact path.",
     actions(button("Review selection", "review-files", { disabled: !draft().selected.size, style: "primary" }), button("Go to path", "go-path"))),
   selection: showSelection,
-  "copy-file-path": async path => {
+  "copy-file-path": async encodedPath => {
     const status = $("selection-status");
     try {
-      await navigator.clipboard.writeText(path);
+      await navigator.clipboard.writeText(JSON.parse(encodedPath));
       status.textContent = "Phone path copied.";
     } catch {
       status.textContent = "Clipboard unavailable. Select and copy the path shown above.";
