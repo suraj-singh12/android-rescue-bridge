@@ -13,6 +13,7 @@ from pathlib import Path
 from dataclasses import dataclass, field
 
 from .backend import load_engine
+from .catalog import CategoryCatalog
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationState
 from .storage import literal_phone_path, scoped_metadata, transfer_scope
@@ -43,6 +44,16 @@ class Preflight:
     state: str = "running"
     detail: str = ""
     started: float = field(default_factory=time.monotonic)
+    catalog: CategoryCatalog | None = None
+    expires: float = 0
+    categories: list = field(default_factory=list)
+
+
+def quick_categories(values):
+    if not isinstance(values, list) or any(not isinstance(value, str)
+            or value not in CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys() for value in values):
+        raise ValueError("Unknown Quick Rescue category")
+    return sorted(set(values))
 
 
 class TransferAPI:
@@ -54,6 +65,7 @@ class TransferAPI:
         self.sync_lock = threading.Lock()
         self.reviews = {}
         self.preflight = None
+        self.discovery = None
         self.scan_slots = threading.BoundedSemaphore(2)
         self.scanners = set()
         self.tabs = {}
@@ -63,6 +75,7 @@ class TransferAPI:
     def close(self):
         with self.lock:
             self.cancel_scope()
+            self.cancel_catalog()
             for review in self.reviews.values():
                 if review.get("cancel"):
                     review["cancel"].set()
@@ -148,19 +161,31 @@ class TransferAPI:
                         del self.reviews[key]
 
     def start_preflight(self, data):
-        exact_fields(data, {"generation", "paths", "categories", "destination"})
+        exact_fields(data, {"generation", "paths", "categories", "destination", "catalog"})
         generation = generation_of(data)
         with self.lock, self.app.conn.verified(generation):
+            selection = data.get("catalog")
+            catalog = selected = None
+            if selection is not None:
+                if not isinstance(selection, dict) or set(selection) != {"id", "revision"} or "paths" in data or "categories" in data:
+                    raise ValueError("Review only entries from the current catalog")
+                catalog = self.current_catalog(selection["id"], generation, require_ready=True).catalog
+                selected = catalog.snapshot(selection["revision"])
             if not self.scan_slots.acquire(blocking=False):
                 raise ValueError("Previous scans are still stopping. Try again in a moment")
             self.cancel_scope()
             job = self.preflight = Preflight(uuid.uuid4().hex, generation)
-            self.reviews[None] = {"id": job.id, "generation": generation, "expires": 0}
+            self.reviews[None] = {"id": job.id, "generation": generation, "expires": 0,
+                                  "catalog": selection["id"] if catalog is not None else None}
             settings = self.settings_key()
 
+        return self.dispatch_scan(job, lambda: self._review(
+            data, job=job, settings=settings, catalog=catalog, selected=selected))
+
+    def dispatch_scan(self, job, work):
         def run():
             try:
-                self._review(data, job=job, settings=settings)
+                work()
             except Exception as exc:
                 with self.lock:
                     if not job.cancel.is_set():
@@ -176,7 +201,100 @@ class TransferAPI:
         with self.lock:
             self.scanners.add(worker)
             worker.start()
-        return {"id": job.id, "generation": generation}
+        return {"id": job.id, "generation": job.generation}
+
+    def cancel_catalog(self, generation=None, token=None):
+        with self.lock:
+            job = self.discovery
+            if job and (generation is None or job.generation == generation) and (token is None or job.id == token):
+                job.cancel.set()
+                job.state = "cancelling" if job.state == "running" else "cancelled"
+                job.catalog = None
+                if self.reviews.get(None, {}).get("catalog") == job.id:
+                    self.cancel_scope()
+
+    def start_catalog(self, data):
+        exact_fields(data, {"generation", "categories"})
+        generation = generation_of(data)
+        categories = quick_categories(data.get("categories"))
+        if not categories:
+            raise ValueError("Choose what to discover")
+        with self.lock, self.app.conn.verified(generation):
+            if not self.scan_slots.acquire(blocking=False):
+                raise ValueError("Previous scans are still stopping. Try again in a moment")
+            self.cancel_catalog()
+            self.cancel_scope()
+            job = self.discovery = Preflight(uuid.uuid4().hex, generation, categories=categories)
+
+        def discover():
+            self.fresh(generation)
+            with self.app.conn.verified(generation) as binding:
+                service = self.app.storage(binding)
+            try:
+                def progress(snapshot):
+                    with self.lock:
+                        job.progress = snapshot
+
+                result = transfer_scope(service, [], categories, cancel=job.cancel, progress=progress, discover=True)
+            finally:
+                service.close()
+            if job.cancel.is_set():
+                return
+            catalog = CategoryCatalog(result)
+            self.fresh(generation)
+            with self.lock, self.app.conn.verified(generation):
+                if self.discovery is job and not job.cancel.is_set():
+                    job.catalog, job.state, job.expires = catalog, "ready", time.monotonic() + 1800
+
+        return self.dispatch_scan(job, discover)
+
+    def current_catalog(self, token, generation, *, require_ready=False):
+        job = self.discovery
+        if not job or job.id != token or job.generation != generation:
+            raise StaleConnection("This catalog was replaced. Discover files again")
+        if job.expires and job.expires <= time.monotonic():
+            self.cancel_catalog(generation, token)
+            raise StaleConnection("This catalog expired. Discover files again")
+        if require_ready and job.state != "ready":
+            raise StaleConnection("Discover files before choosing a selection")
+        return job
+
+    def catalog_page(self, token, generation, folder, query, sort, offset, section):
+        if section not in {"browse", "selected", "coverage", "exclusions"} or sort not in {"name", "size"} or offset < 0:
+            raise ValueError("Invalid catalog page")
+        folder = literal_phone_path(folder)
+        with self.lock:
+            with self.app.conn.verified(generation):
+                pass
+            job = self.current_catalog(token, generation)
+            result = {"id": token, "generation": generation, "state": job.state,
+                      "detail": job.detail, "categories": job.categories, **job.progress}
+            if job.catalog:
+                result.update(job.catalog.page(folder, query[:255].casefold(), sort, offset, section))
+        with self.app.conn.verified(generation):
+            return result
+
+    def select_catalog(self, data):
+        exact_fields(data, {"id", "generation", "revision", "file", "folder", "files", "checked"})
+        generation = generation_of(data)
+        if type(data.get("checked")) is not bool:
+            raise ValueError("Choose whether to include these matches")
+        folder = literal_phone_path(data["folder"]) if "folder" in data else None
+        with self.lock, self.app.conn.verified(generation):
+            job = self.current_catalog(data.get("id"), generation, require_ready=True)
+            job.catalog.change(data.get("revision"), file_id=data.get("file"), folder=folder,
+                               file_ids=data.get("files"), checked=data["checked"])
+            if self.reviews.get(None, {}).get("catalog") == job.id:
+                self.cancel_scope()
+            return {"revision": job.catalog.revision}
+
+    def stop_catalog(self, data):
+        exact_fields(data, {"id", "generation"})
+        generation = generation_of(data)
+        if not isinstance(data.get("id"), str):
+            raise ValueError("A discovery ID is required")
+        self.cancel_catalog(generation, data["id"])
+        return {"ok": True}
 
     def preflight_status(self, token, generation, *, offset=0, section=None):
         with self.lock:
@@ -206,22 +324,26 @@ class TransferAPI:
                     "coverage_count": len(groups["coverage"]),
                     **{name: rows[:page_size] for name, rows in groups.items()}}
 
-    def review(self, data, *, mac_tab=None):
+    def review(self, data, *, mac_tab=None, reservation=None):
         if not self.scan_slots.acquire(blocking=False):
             raise ValueError("Previous scans are still stopping. Try again in a moment")
         try:
-            return self._review(data, mac_tab=mac_tab)
+            return self._review(data, mac_tab=mac_tab, reservation=reservation)
         finally:
             self.scan_slots.release()
 
-    def _review(self, data, *, mac_tab=None, job=None, settings=None):
+    def _review(self, data, *, mac_tab=None, job=None, settings=None, catalog=None, selected=None, reservation=None):
         exact_fields(data, {"generation", "command"} if mac_tab
+                     else {"generation", "paths", "categories", "destination", "catalog"} if catalog is not None
                      else {"generation", "paths", "categories", "destination"})
         generation = generation_of(data)
-        token = job.id if job else uuid.uuid4().hex
-        cancel = job.cancel if job else threading.Event()
+        token = reservation["id"] if reservation else job.id if job else uuid.uuid4().hex
+        cancel = reservation["cancel"] if reservation else job.cancel if job else threading.Event()
         with self.lock:
-            if not job:
+            if reservation:
+                if self.reviews.get(mac_tab) is not reservation or cancel.is_set():
+                    raise StaleConnection("This Mac ADB request was cancelled")
+            elif not job:
                 if not mac_tab:
                     self.cancel_scope()
                 old = self.reviews.get(mac_tab)
@@ -244,12 +366,10 @@ class TransferAPI:
             settings_key = None
         else:
             paths, categories = data.get("paths", []), data.get("categories", [])
-            if not isinstance(paths, list) or not isinstance(categories, list) or len(paths) > 10000:
+            if not isinstance(paths, list) or len(paths) > 10000:
                 raise ValueError("Use a bounded list of phone paths or categories")
-            if any(not isinstance(value, str) or value not in CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys()
-                   for value in categories):
-                raise ValueError("Unknown Quick Rescue category")
-            if bool(paths) == bool(categories):
+            categories = quick_categories(categories)
+            if catalog is None and bool(paths) == bool(categories):
                 raise ValueError("Select phone paths or Quick Rescue categories")
             settings_key = settings if job else self.settings_key()
             destination, reviewed_inode, existing = self.case_destination(data.get("destination"))
@@ -262,13 +382,16 @@ class TransferAPI:
                     if job:
                         job.progress = snapshot
 
-            result = transfer_scope(service, paths, categories, exact=bool(mac_tab),
+            result = transfer_scope(service, paths, categories, exact=bool(mac_tab), selected=selected,
                                     cancel=cancel, progress=progress if job else None)
         finally:
             service.close()
         if result["cancelled"]:
             raise StaleConnection("Scan was cancelled or the verified connection changed")
         files = result["files"]
+        if catalog is not None:
+            result["coverage"] = catalog.coverage + result["coverage"]
+            result["partial"] |= catalog.partial
         for item in files:
             if mac_tab:
                 item["local_rel"] = item["path"].rsplit("/", 1)[-1]
@@ -293,9 +416,18 @@ class TransferAPI:
                 self.tab(mac_tab, generation)
             elif settings_key != self.settings_key():
                 raise StaleConnection("Destination settings changed during preflight")
+            if catalog is not None:
+                selection = data["catalog"]
+                current = self.current_catalog(selection["id"], generation, require_ready=True)
+                if current.catalog is not catalog or catalog.revision != selection["revision"]:
+                    raise StaleConnection("The matching file selection changed. Review it again")
+                scope["categories"] = current.categories
+                scope["catalog_selection"] = len(selected)
             self.reviews[mac_tab] = {
                 "id": token, "scope": scope, "files": files, "settings": settings_key,
                 "generation": generation, "expires": time.monotonic() + 1800, "async": bool(job),
+                "catalog": data["catalog"]["id"] if catalog is not None else None,
+                "request": reservation["request"] if reservation else None,
             }
             if job:
                 job.state = "ready"
@@ -303,7 +435,8 @@ class TransferAPI:
             # The original synchronous endpoint keeps the historical exclusion
             # shape for existing local automation. Stored counts are distinct.
             compatible = {**scope, "exclusions": scope["exclusions"] + scope["coverage"]}
-            return {"review": token, "generation": generation, "scope": compatible, "files": files}
+            return {"review": token, "generation": generation, "scope": compatible, "files": files,
+                    "expires_in": 1800}
 
     def invalidate(self, data):
         exact_fields(data, {"review", "generation", "tab"})
@@ -400,7 +533,7 @@ class TransferAPI:
             raise
         return {"id": job, "operation": op_id, "attempt": number}
 
-    def start(self, data):
+    def start(self, data, *, inline=False):
         exact_fields(data, {"review", "generation", "acknowledged", "accept_partial", "tab"})
         if data.get("acknowledged") is not True or not isinstance(data.get("review"), str):
             raise ValueError("Acknowledge the reviewed scope and device-owner authorization")
@@ -410,6 +543,8 @@ class TransferAPI:
         generation = generation_of(data)
         prior = self.store.spec(job)
         if prior:
+            if inline:
+                raise StaleConnection("That Mac ADB approval was already used")
             return self.existing_start(job, generation, tab_id, prior)
         self.fresh(generation)
         self.sync()
@@ -418,11 +553,15 @@ class TransferAPI:
                 pass
             prior = self.store.spec(job)
             if prior:
+                if inline:
+                    raise StaleConnection("That Mac ADB approval was already used")
                 return self.existing_start(job, generation, tab_id, prior)
             review = self.reviews.get(tab_id)
             if (not review or job != review["id"] or review["expires"] <= time.monotonic()
-                    or generation != review["generation"]):
+                    or generation != review["generation"] or bool(review.get("request")) != inline):
                 raise StaleConnection("Review expired or was replaced. Preflight the current draft again")
+            if review.get("catalog"):
+                self.current_catalog(review["catalog"], generation, require_ready=True)
             scope, files = review["scope"], review["files"]
             if review["async"] and scope["partial"] and data.get("accept_partial") is not True:
                 raise ValueError("Acknowledge incomplete scan coverage before starting this copy")
@@ -443,6 +582,7 @@ class TransferAPI:
                     if tab_id:
                         tab["operation"] = op_id
                         tab["transfer"] = job
+                        tab["copy_request"] = review.get("request")
                     return self.enqueue(binding, job, 1, op_id, scope)
             except StaleConnection:
                 self.store.set_attempt(job, 1, "interrupted", "Phone connection changed before copy started")
@@ -478,6 +618,7 @@ class TransferAPI:
                     scope["destination_key"], case if scope["mode"] == "case" else None))
             if tab:
                 tab["operation"], tab["transfer"] = op_id, job
+                tab["copy_request"] = None
             return self.enqueue(binding, job, number, op_id, scope)
 
     def tab(self, tab_id, generation):
@@ -510,10 +651,19 @@ class TransferAPI:
             return self.tabs[tab_id]
 
     def mac_command(self, data):
-        exact_fields(data, {"generation", "tab", "command"})
+        exact_fields(data, {"generation", "tab", "command", "request"})
         generation, tab_id, command = generation_of(data), data.get("tab"), data.get("command")
+        request = data.get("request")
+        if "request" in data and (not isinstance(request, str) or len(request) != 36):
+            raise ValueError("Invalid Mac ADB request ID")
+        reservation = None
         with self.lock, self.app.conn.verified(generation):
             tab = self.tab(tab_id, generation)
+            pending = self.reviews.get(tab_id, {})
+            if request in tab.get("retired_requests", []):
+                raise StaleConnection("This Mac ADB request was cancelled")
+            if pending.get("request") and ("cancel" in pending or pending["expires"] > time.monotonic()):
+                raise ValueError("Answer the pending approval or press Ctrl+C first")
             if command == "help":
                 return {"message": PULL_USAGE + " · help · exit"}
             self.require_idle(tab)
@@ -521,18 +671,75 @@ class TransferAPI:
                 tab["closed"] = True
                 self.reviews.pop(tab_id, None)
                 return {"closed": True}
-        return self.review({"generation": generation, "command": command}, mac_tab=tab_id)
+            if request:
+                reservation = {"id": uuid.uuid4().hex, "generation": generation, "expires": 0,
+                               "cancel": threading.Event(), "request": request}
+                self.reviews[tab_id] = reservation
+        try:
+            return self.review({"generation": generation, "command": command}, mac_tab=tab_id,
+                               reservation=reservation)
+        finally:
+            with self.lock:
+                if reservation and self.reviews.get(tab_id) is reservation:
+                    self.reviews.pop(tab_id)
+
+    def confirm_mac(self, data):
+        exact_fields(data, {"generation", "tab", "review", "response"})
+        generation, tab_id, token = generation_of(data), data.get("tab"), data.get("review")
+        response = data.get("response")
+        if not isinstance(response, str):
+            raise ValueError("Type y or yes to proceed, or press Enter to cancel")
+        response = response.strip().lower()
+        with self.lock, self.app.conn.verified(generation):
+            self.tab(tab_id, generation)
+            review = self.reviews.get(tab_id)
+            if not review or not review.get("request") or review["id"] != token or review["expires"] <= time.monotonic():
+                raise StaleConnection("This approval expired or was already used. Run the pull again")
+            if response in {"", "n", "no"}:
+                self.reviews.pop(tab_id)
+                return {"cancelled": True}
+            if response not in {"y", "yes"}:
+                return {"pending": True}
+        try:
+            return self.start({"generation": generation, "tab": tab_id, "review": token, "acknowledged": True}, inline=True)
+        except Exception:
+            self.invalidate({"generation": generation, "tab": tab_id, "review": token})
+            raise
 
     def interrupt_tab(self, data):
-        exact_fields(data, {"generation", "tab"})
+        exact_fields(data, {"generation", "tab", "request"})
         generation = generation_of(data)
         with self.lock, self.app.conn.verified(generation):
-            tab = self.tab(data.get("tab"), generation)
+            tab_id, request = data.get("tab"), data.get("request")
+            tab = self.tab(tab_id, generation)
+            pending = self.reviews.get(tab_id)
+            if isinstance(request, str) and len(request) == 36:
+                retired = tab.setdefault("retired_requests", [])
+                retired.append(request)
+                del retired[:-24]
+            if pending and request and request == pending.get("request"):
+                self.invalidate({"generation": generation, "tab": tab_id, "review": pending["id"]})
+                return True
+            if request is not None and request != tab.get("copy_request"):
+                return False
             op = self.app.ops.get(tab.get("operation"))
             if not op or op.connection_generation != generation or op.state not in ACTIVE_STATES:
                 return False
             # Cancel is deliberate; passing generation here would label it a transport loss.
             return self.app.ops.cancel(op.id)
+
+    def close_mac(self, data):
+        exact_fields(data, {"generation", "tab"})
+        generation = generation_of(data)
+        with self.lock, self.app.conn.verified(generation):
+            tab_id = data.get("tab")
+            tab = self.tab(tab_id, generation)
+            pending = self.reviews.get(tab_id)
+            if pending:
+                self.invalidate({"generation": generation, "tab": tab_id, "review": pending["id"]})
+            self.interrupt_tab(data)
+            tab["closed"] = True
+        return {"ok": True}
 
     def open_result(self, data):
         exact_fields(data, {"id", "seq"})

@@ -130,7 +130,7 @@ function intro(title, description, glyph) {
 }
 
 function steps(index) {
-  return `<ol class="steps" aria-label="Rescue progress">${["Connect", "Choose", "Review", "Copy", "Verify"].map((name, i) =>
+  return `<ol class="steps" aria-label="Rescue progress">${["Connect", "Choose", "Discover", "Review", "Copy", "Verify"].map((name, i) =>
     `<li class="${i === index ? "step-current" : i < index ? "step-done" : ""}"${i === index ? ' aria-current="step"' : ""}>
       <span class="step-number">${i < index ? icon("check") : i + 1}</span><span>${name}</span></li>`).join("")}</ol>`;
 }
@@ -168,9 +168,13 @@ function renderConnectionBadge() {
 }
 
 function renderContent() {
-  if (!power()) replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
+  if (power()) return;
+  replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
       step === "review" ? reviewView() : step === "choose" && ready() ? categoriesView() :
-      step === "job" ? jobView(shownJob()) : connectionView());
+      step === "catalog" ? catalogView() : step === "job" ? jobView(shownJob()) : connectionView());
+  if (catalogVisible()) {
+    for (const control of $("content").querySelectorAll("[data-mixed]")) control.indeterminate = true;
+  }
 }
 
 const model = row => row?.identity?.["ro.product.model"] || row?.model?.replaceAll("_", " ") || row?.serial || "Android phone";
@@ -271,19 +275,19 @@ const submit = label => `<button type="submit" class="button primary" data-key="
 const form = (name, fields, label) => `<form data-form="${name}">${fields}<p class="form-error" id="form-error" role="alert" hidden></p>
   <div class="dialog-actions">${button("Cancel", "close-dialog", { style: "text", key: "cancel-dialog" })}${submit(label)}</div></form>`;
 
-function showModal(title, description, body, kind = "", wide = false) {
+function showModal(title, description, body, kind = "", wide = false, footer = "") {
   const dlg = $("dialog");
   if (!dlg.open) modalReturn = document.activeElement;
   modal = kind;
+  dlg.dataset.kind = kind;
   dlg.className = wide ? "wide-dialog" : "";
   dlg.innerHTML = `<div class="dialog-header"><div><h2 id="dialog-title" tabindex="-1">${escape(title)}</h2>
-    <p>${escape(description)}</p></div>${iconButton("Close dialog", "close-dialog", "close")}</div><div class="dialog-body">${body}</div>`;
+    ${description ? `<p>${escape(description)}</p>` : ""}</div>${iconButton("Close dialog", "close-dialog", "close")}</div><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ""}`;
   if (!dlg.open) dlg.showModal();
   (dlg.querySelector("input:not([type=checkbox])") || $("dialog-title")).focus();
 }
 
 function dismissModal(restore = true) {
-  if (modal === "mac-review") cancelMacReview();
   modal = null;
   $("dialog").close();
   if (restore && modalReturn?.isConnected && modalReturn.getClientRects().length) modalReturn.focus();
@@ -304,10 +308,14 @@ async function tick() {
     connection = next;
     selectedDevice = next.devices.find(row => row.serial === next.selected_serial && row.identity?.["ro.serialno"]);
     if (generation() !== previous) {
+      if (catalogDraft && catalogDraft.generation !== generation()) {
+        retireCatalog();
+        if (step === "catalog") step = "connect";
+        announce("Phone connection changed. Discover matching files again to make a new selection.");
+      }
       const key = ready() ? identityKey(selectedDevice.identity) : "";
       if (key && selectedIdentity !== key && step !== "job") step = "connect";
       if (key) selectedIdentity = key;
-      if (macCandidate && macCandidate.generation !== generation()) dismissModal();
       if ((review || scanning) && (review || scanning).generation !== generation()) {
         cancelReview();
         if (step === "review") step = "connect";

@@ -143,7 +143,7 @@ const toolForms = {
   },
 };
 
-const appActions = { ...workspaceActions, ...filesActions, ...transferActions, ...terminalActions, ...toolsActions };
+const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions };
 const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms };
 function actionFor(action) { return appActions[action]; }
 $("brand-mark").innerHTML = icon("rescue");

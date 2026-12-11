@@ -280,6 +280,7 @@ def candidate_metadata(adb, engine, paths, root, cancel):
         'r=${r%?}; r=${r%?};; esac; '
         'case "$r" in "$root"|"$root"/*) if [ "$k" = F ]; then '
         'v=$(stat -c "%s|%y" "$r" 2>/dev/null); case "$v" in *"|"*) s=${v%%|*}; m=${v#*|};; esac; '
+        'case "$s" in ""|*[!0-9]*) s=$(stat -c %s "$r" 2>/dev/null);; esac; '
         'fi;; esac; printf "scope-v1\\000%s\\000%s\\000%s\\000%s\\000" "$k" "$s" "$m" "$r"; done'
     )
     rows = list(nul_fields(adb, command, cancel))
@@ -313,7 +314,8 @@ def walk_candidates(adb, engine, root, cancel, *, typed):
                 yield record, kind == "l"
 
 
-def transfer_scope(service, paths, categories, *, exact=False, cancel=None, progress=None):
+def transfer_scope(service, paths, categories, *, exact=False, cancel=None, progress=None,
+                   discover=False, selected=None):
     from .worker import CATEGORY_EXTENSIONS, NAMED_CATEGORIES
 
     cancel = cancel or threading.Event()
@@ -327,7 +329,7 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
     evidence = 0
     typed = None
     sent_at = 0.0
-    verifier = engine.SourceVerifier(adb, service.logger)
+    verifier = None if discover else engine.SourceVerifier(adb, service.logger)
 
     def publish(phase=None, *, force=False):
         nonlocal sent_at
@@ -366,7 +368,8 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
         if not items or cancel.is_set():
             return
         root = allowed["remote"]
-        publish("Verifying files")
+        phase = "Reading file details" if discover else "Verifying files"
+        publish(phase)
         try:
             rows = candidate_metadata(adb, engine, [logical for _, logical in items], root, cancel)
         except (RuntimeError, TimeoutError) as exc:
@@ -374,6 +377,9 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
                 return
             if nested:
                 gap(str(PurePosixPath(items[0][0]).parent), "metadata-incomplete", str(exc)[:400])
+                if selected is not None:
+                    for path, _ in items:
+                        exclude(path, "unverified", "Couldn’t check the selected file")
                 return
             # Compatibility for a limited shell. The same strict checks are
             # applied; an unverifiable batch of discovered files is reported.
@@ -382,7 +388,7 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
                 kind, size, modified = scoped_metadata(adb, engine, logical)
                 real = adb.canonical_path(logical, strict=True) if kind in {"F", "D", "L"} else ""
                 rows.append((kind, size, modified, real))
-        targets = list(dict.fromkeys(real for kind, _, _, real in rows if kind == "L" and not exact
+        targets = list(dict.fromkeys(real for kind, _, _, real in rows if kind == "L" and not exact and selected is None
                                      and real and within(real, root) and literal_phone_path(real) == real))
         resolved = dict(zip(targets, candidate_metadata(adb, engine, targets, root, cancel))) if targets else {}
         for (path, logical), (kind, size, modified, real) in zip(items, rows):
@@ -393,7 +399,7 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
                 exclude(path, "unsafe-symlink" if kind == "L" else "unsafe-canonical-path")
                 continue
             if kind == "L":
-                if exact:
+                if exact or selected is not None:
                     exclude(path, "unsafe-symlink")
                     continue
                 if real not in resolved:
@@ -409,25 +415,44 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
             elif kind == "M":
                 exclude(path, "missing")
             elif kind == "D":
-                if exact or nested:
-                    exclude(path, "exact-file-required" if exact else "directory-symlink")
+                if exact or nested or selected is not None:
+                    exclude(path, "exact-file-required" if exact or selected is not None else "directory-symlink")
                 else:
                     walk(path, real, allowed, filters)
             elif kind != "F":
                 exclude(path, "not-regular")
             elif matches(real, filters) and real not in found:
-                if verifier.used < verifier.max_files and size is not None and size <= verifier.max_bytes:
-                    publish("Checking source hashes")
-                observation = verifier.begin(real, known_size=size)
+                if selected is not None:
+                    previous = selected[path]
+                    if real != path or any(previous[key] not in (None, "") and previous[key] != value
+                                           for key, value in (("size", size), ("modified", modified))):
+                        exclude(path, "source-changed", "The file changed since discovery. Discover it again to select it.")
+                        continue
                 item = {"path": real, "requested_path": path, "root": allowed, "size": size,
-                        "modified": modified, "review_sha256": observation.get("before"),
-                        "comparison": "source-observed" if observation.get("before") else observation.get("status")}
+                        "modified": modified}
+                if verifier is not None:
+                    if verifier.used < verifier.max_files and size is not None and size <= verifier.max_bytes:
+                        publish("Checking source hashes")
+                    observation = verifier.begin(real, known_size=size)
+                    digest = observation.get("before")
+                    item.update(review_sha256=digest, comparison="source-observed" if digest else observation.get("status"))
                 reserve(item)
                 found[real] = item
                 status["matches"] += 1
                 status["known_bytes"] += size or 0
                 status["unknown_sizes"] += size is None
-                publish("Verifying files")
+                publish(phase)
+
+    def batches(items):
+        batch, batch_bytes = [], 0
+        for path in items:
+            batch.append((path, path))
+            batch_bytes += len(os.fsencode(path)) * 4 + 4
+            if len(batch) >= 100 or batch_bytes >= 16000:
+                yield batch
+                batch, batch_bytes = [], 0
+        if batch:
+            yield batch
 
     def walk(path, real, allowed, filters):
         nonlocal typed
@@ -507,8 +532,25 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
         roots = sorted(service.readable_roots(), key=lambda row: -len(row["remote"]))
         if not roots and not cancel.is_set():
             gap("", "no-readable-roots", "No shared storage root could be verified")
-        for path in paths:
-            explicit(path)
+        if selected is None:
+            for path in paths:
+                explicit(path)
+        else:
+            by_root = {}
+            for path, item in selected.items():
+                by_root.setdefault(item["root"]["remote"], []).append(path)
+            for wanted, selected_paths in by_root.items():
+                allowed = next((root for root in roots if root["remote"] == wanted), None)
+                for batch in batches(selected_paths):
+                    if cancel.is_set():
+                        break
+                    status["location"] = str(PurePosixPath(batch[-1][0]).parent)
+                    status["examined"] += len(batch)
+                    if allowed:
+                        verify(batch, allowed, None, nested=True)
+                    else:
+                        for path, _ in batch:
+                            exclude(path, "outside-readable-roots")
         if categories and not cancel.is_set():
             for path in service.unavailable_roots(roots):
                 gap(path, "root-unavailable", "This shared storage candidate could not be opened")
@@ -527,6 +569,9 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
             status["coverage"] += 1
     finally:
         adb.cancel_event = None
-    publish("Cancelled" if cancel.is_set() else "Review ready", force=True)
+    if discover and any(row["size"] is None for row in found.values()):
+        gaps.append({"path": "", "reason": "metadata-incomplete", "detail": "Some matching files have no readable size"})
+        status["coverage"] += 1
+    publish("Cancelled" if cancel.is_set() else "Discovery ready" if discover else "Review ready", force=True)
     return {"files": sorted(found.values(), key=lambda row: row["path"]), "exclusions": exclusions,
             "coverage": gaps, "partial": bool(gaps) or cancel.is_set(), "cancelled": cancel.is_set()}

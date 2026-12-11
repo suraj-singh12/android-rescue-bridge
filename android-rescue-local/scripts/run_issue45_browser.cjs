@@ -35,12 +35,12 @@ async function until(read, check, name, timeout = 20000) {
   }
   throw Error("Timed out: " + name);
 }
-async function fixture(root) {
+async function fixture(root, { largeCatalog = true } = {}) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "issue45-browser-"));
   const control = path.join(scratch, "control.json");
   const log = fs.openSync(path.join(scratch, "server.log"), "w");
   const child = spawn("python3", ["-B", "scripts/workspace_browser_fixture.py", control,
-    "--app-root", path.resolve(root), "--native-shell", "--large-catalog"],
+    "--app-root", path.resolve(root), "--native-shell", ...(largeCatalog ? ["--large-catalog"] : [])],
     { env: { ...process.env, ANDROID_RESCUE_SIM_COPY_DELAY: ".04" }, stdio: ["ignore", log, log] });
   fs.closeSync(log);
   const info = await until(() => fs.existsSync(control) && JSON.parse(fs.readFileSync(control)), Boolean, "fixture start", 120000);
@@ -84,7 +84,7 @@ async function fixture(root) {
   };
 }
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const click = (p, name) => button(p, name).click({ timeout: 10000 });
+const click = (p, name) => button(p, name).or(p.getByRole("menuitem", { name, exact: true })).click({ timeout: 10000 });
 const pause = (p, timeout = 300) => p.waitForTimeout(timeout);
 const grid = () => {
   const term = activeTab().term, b = term.buffer.active;
@@ -162,7 +162,13 @@ async function navLatency(p, count) {
 async function docsReview(p) {
   await click(p, "Rescue"); await click(p, "Quick Rescue");
   await p.getByRole("checkbox", { name: /Documents/ }).check();
-  await click(p, "Review selection");
+  if (await button(p, "Discover files").isVisible()) {
+    // Issue #45 measured the compatibility all-category preflight workload.
+    // The separate issue #47 runner measures the new selective journey.
+    await p.evaluate(() => { beginReview({ categories: ["documents"] }, "choose"); });
+  } else {
+    await click(p, "Review selection");
+  }
 }
 async function backgroundCopy(p) {
   await click(p, "Files"); await click(p, "Go to path");
@@ -248,7 +254,9 @@ function assertDocuments(scan) {
   assert.equal(new Set(scan.rows.map(row => row.path)).size, scan.file_count);
 }
 
-(async () => {
+module.exports = { fixture, wait, until, click, shell, shellInput, command, waitLine, latency, navLatency, savePair, sameSize };
+
+if (require.main === module) (async () => {
   let base, candidate, browser, stopRecording, stopSampler;
   try {
     [base, candidate] = await Promise.all([fixture(baselineRoot), fixture(".")]);

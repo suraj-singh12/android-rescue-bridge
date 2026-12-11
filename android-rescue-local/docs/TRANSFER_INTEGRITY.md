@@ -28,7 +28,15 @@ The acquisition engine retries failed multi-file batches individually. Operators
 
 ## Reviewed workspace transfers
 
-Exact Storage and Scan selections and Quick Rescue categories use the reviewed transfer contract. Comprehensive advanced acquisition and the compatibility CLI retain the legacy acquisition path described above. A reviewed transfer never expands a directory after approval. Results and retries use the reviewed canonical entries and frozen destination even when the operator changes the draft or active case.
+Exact Storage and Scan selections and selected Quick Rescue catalog files use the reviewed transfer contract. Comprehensive advanced acquisition and the compatibility CLI retain the legacy acquisition path described above. Results and retries use the reviewed canonical entries and frozen destination even when the operator changes the draft or active case.
+
+### Quick Rescue catalog
+
+The catalog uses the streaming enumeration and batched readable-file and canonical-path checks from preflight. It stores names, canonical paths, size, modification time and coverage in memory without invoking source hashing. A size-only `stat` probe provides a fallback when the combined size and modification-time format cannot return a numeric size. An unavailable size remains unknown and is reported as incomplete metadata.
+
+Each catalog belongs to one verified connection generation and expires after 30 minutes of availability. Folder and page selection resolve to exact numeric entry IDs in that catalog. Canonical paths deduplicate aliases, overlapping categories and folder selections. Selection revisions reject stale requests. A new catalog, cancellation or generation retirement invalidates its selection and any pending catalog review. Navigation, sorting, searching the current list and Basic/Power changes read the stored catalog.
+
+Selected-only review re-probes the chosen canonical regular files and rejects paths or known metadata that changed. The existing bounded phone hash check applies only to the reviewed selection. New entries require discovery and selection again. A partial catalog carries its coverage into review and requires explicit acknowledgement. Existing exact Files and literal path workflows retain their own preflight behavior. The case is created and writing begins only after approval.
 
 ### Review and identity
 
@@ -52,17 +60,23 @@ All routes use the existing loopback token, Host and Origin checks. IDs are opaq
 
 | Route | Request and result |
 | --- | --- |
+| `POST /api/catalog/start` | `{generation, categories}` starts asynchronous discovery. Returns HTTP 202 and `{id, generation}`. |
+| `GET /api/catalog` | `id`, `generation`, `folder`, `query`, `sort`, `section`, `offset`. Returns progress or up to 50 rows with matching-folder and unique-selection totals, coverage and revision. Sections include browse, selected, coverage and exclusions. |
+| `POST /api/catalog/select` | `{id, generation, revision, checked}` plus one of `file`, `files` (up to 50 IDs), or `folder` (`/` means all catalog matches). Returns the next selection revision. |
+| `POST /api/catalog/cancel` | `{id, generation}` stops and retires that catalog, including any pending catalog review. |
 | `POST /api/transfers/review` | `{generation, paths: string[]}` or `{generation, categories: string[]}`. An optional absolute or `~/` `destination` selects a new case under that folder for this review only. Returns `{review, generation, scope, files}` with the exact recoverable list, source phone, destination, known bytes, unknown-size count, partial flag and exclusions. |
-| `POST /api/preflight/start` | Accepts the same case scope as synchronous review. Returns HTTP 202 and `{id, generation}`. |
+| `POST /api/preflight/start` | Accepts the same case scope as synchronous review, or `{generation, catalog: {id, revision}, destination?}` for selected-only review. Returns HTTP 202 and `{id, generation}`. |
 | `GET /api/preflight?id=…&generation=…` | Returns actual progress while running, cancelling or cancelled and detail on failure. A ready response includes review metadata, totals and initial pages. Add `section=files\|exclusions\|coverage&offset=…` to read subsequent 50-row pages. |
 | `POST /api/transfers/invalidate` | `{review, generation, tab?}`. Cancels the matching scanner or discards the matching unaccepted review. |
 | `POST /api/transfers/start` | `{review, generation, acknowledged: true, accept_partial?, tab?}`. Async partial reviews require `accept_partial: true`. Returns `{id, operation, attempt}`. A matching duplicate returns the initial operation without enqueueing another. |
-| `GET /api/transfers` | Recent transfer summaries. `?compact=1` limits routine history payloads. `?id=<id>&compact=1` returns attempt totals and verification counts. For exact current outcomes, use `?id=<id>&section=files&offset=…` or page through `exclusions` and `coverage`. The original full-detail response remains available for the local acceptance client. |
+| `GET /api/transfers` | Recent transfer summaries. `?compact=1` limits routine history payloads. `?id=<id>&compact=1` returns attempt totals and verification counts. Page `files`, `saved`, `pending`, `failed`, `exclusions`, or `coverage` using `section` and `offset`. Use `section=attempt&attempt=<number>` for recorded historical file outcomes. The full-detail response stays available for the local acceptance client. |
 | `POST /api/transfers/resume` | `{id, generation, tab?}`. Rechecks the same stable phone and local destination and starts a new durable attempt. Mac ADB recovery requires a new or current ready Mac tab on that phone. |
 | `POST /api/transfers/reveal` | `{id, seq}` reveals a registered saved file with its recorded inode. `{id}` opens the registered case folder when the transfer has saved files. |
 | `POST /api/mac-adb/new` | `{generation, authorized: true}`. Returns a generation-bound tab. |
-| `POST /api/mac-adb/command` | `{tab, generation, command}`. Literal `help`, `exit`, or `pull "absolute phone file" "absolute Mac directory/"` (also `~/` directories). Pull returns a review and requires explicit start with that tab. |
-| `POST /api/mac-adb/interrupt` | `{tab, generation}`. Cancels that tab's active transfer only. |
+| `POST /api/mac-adb/command` | `{tab, generation, command, request?}`. Literal `help`, `exit`, or `pull "absolute phone file" "absolute Mac directory/"` (also `~/` directories). The workspace sends a request ID to get an inline approval token. Older clients can still request a legacy exact-pull review. |
+| `POST /api/mac-adb/confirm` | `{tab, generation, review, response}`. A valid inline token accepts `y` or `yes` once. A blank, `n`, or `no` cancels. Other answers leave the token pending. |
+| `POST /api/mac-adb/interrupt` | `{tab, generation, request?}`. The optional request ID targets the tab’s preflight, pending approval or associated copy. An interrupt without a request ID targets that tab’s active copy. |
+| `POST /api/mac-adb/close` | `{tab, generation}` retires the tab, cancels pending approval and stops its active job. |
 
 The durable transfer states are `queued`, `preparing`, `copying`, `checking`, `interrupted`, `cancelled`, `partial`, `failed` and `complete`. Each attempt exposes `copied`, `reused`, `failed` and `pending` counts. Current `unique_saved` counts each canonical source with a committed receipt once. This count is distinct from attempt totals and recorded exclusions. File outcomes carry local integrity and a separate comparison status such as `source-verified`, `source-unavailable`, `source-changed`, `locally-verified` or `verification-failed`. A limited or unavailable comparison cannot be interpreted as a successful comparison. Earlier outcomes and their receipts remain visible after failure or retry.
 

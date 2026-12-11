@@ -151,9 +151,25 @@ Use the PR candidate and an authorized Mac and phone. Record macOS, browser, pla
 
 1. Verify the same phone by USB. Compare ordinary Mac Terminal `adb shell` with Phone Shell on the same transport. Record the first prompt and comparable echo samples at idle and while reviewing a large directory and copying a disposable file. Note the last successful layer if the original stall recurs.
 2. Edit the middle of a line, use arrow keys and Backspace/Delete, try completion and history, paste multiline Unicode, resize the drawer and Power window, and interrupt a foreground command with Ctrl+C. Leave text unsubmitted while switching views, then confirm the phone executes it only on Enter. Check a second shell's working directory and scrollback.
-3. Put known PDF, DOCX, PPTX, XLSX and OpenDocument files into several authorized reachable folders and count them before choosing Documents. Compare the reviewed paths and counts, including late files. Click Cancel scan while enumeration is active, then repeat the same selection. Check partial coverage messaging against a location with a known permission boundary.
+3. Put known Audio and Documents fixtures in nested folders, with unrelated files alongside them. Discover one category and compare the folder counts and known bytes to your fixture inventory. Select across folders, switch modes and reopen the drawer. Review only your picks, including an uppercase extension and a long Unicode name. Cancel discovery once during enumeration, then run it again. Check the incomplete coverage message against a known permission boundary.
 4. Open the exact list, exclusions and coverage at 1280×800, 800×800 and a compact window around 660×600. Confirm the selected phone, destination, permission acknowledgement and copy actions stay reachable while the drawer is open. Repeat shell and scan operations over normal Android wireless debugging when available.
 5. Copy three known files into a fresh case. Unplug during the third actual pull after two receipts, reconnect the same phone, then choose Resume copy. Confirm three unique files saved, one copied and two reused in attempt two. Repeat in another case after changing one saved file without changing its size. Expect three unique files, two copied and one reused, with the changed bytes retained separately. Compare final bytes, SHA-256 receipts and both attempts. Confirm a different phone cannot resume and verify Open in Finder on the registered case.
-6. Open a Mac ADB tab and authorize an exact-file pull into a disposable existing directory. Confirm the reviewed destination, collision refusal and Ctrl+C isolation. Check Safari behavior and the ordinary macOS permissions relevant to Finder and the chosen destination.
+6. Open a Mac ADB tab and authorize an exact-file pull into a disposable existing directory. Try Enter to cancel, then start another pull with `yes`. Read the saved path, local SHA-256 and phone comparison in the tab. Confirm collision refusal and Ctrl+C isolation while a second tab is active. Check Safari behavior and the ordinary macOS permissions relevant to Finder and the directory.
+
+## Issue #47 qualification
+
+Use the accepted integrated `dev` tree as the left-hand reference. The test launches two real Local loopback applications. The ADB simulator supplies authorized storage rooted in disposable host files and a host Bash PTY. It verifies copied bytes and receipts directly. It cannot establish Android hardware behavior.
+
+From `android-rescue-local` in the candidate checkout, with Playwright, FFmpeg and Chromium available:
+
+```bash
+git worktree add --detach /tmp/rescue-issue47-base 0d4d0e38931512d465ef284973e635647e2cdee8
+CHROMIUM=/usr/bin/chromium node scripts/run_issue47_browser.cjs \
+  /tmp/rescue-issue47-base/android-rescue-local /tmp/rescue-issue47-review
+```
+
+The runner compares 1280×800 and 800×800 walkthroughs, snapshots compact 660×600 states, asserts catalog and approval lifecycle boundaries, and samples key echo, command echo and mode actions using the issue #45 helpers. `issue47-results.json` records the test and measurement boundaries. `RECORD_WORKSPACE=0` skips video for iteration. Keep real phone data out of fixtures and captures.
+
+Run `tests/test_catalog.py` for folder ranges, counts, paging, unknown sizes and revision invalidation. Run the [standalone stateful acceptance](#stateful-full-stack-acceptance) to check normal and corrupt saved-file recovery, actual bytes, SHA-256 receipts, explicit same-phone resume, wrong-phone refusal and durable attempt history. The macOS and Ubuntu PR checks remain required. Hardware, native Finder, Safari and USB/Wi-Fi retests remain in #38.
 
 Record any unreproduced symptom as “Not reproduced in this environment.” Keep [issue #38](https://github.com/suraj-singh12/android-rescue-bridge/issues/38) open until the owner completes physical acceptance.

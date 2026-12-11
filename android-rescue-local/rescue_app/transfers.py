@@ -297,21 +297,31 @@ class TransferStore:
     def counts(results):
         return {key: results.get(key, 0) for key in ("copied", "reused", "failed", "pending")}
 
-    def job_page(self, job, section, offset=0):
-        if offset < 0 or section not in {"files", "exclusions", "coverage"}:
+    def job_page(self, job, section, offset=0, attempt=None):
+        if offset < 0 or section not in {"files", "saved", "failed", "pending", "attempt", "exclusions", "coverage"}:
             raise ValueError("Invalid transfer page")
-        if section != "files":
+        if section in {"exclusions", "coverage"}:
             scope = self.spec(job)
             if scope is None:
                 raise ValueError("Unknown transfer")
             rows = scope.get(section, [])
             return {"rows": rows[offset:offset + 50], "offset": offset, "total": len(rows)}
         with self.db() as db:
-            total = db.execute("SELECT COUNT(*) FROM files WHERE job=?", (job,)).fetchone()[0]
+            if section == "attempt":
+                if not db.execute("SELECT 1 FROM attempts WHERE job=? AND number=?", (job, attempt)).fetchone():
+                    raise ValueError("Unknown transfer attempt")
+                source = "files AS f JOIN outcomes AS o USING (job,seq) WHERE f.job=? AND o.number=?"
+                arguments, columns = (job, attempt), "f.seq,f.spec,o.result AS current"
+            else:
+                status_filter = {"saved": " AND status IN ('copied','reused')", "failed": " AND status='failed'",
+                                 "pending": " AND status='pending'"}
+                source = "files WHERE job=?" + status_filter.get(section, "")
+                arguments, columns = (job,), "seq,spec,current"
+            total = db.execute(f"SELECT COUNT(*) FROM {source}", arguments).fetchone()[0]
             rows = [{"seq": row["seq"], **json.loads(row["spec"]),
                      "result": json.loads(row["current"] or '{"status":"pending"}')}
                     for row in db.execute(
-                        "SELECT seq,spec,current FROM files WHERE job=? AND seq>=? ORDER BY seq LIMIT 50", (job, offset))]
+                        f"SELECT {columns} FROM {source} ORDER BY seq LIMIT 50 OFFSET ?", (*arguments, offset))]
         return {"rows": rows, "offset": offset, "total": total}
 
     def job(self, job, *, include_files=True, compact=False, listing=False):
