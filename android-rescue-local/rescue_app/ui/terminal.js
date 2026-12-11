@@ -1,7 +1,7 @@
 const tabs = new Map();
 const shellState = { starting: "Starting…", ready: "Ready", failed: "Couldn’t start", disconnected: "Disconnected", closed: "Closed" };
 let selectedTab = "", displayedTab = "", termOpened = false, shellCounter = 0, macCounter = 0;
-let sizeTimer, outputPolling = false;
+let sizeTimer, previewTimer, outputPolling = false;
 let shellsRefreshing = false;
 const activeTab = () => tabs.get(selectedTab);
 const tabReady = tab => Boolean(tab && ready() && tab.state === "ready" && tab.generation === generation());
@@ -273,6 +273,7 @@ async function readPhoneOutput() {
             });
             tab.finishWrite = null;
             tab.offset = row.offset;
+            updateSplitPreview(tab);
           }
           if (tab.state !== row.state && (tab.state === "starting" || tab.state === "ready")) {
             tab.state = row.state;
@@ -431,6 +432,7 @@ async function runCommand({ command }) {
 }
 function appendMac(tab, text) {
   tab.scrollback = (tab.scrollback + (tab.scrollback ? "\n" : "") + text).slice(-120000);
+  updateSplitPreview(tab);
 }
 function recordMacJob(id, job) {
   const tab = tabs.get(id);
@@ -491,6 +493,14 @@ async function retainedText(tab) {
   const result = await api("/api/terminal/transcript?id=" + encodeURIComponent(tab.id) + "&generation=" + tab.generation);
   return result.scrollback;
 }
+function updateSplitPreview(tab) {
+  const preview = $("split-output");
+  if (!preview || preview.dataset.tab !== tab.id || previewTimer) return;
+  previewTimer = setTimeout(async () => {
+    previewTimer = null;
+    if (preview.isConnected) setText(preview, await retainedText(tab));
+  }, 150);
+}
 function terminalOptions() {
   const tab = activeTab();
   if (!tab) return;
@@ -545,7 +555,7 @@ const terminalActions = {
   },
   "split-terminal": async () => {
     const other = [...tabs.values()].find(tab => tab !== activeTab());
-    showModal("Split view", other.label, '<pre class="operation-output">' + escape(await retainedText(other)) + '</pre>', "term-split", true);
+    showModal("Split view", other.label, `<pre class="operation-output" id="split-output" data-tab="${escape(other.id)}">${escape(await retainedText(other))}</pre>`, "term-split", true);
   },
 };
 const terminalForms = {

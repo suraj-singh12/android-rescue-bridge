@@ -225,7 +225,7 @@ def shell_once(command: str) -> int:
         print("UserInfo{0:Owner:13} running")
         return 0
     if command.startswith("ls -1A /storage"):
-        print("emulated\nself")
+        print("\n".join(["emulated", "self", *state().get("extra_storage", [])]))
         return 0
     if command.startswith("pm list packages") or command.startswith("pm path"):
         return 0

@@ -194,6 +194,20 @@ class TerminalTests(unittest.TestCase):
         self.assertFalse(row.get("gap", False))
         self.assertGreater(row["offset"], 2)
 
+    def test_resize_signals_pty_child_without_a_controlling_terminal(self):
+        manager = self.make_manager()
+        script = (
+            "import fcntl, signal, struct, termios, time; "
+            "signal.signal(signal.SIGWINCH, lambda *_: print(struct.unpack('HHHH', "
+            "fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2], flush=True)); "
+            "print('resize-fixture-ready', flush=True); time.sleep(10)"
+        )
+        session = manager.create_session("synthetic", command=[sys.executable, "-c", script],
+                                         startup_marker="resize-fixture-ready")
+        self.assertTrue(wait_for(lambda: session.state == TerminalState.READY))
+        self.assertTrue(manager.resize(session.id, 105, 31))
+        self.assertTrue(wait_for(lambda: "(31, 105)" in session.scrollback))
+
 
 if __name__ == "__main__":
     unittest.main()

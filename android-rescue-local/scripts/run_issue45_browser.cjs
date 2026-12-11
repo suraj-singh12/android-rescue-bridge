@@ -49,6 +49,12 @@ async function fixture(root) {
   const handle = fs.openSync(large, "w");
   fs.ftruncateSync(handle, 80 * 1024 * 1024);
   fs.closeSync(handle);
+  for (const relative of ["Music/recording.ogg", "Backups/backup.ZIP", "Android/media/demo/app-media.sample",
+    "Download/untyped-download.sample"]) {
+    const filepath = path.join(phone, "sdcard", relative);
+    fs.mkdirSync(path.dirname(filepath), { recursive: true });
+    fs.writeFileSync(filepath, "synthetic coverage fixture");
+  }
   const request = async (url, data, headers = {}) => {
     const response = await fetch(info.url + url, {
       method: data === undefined ? "GET" : "POST",
@@ -165,12 +171,23 @@ async function backgroundCopy(p) {
   await p.getByRole("checkbox", { name: /permission to copy these files/ }).check();
   await click(p, "Start copy");
 }
+let captureQueue = Promise.resolve();
+function captureExclusive(action) {
+  const next = captureQueue.then(action);
+  captureQueue = next.catch(() => {});
+  return next;
+}
 async function sameSize(a, b, width, height) {
-  await Promise.all([a, b].map(p => p.setViewportSize({ width, height })));
+  await captureExclusive(() => Promise.all([a, b].map(async page => {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(({ width, height }) => innerWidth === width && innerHeight === height &&
+      document.querySelector(".workspace").clientWidth === width, { width, height });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  })));
 }
 async function savePair(a, b, label) {
   const left = path.join(output, label + "-left.png"), right = path.join(output, label + "-right.png");
-  await Promise.all([a.screenshot({ path: left }), b.screenshot({ path: right })]);
+  await captureExclusive(() => Promise.all([a.screenshot({ path: left }), b.screenshot({ path: right })]));
   execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", left, "-i", right,
     "-filter_complex", "hstack", "-frames:v", "1", "-threads", "1", path.join(output, label + ".png")]);
   fs.rmSync(left); fs.rmSync(right);
@@ -182,8 +199,8 @@ function recorder(a, b) {
     while (!finished) {
       const now = performance.now();
       const stem = String(index++).padStart(5, "0");
-      await Promise.all([[a, "-left"], [b, "-right"]].map(([p, side]) =>
-        p.screenshot({ path: path.join(frames, stem + side + ".jpg"), type: "jpeg", quality: 65 })));
+      await captureExclusive(() => Promise.all([[a, "-left"], [b, "-right"]].map(([p, side]) =>
+        p.screenshot({ path: path.join(frames, stem + side + ".jpg"), type: "jpeg", quality: 65 }))));
       times.push({ stem, at: now - started });
       await wait(420);
     }
@@ -243,6 +260,7 @@ function assertDocuments(scan) {
       p.on("pageerror", e => errors.push(e.message));
       await p.addInitScript(() => {
         window.longTasks = [];
+        performance.setResourceTimingBufferSize(10000);
         new PerformanceObserver(list => window.longTasks.push(...list.getEntries().map(item => item.duration)))
           .observe({ type: "longtask", buffered: true });
       });
@@ -318,19 +336,18 @@ function assertDocuments(scan) {
     await input.press("Control+c");
     await r.waitForFunction(() => {
       const b = activeTab().term.buffer.active;
-      return b.getLine(b.baseY + b.cursorY)?.translateToString(true).endsWith("$");
+      return b.getLine(b.baseY + b.cursorY)?.translateToString(true).trimEnd().endsWith("$");
     });
     await command(r, true, "echo interrupted-flood");
     await waitLine(r, true, "interrupted-flood");
     note("Native edit, history, resize, independent cwd, Unicode, hostile output, stale output, Ctrl+C during flood");
 
     await sameSize(l, r, 660, 600);
-    for (let i = 0; i < 4; i++) await shell(r, true);
-    for (const p of [l, r]) {
-      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert(await button(p, "New tab").isVisible());
-    }
-    await r.getByRole("tab", { name: "Phone Shell 1", exact: true }).click();
+    await shell(l, false);
+    for (let i = 0; i < 4; i++) await Promise.all([shell(l, false), shell(r, true)]);
+    assert(await r.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await button(r, "New tab").isVisible());
+    await Promise.all([l, r].map(p => p.getByRole("tab", { name: "Phone Shell 1", exact: true }).click()));
     await sameSize(l, r, 1280, 800);
     await Promise.all([click(l, "Basic"), click(r, "Basic")]);
     await click(l, "Terminal"); // Candidate drawer was opened during the round trip.
@@ -348,10 +365,15 @@ function assertDocuments(scan) {
     const completed = scanPayload(candidate, task).then(data => ({
       data, elapsed: performance.now() - candidateStart, log: candidate.adbLog().slice(beforeCandidate),
     }));
-    await r.locator("#scan-counts").filter({ hasText: "entries checked" }).waitFor();
+    await r.waitForFunction(() => scanning?.examined > 1 || review?.file_count > 0);
+    const firstProgressMs = performance.now() - candidateStart;
     await savePair(l, r, "03-concurrent-1280");
     const load = await Promise.all([latency(l, false, "load-echo", 8), latency(r, true, "load-echo", 8)]);
-    result.measurements.concurrent = { baseline: load[0], candidate: load[1] };
+    const underLoadNav = await Promise.all([navLatency(l, 8), navLatency(r, 8)]);
+    result.measurements.concurrent = {
+      baseline: { ...load[0], navigation_ms: underLoadNav[0] },
+      candidate: { ...load[1], navigation_ms: underLoadNav[1] },
+    };
     await sameSize(l, r, 800, 800);
     await Promise.all([click(l, "Power"), click(r, "Power")]);
     await pause(r, 500);
@@ -373,7 +395,7 @@ function assertDocuments(scan) {
     note("Large Documents discovery", {
       baseline: { ms: before.elapsed, adb_transport_calls: discoveryCalls(before.log), found: before.data.files.length, coverage: before.data.scope.exclusions },
       candidate: { ms: after.elapsed, adb_transport_calls: discoveryCalls(after.log), found: after.data.file_count,
-        examined: after.data.examined, exact_tail: expected.length },
+        examined: after.data.examined, exact_tail: expected.length, first_progress_ms: firstProgressMs },
     });
     result.measurements.concurrent_processes = stopSampler(); stopSampler = null;
 
@@ -409,7 +431,7 @@ function assertDocuments(scan) {
     process.kill(pid, 0);
     const cancelledAt = performance.now();
     await click(r, "Cancel scan");
-    await r.getByText("Scan cancelled", { exact: true }).first().waitFor();
+    await r.locator("#scan-phase").filter({ hasText: "Scan cancelled" }).waitFor();
     await until(() => {
       try { process.kill(pid, 0); return false; } catch (error) { return error.code === "ESRCH"; }
     }, Boolean, "scanner child reaped", 3000);
@@ -419,6 +441,38 @@ function assertDocuments(scan) {
     await savePair(l, r, "09-cancelled-800");
 
     await stopRecording(); stopRecording = null;
+    candidate.set({ find_delay: 0, extra_storage: ["CAFE-00FF"] });
+    const categories = ["documents", "photos", "videos", "audio", "backups", "downloads", "app-media"];
+    const all = (await candidate.request("/api/preflight/start", { generation: gen, categories })).json;
+    const allRows = await scanPayload(candidate, all);
+    assert(allRows.scope.partial);
+    assert(allRows.coverage.some(row => row.path === "/storage/CAFE-00FF" && row.reason === "root-unavailable"));
+    const names = allRows.rows.map(row => path.basename(row.path));
+    for (const name of [...expected, "diagram.png", "Trail video.mp4", "recording.ogg", "backup.ZIP",
+      "untyped-download.sample", "app-media.sample"]) assert.equal(names.filter(value => value === name).length, 1);
+    note("All seven categories, overlapping scopes, and an unavailable root");
+
+    const outputCursor = await r.evaluate(() => ({ id: activeTab().id, generation: activeTab().generation,
+      offset: activeTab().offset, state: activeTab().state }));
+    candidate.set({ find_delay: 12, extra_storage: [] });
+    fs.rmSync(delayed, { force: true });
+    const retiring = (await candidate.request("/api/preflight/start", { generation: gen, categories: ["documents"] })).json;
+    const retiringPID = await until(() => fs.existsSync(delayed) && Number(fs.readFileSync(delayed)), Boolean, "find on retiring generation");
+    candidate.set({ visible: false });
+    await until(() => candidate.state(), state => state.connection_generation !== gen, "connection retirement");
+    await until(async () => {
+      const query = new URLSearchParams({ id: retiring.id, generation: gen });
+      return (await candidate.request("/api/preflight?" + query)).json?.state;
+    }, state => state === "cancelled", "scan stopped on retired generation");
+    assert.throws(() => process.kill(retiringPID, 0), { code: "ESRCH" });
+    assert.equal((await candidate.request("/api/transfers/start", {
+      generation: gen, review: retiring.id, acknowledged: true,
+    })).code, 409);
+    assert.equal((await candidate.request("/api/terminal/input", {
+      id: outputCursor.id, generation: gen, data: "echo retired",
+    })).code, 409);
+    note("Connection retirement cancelled scan child and refused stale shell and copy admissions");
+
     result.measurements.browser = {};
     for (const [name, p] of [["baseline", l], ["candidate", r]]) {
       const cdp = await p.context().newCDPSession(p);

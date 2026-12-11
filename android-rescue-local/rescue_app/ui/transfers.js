@@ -95,7 +95,7 @@ function paintScan() {
   setText(status, scanLabel(scanning));
   setText($("scan-location"), scanning.location || "");
   setText($("scan-counts"), scanning.examined == null ? "" :
-    `${number.format(scanning.examined)} entries checked · ${countText(scanning.matches)} found · ${size(scanning.known_bytes)} known size` +
+    `${number.format(scanning.examined)} ${scanning.examined === 1 ? "entry" : "entries"} checked · ${countText(scanning.matches)} found · ${size(scanning.known_bytes)} known size` +
     (scanning.unknown_sizes ? ` · ${scanning.unknown_sizes} unknown sizes` : ""));
   setText($("scan-coverage"), scanning.elapsed == null ? "" :
     `${scanning.roots_checked} locations checked · ${scanning.exclusions} exclusions · ${scanning.coverage} coverage issues · ${Math.floor(scanning.elapsed)}s elapsed`);
@@ -108,10 +108,10 @@ function scanLabel(scan) {
 
 function scanPanel() {
   const ended = scanning && ["failed", "cancelled"].includes(scanning.state);
-  return `<section class="panel scanning-panel"><h2 id="scan-phase">Preparing review</h2>
+  return `<section class="panel scanning-panel"><h2 id="scan-phase" aria-live="polite">Preparing review</h2>
     ${ended ? "" : '<progress aria-label="Scanning selection"></progress>'}
     <p id="scan-location" class="item-path"></p><p id="scan-counts"></p><p id="scan-coverage" class="item-path"></p>
-    ${ended ? button("Scan again", "retry-scan", { style: "secondary" }) : button("Cancel scan", "cancel-scan", { style: "text" })}</section>`;
+    ${ended ? button("Scan again", "retry-scan", { style: "secondary" }) : ""}</section>`;
 }
 
 const excludeLabel = reason => ({
@@ -187,12 +187,15 @@ function canStart(isMac = false) {
 
 function reviewView() {
   const title = intro(reviewTitle, "Confirm what will be copied and where it will go on your Mac.");
+  const scanningNow = scanning?.state === "running" || scanning?.state === "cancelling";
+  const back = scanningNow ? button("Cancel scan", "cancel-scan", { glyph: "back", disabled: scanning.state === "cancelling" }) :
+    button("Cancel", "review-back", { glyph: "back" });
   return `<div class="page review-page"><section class="review-sheet">
     <div class="rescue-scroll" role="region" aria-label="Review details" tabindex="0" data-rescue-scroll="review">
       ${steps(2)}<div class="review-heading">${title}</div>
       ${review ? reviewPanels(review, false) + reviewAck(review) : scanPanel()}
     </div>
-    <div class="page-actions review-confirm">${button("Cancel", "review-back", { glyph: "back" })}
+    <div class="page-actions review-confirm">${back}
       ${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: !canStart() })}</div></section></div>`;
 }
 
@@ -415,13 +418,23 @@ const transferActions = {
     else navigate("browse");
   },
   "view-scan": () => { if (power()) switchMode("basic"); navigate("rescue", "review"); },
-  "cancel-scan": async () => {
+  "cancel-scan": async (_value, control) => {
     const current = scanning;
     if (!current || current.state !== "running") return;
     if (!current.id) return transferActions["review-back"]();
+    control.disabled = true;
     current.state = "cancelling";
     paintScan();
-    await api("/api/transfers/invalidate", { review: current.id, generation: current.generation });
+    try {
+      await api("/api/transfers/invalidate", { review: current.id, generation: current.generation });
+    } catch (error) {
+      if (scanning === current) {
+        current.state = "running";
+        control.disabled = false;
+        paintScan();
+      }
+      throw error;
+    }
   },
   "retry-scan": () => beginReview(reviewInput, reviewBack),
   "review-page": async value => {

@@ -8,6 +8,7 @@ import fcntl
 import os
 import re
 import select
+import signal
 import struct
 import subprocess
 import termios
@@ -95,9 +96,11 @@ class TerminalSession:
             start = self._offset - len(self._raw)
             if not start <= offset <= self._offset:
                 return {"id": self.id, "gap": True, "offset": self._offset, "state": self.state.value}
-            if offset > self._ack or not self._ack_at:
-                self._ack = offset
+            if offset > self._ack or offset == self._offset or not self._ack_at:
+                self._ack = max(offset, self._ack)
                 self._ack_at = time.monotonic()
+                if self._backpressured:
+                    self.wake()
             data = self._raw[offset - start:offset - start + OUTPUT_CHUNK]
             return {"id": self.id, "offset": offset + len(data), "state": self.state.value,
                     "head": self._offset, "data": base64.b64encode(data).decode("ascii")}
@@ -186,6 +189,10 @@ class TerminalSession:
                 return False
             try:
                 fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+                # ADB runs in its own session with inherited PTY descriptors.
+                # It may have no controlling terminal to deliver SIGWINCH.
+                if self.process is not None:
+                    self.process.send_signal(signal.SIGWINCH)
                 return True
             except OSError:
                 return False
@@ -435,8 +442,10 @@ class TerminalManager:
                     break
                 with session._lock:
                     pending = bool(session._pending_input)
-                readers = [wake] if session.pause_output() else [wake, fd]
-                readable, writable, _ = select.select(readers, [fd] if pending else [], [], 0.025)
+                paused = session.pause_output()
+                readers = [wake] if paused else [wake, fd]
+                wait = 0.1 if paused or session.state == TerminalState.STARTING else 0.8
+                readable, writable, _ = select.select(readers, [fd] if pending else [], [], wait)
                 if wake in readable:
                     os.read(wake, 4096)
                 if fd in readable:

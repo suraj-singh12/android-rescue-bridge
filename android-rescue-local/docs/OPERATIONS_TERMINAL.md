@@ -54,7 +54,7 @@ Supported behaviour:
 - multiple independent sessions;
 - tab completion/line editing where the remote shell supports it;
 - Ctrl-C interruption of the current command in one terminal only;
-- terminal resizing through `TIOCSWINSZ`;
+- terminal resizing through `TIOCSWINSZ` and a targeted `SIGWINCH` to the ADB client;
 - bounded scrollback, search, local export and command-history privacy clearing;
 - clean termination of one terminal without affecting another terminal or a transfer;
 - explicit failed, disconnected and closed states with retained scrollback.
