@@ -69,6 +69,8 @@ python3 scripts/run_stateful_acceptance.py --output /tmp/android-rescue-stateful
 
 This launches the real workspace and worker path while substituting a stateful simulator for the `adb` executable. Read `STATEFUL_SIMULATION.md` before interpreting the result. It is not emulator or physical-device evidence.
 
+The metadata cases execute the generated shell protocol and can use locally installed mksh and Toybox. [Issue #49 qualification](TESTING.md#issue-49-qualification)
+
 ## Workspace comparison
 
 For issue #47, compare the two actual application checkouts with the same stateful fixtures. The issue runner uses the existing PTY timing and screenshot helpers. It requires Node, Playwright, Chromium and FFmpeg for evidence capture. See [the qualification steps](TESTING.md#issue-47-qualification).

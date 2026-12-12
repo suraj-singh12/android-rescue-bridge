@@ -172,4 +172,36 @@ The runner compares 1280×800 and 800×800 walkthroughs, snapshots compact 660×
 
 Run `tests/test_catalog.py` for folder ranges, counts, paging, unknown sizes and revision invalidation. Run the [standalone stateful acceptance](#stateful-full-stack-acceptance) to check normal and corrupt saved-file recovery, actual bytes, SHA-256 receipts, explicit same-phone resume, wrong-phone refusal and durable attempt history. The macOS and Ubuntu PR checks remain required. Hardware, native Finder, Safari and USB/Wi-Fi retests remain in #38.
 
+## Issue #49 qualification
+
+The baseline `9f8b661d526e0f357cbfe2586e78528bbf2d0f32` produced the reported malformed review on an unchanged 23,131,228-byte fixture using Toybox 0.8.9 and mksh R59. Toybox emitted the expected `size|mtime` record. Run the baseline shell expansions with mksh to reproduce the field split.
+
+```sh
+mksh -c '
+  v="23131228|2026-12-12 22:49:19.775999947 +0530"
+  printf "size=<%s> mtime=<%s>\n" "${v%%|*}" "${v#*|}"
+'
+# size=<> mtime=<23131228|2026-12-12 22:49:19.775999947 +0530>
+```
+
+The baseline size fallback filled the empty size, leaving the size prefix in the reviewed time. The worker read the correct time with `stat -c %y` and returned “Size or modification time differs from the reviewed file.”
+
+From `android-rescue-local`, run standalone acceptance. The default runs the generated shell body with `/bin/sh` and Android-format fixture `stat` output. Set the optional paths below to run the same cases with local mksh and Toybox.
+
+```bash
+ANDROID_RESCUE_TEST_SHELL="$(command -v mksh)" \
+ANDROID_RESCUE_TEST_TOYBOX="$(command -v toybox)" \
+python3 -B scripts/run_stateful_acceptance.py --output /tmp/rescue-issue49
+```
+
+The standalone and desktop browser checks exercise the same size and nanosecond timestamp, the actual saved bytes and the SHA-256 receipt. Standalone acceptance also checks bounded small-file phone comparison, metadata failures, source mutation during and before copying, and refusal to resume a malformed approval. The browser qualification above includes Basic and inline Mac ADB copies of the large fixture at 1280×800. Use `SKIP_MEASURE=1 RECORD_WORKSPACE=0` to focus that runner on behavior. These checks use disposable host files.
+
+### Physical retest
+
+1. Connect the same authorized phone. In Basic, freshly discover or select the unchanged file larger than 8 MiB from the original failure. Approve the copy into a fresh case.
+2. Open an authorized Mac ADB tab. Enter `pull "/sdcard/path/to/file" "/absolute/empty-folder/"` for the same phone file and answer `yes`.
+3. Check both Transfers receipts and the actual saved files. Confirm the sizes match the phone and compare SHA-256 with `shasum -a 256` on each saved file and `sha256sum` on the phone. The receipt should report the large file outside the default phone comparison scope. Copy a small file as well and confirm “Matched against phone” when Android supplies the digest.
+
+Physical acceptance is required before release. [Issue #49](https://github.com/suraj-singh12/android-rescue-bridge/issues/49)
+
 Record any unreproduced symptom as “Not reproduced in this environment.” Keep [issue #38](https://github.com/suraj-singh12/android-rescue-bridge/issues/38) open until the owner completes physical acceptance.

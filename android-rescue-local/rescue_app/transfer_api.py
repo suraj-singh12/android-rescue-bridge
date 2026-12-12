@@ -16,7 +16,7 @@ from .backend import load_engine
 from .catalog import CategoryCatalog
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationState
-from .storage import literal_phone_path, scoped_metadata, transfer_scope
+from .storage import FRESH_METADATA_REVIEW, literal_phone_path, transfer_scope, valid_reviewed_metadata
 from .transfer_worker import reconcile_publication
 from .transfers import (CASE_IDENTITY, PULL_USAGE, TransferStore, directory_identity,
                         inode, lstat_at, name_key, open_dir, parse_pull, directory_path)
@@ -614,6 +614,8 @@ class TransferAPI:
             if directory_identity(case) != scope["destination_inode"]:
                 raise ValueError("The reviewed destination moved or changed")
             with self.store.lock(job):
+                if any(not valid_reviewed_metadata(row["spec"]) for row in self.store.iter_file_rows(job)):
+                    raise ValueError(FRESH_METADATA_REVIEW)
                 op_id, number = self.store.retry(job, generation, available=lambda: self.check_available(
                     scope["destination_key"], case if scope["mode"] == "case" else None))
             if tab:

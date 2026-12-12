@@ -69,6 +69,8 @@ Double-click `android-rescue.command`, or run:
 
 The workspace is a local-only browser application opened at a loopback (`127.0.0.1`) address with a per-launch access token. It is not an internet service and does not expose ADB to the network. It provides guided connection, Quick/Selective Rescue, storage browsing and scanning, concurrent operations, interactive device terminals, rescue history, advanced operations, diagnostics and settings.
 
+If retry says the reviewed file metadata is invalid or unavailable, select the files again and approve a fresh copy. For Mac ADB, use a different destination directory. [Reviewed transfer recovery](docs/TRANSFER_INTEGRITY.md#journal-publication-and-recovery)
+
 The original non-interactive/scripted CLI remains available:
 
 ```bash
