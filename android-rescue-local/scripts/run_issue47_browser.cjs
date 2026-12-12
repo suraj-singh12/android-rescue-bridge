@@ -66,7 +66,7 @@ async function readyJob(f, id) {
 }
 async function recentJob(f, type, exclude = null) {
   return until(async () => (await f.request("/api/transfers?compact=1")).json.transfers.find(job =>
-    job.scope.mode === type && job.id !== exclude), Boolean, type + " job");
+    job.scope.mode === type), job => job && job.id !== exclude, type + " job");
 }
 async function macLine(p, input, line) {
   const field = p.getByRole("textbox", { name: input, exact: true });
@@ -593,7 +593,6 @@ async function validateMetadataCopy(browser, f) {
     await approveCase(page);
     verify(await readyJob(f, (await recentJob(f, "case", priorCase.id)).id));
     await heading(page, "Copy complete");
-    await click(page, "Close dialog");
     await click(page, "Terminal");
     await click(page, "Power");
     await openMac(page, true);
