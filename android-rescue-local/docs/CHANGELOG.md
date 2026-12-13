@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased dev candidate
+## Unreleased
+
+Record changes for the next release here.
+
+## 3.0.0
+
+- R3.1 provides Basic rescue, Files, Transfers and the persistent Power terminal with offline xterm.js.
+- Quick Rescue discovers matching categories asynchronously, supports a catalog-wide Select all switch and reviews only selected files.
+- Ordinary reviewed copies start directly after review. Partial scans still require coverage acknowledgement. Inline Mac ADB copies require an affirmative response.
+- Verified Android metadata retains size, nanosecond timestamps and timezone through review and copy.
+- Copy receipts record local SHA-256 and bounded phone comparison. Explicit same-phone recovery verifies existing files before reuse.
+- The unsigned macOS app and portable archives include checksums, source provenance and bundled terminal licenses.
+
+## Development history before product versioning
 
 - Added centralized verified connection management and guided USB/wireless connection.
 - Added concurrent operation scheduling, cancellation/pause/resume/retry and independent persistent terminals.

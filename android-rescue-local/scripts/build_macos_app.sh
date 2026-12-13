@@ -2,14 +2,17 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$ROOT/dist/Android Rescue Local.app}"
-if [ -e "$OUT" ] && [[ "$OUT" != *.app ]]; then
-  echo "Refusing to overwrite non-app-bundle path: $OUT" >&2
+if [[ "$OUT" != *.app ]] || [ -e "$OUT" ] || [ -L "$OUT" ]; then
+  echo "Use a new .app path: $OUT" >&2
   exit 2
 fi
-APP="$OUT/Contents"
-rm -rf "$OUT"
+VERSION="$(python3 -B "$ROOT/scripts/release.py" version)"
+mkdir -p "$(dirname "$OUT")"
+STAGE="$(mktemp -d "$(dirname "$OUT")/.android-rescue-build.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Contents"
 mkdir -p "$APP/MacOS" "$APP/Resources"
-cp -R "$ROOT/rescue_app" "$ROOT/android_rescue.py" "$ROOT/android-rescue.command" "$ROOT/ANDROID_RESCUE_README.md" "$ROOT/ARCHITECTURE.md" "$ROOT/docs" "$APP/Resources/"
+python3 -B "$ROOT/scripts/release.py" stage "$APP/Resources"
 cat > "$APP/MacOS/Android Rescue Local" <<'LAUNCH'
 #!/bin/bash
 set -euo pipefail
@@ -26,19 +29,21 @@ if [ -z "$PYTHON_BIN" ]; then echo "Python 3.9 or newer is required" >&2; exit 1
 exec "$PYTHON_BIN" -m rescue_app.webapp
 LAUNCH
 chmod +x "$APP/MacOS/Android Rescue Local"
-cat > "$APP/Info.plist" <<'PLIST'
+cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Android Rescue Local</string>
 <key>CFBundleDisplayName</key><string>Android Rescue Local</string>
 <key>CFBundleIdentifier</key><string>local.androidrescue.operator</string>
-<key>CFBundleVersion</key><string>3.0.0</string>
-<key>CFBundleShortVersionString</key><string>3.0.0</string>
+<key>CFBundleVersion</key><string>${VERSION}</string>
+<key>CFBundleShortVersionString</key><string>${VERSION}</string>
 <key>CFBundleExecutable</key><string>Android Rescue Local</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+mkdir "$OUT"
+mv "$APP" "$OUT/Contents"
 echo "Built unsigned local app bundle: $OUT"
 echo "Install prerequisite: adb on PATH (for example: brew install --cask android-platform-tools). Optional: scrcpy."
