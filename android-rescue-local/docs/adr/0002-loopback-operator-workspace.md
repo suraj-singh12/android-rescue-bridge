@@ -17,7 +17,7 @@ Use a standard-library Python local web application for the operator shell. The 
 - serves an embedded offline UI without CDN dependencies;
 - is not an internet service, remote-access relay or ADB exposure mechanism.
 
-Acquisition remains in isolated worker subprocesses and terminals remain independent PTY processes.
+Acquisition remains in isolated worker subprocesses and terminals remain independent PTY processes. The current R3.1 workspace uses pinned offline xterm.js for Phone Shell and a restricted terminal-native Mac ADB interface for reviewed pulls. [Architecture](../../ARCHITECTURE.md)
 
 ## Consequences
 

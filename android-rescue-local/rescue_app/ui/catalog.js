@@ -11,7 +11,7 @@ function catalogView() {
   const ended = !ready() || state?.error || ["failed", "cancelled"].includes(page?.state);
   const categoriesText = categories.filter(([id]) => state?.categories.includes(id)).map(([, title]) => title).join(", ");
   return `<div class="page review-page catalog-page"><section class="review-sheet">
-    <div class="rescue-scroll" role="region" tabindex="0" aria-label="Matching files" data-rescue-scroll="catalog">
+    <div class="rescue-scroll" role="region" tabindex="0" aria-label="Matching files" data-rescue-scroll="catalog-${state?.section}">
       ${steps(2)}${intro("Choose matching files", categoriesText)}
       ${available ? catalogBrowser(state, page) :
         `<section class="panel scanning-panel">
@@ -24,9 +24,9 @@ function catalogView() {
         </section>`}
     </div>
     <div class="page-actions review-confirm">${button("Categories", "catalog-back", { glyph: "back" })}
-      ${available ? actions(
+      ${available ? selectionActions("catalog-review", !page.selected || state.busy,
         state.section === "selected" ? "" : button("View selected", "catalog-section", { value: "selected", disabled: !page.selected || state.busy }),
-        button("Review selection", "catalog-review", { style: "primary", tail: "arrow", disabled: !page.selected || state.busy })) :
+        selectAllControl("catalog-select-all", "Select all discovered matches", page.selected, page.count, state.busy)) :
         ended ? button("Discover again", "catalog-refresh", { style: "primary", disabled: !ready() }) :
         button("Cancel discovery", "catalog-cancel", { disabled: page?.state === "cancelling" })}
     </div></section></div>`;
@@ -44,8 +44,6 @@ function catalogBrowser(state, page) {
     for (const part of here.slice(root.length).split("/").filter(Boolean)) crumbs.push(crumbs.at(-1) + "/" + part);
   }
   const controls = actions(
-    button("Select all results", "catalog-all", { disabled: state.busy || !page.count || page.selected === page.count }),
-    button("Clear all selections", "catalog-clear", { style: "text", disabled: state.busy || !page.selected }),
     ...(browsing && here !== "/" ? [button("Select matches in this folder", "catalog-folder-all", { disabled: state.busy })] : []),
     ...(browsing && page.total > 50 && page.rows.some(row => row.kind === "file" && !row.selected) ?
       [button("Select files on this page", "catalog-page-all", { style: "text", disabled: state.busy })] : []));
@@ -63,13 +61,7 @@ function catalogBrowser(state, page) {
                 value: JSON.stringify(path), key: "cat-crumb-" + JSON.stringify(path), style: "crumb", disabled: state.busy }) + icon("chevron")).join("")}
               <span aria-current="location" title="${escape(here)}">${escape(basename(here))}</span></nav>` : ""}</div>
         </div>
-        ${details ? "" : `<div class="catalog-filters">
-          <label class="filter-box">${icon("search")}<input id="catalog-filter" data-key="catalog-filter" aria-label="Filter this list"
-            value="${escape(state.query)}" type="search" placeholder="Filter this list…" maxlength="255" autocomplete="off"></label>
-          <label class="catalog-sort"><span>Sort</span><select id="catalog-sort" data-key="catalog-sort">
-            <option value="name">Name</option><option value="size"${state.sort === "size" ? " selected" : ""}>Size</option>
-          </select></label>
-        </div>`}
+        ${details ? "" : listFilters("catalog", state.query, state.sort)}
       </div>
       <div class="catalog-summary"><strong aria-live="polite">${countText(page.selected)} selected${page.selected ?
         " · " + catalogBytes(page.selected_bytes, page.selected_unknown) : ""}</strong>${controls}</div>
@@ -203,6 +195,15 @@ document.addEventListener("change", event => {
   const control = event.target, state = catalogDraft;
   if (!state) return;
   if (control.id === "catalog-sort") updateCatalog(state, { sort: control.value, offset: 0 });
+  if (control.id === "catalog-select-all") {
+    if (state.busy) {
+      control.checked = state.page.selected === state.page.count;
+      control.indeterminate = control.hasAttribute("data-mixed");
+    } else {
+      pickCatalog({ folder: "/" }, control.checked).catch(fail);
+    }
+    return;
+  }
   if (!("catalogFile" in control.dataset || "catalogFolder" in control.dataset)) return;
   const scope = "catalogFile" in control.dataset ? { file: Number(control.dataset.catalogFile) } :
     { folder: JSON.parse(control.dataset.catalogFolder) };
@@ -240,8 +241,6 @@ const catalogActions = {
   "catalog-folder": folder => updateCatalog(catalogDraft, { folder: JSON.parse(folder), section: "browse", query: "", offset: 0 }),
   "catalog-section": section => updateCatalog(catalogDraft, { section, query: "", offset: 0 }),
   "catalog-page": offset => updateCatalog(catalogDraft, { offset: Number(offset) }),
-  "catalog-all": () => pickCatalog({ folder: "/" }, true),
-  "catalog-clear": () => pickCatalog({ folder: "/" }, false),
   "catalog-folder-all": () => pickCatalog({ folder: catalogDraft.folder }, true),
   "catalog-page-all": () => pickCatalog({ files: catalogDraft.page.rows.filter(row => row.kind === "file").map(row => row.id) }, true),
   "catalog-review": () => beginReview({ catalog: { id: catalogDraft.id, revision: catalogDraft.page.revision } }, "catalog"),

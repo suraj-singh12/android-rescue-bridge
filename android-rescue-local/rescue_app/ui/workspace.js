@@ -124,6 +124,32 @@ const pill = (label, tone = "") => `<span class="state-pill ${tone}"><i></i>${es
 const entryIcon = (name, style = "") => `<span class="entry-icon ${style}">${icon(name)}</span>`;
 const actions = (...items) => `<div class="actions">${items.join("")}</div>`;
 
+function selectionActions(reviewAction, disabled, secondary, toggle = "") {
+  return `<div class="actions selection-actions">${secondary}${actions(toggle,
+    button("Review selection", reviewAction, { style: "primary", tail: "arrow", disabled }))}</div>`;
+}
+
+function selectAllControl(id, label, selected, total, busy = false) {
+  const all = total > 0 && selected === total;
+  const mixed = selected > 0 && !all;
+  return `<label class="select-all-control" title="${label}">
+    <input type="checkbox" id="${id}" data-key="${id}" aria-label="${label}"
+      ${all ? " checked" : ""}${mixed ? ' data-mixed="true" aria-checked="mixed"' : ""}
+      ${!total ? " disabled" : ""}${busy ? ' aria-disabled="true"' : ""}>
+    <span class="select-all-track" aria-hidden="true"></span><span>Select All</span>
+  </label>`;
+}
+
+function listFilters(prefix, query, sort) {
+  return `<div class="catalog-filters">
+    <label class="filter-box">${icon("search")}<input id="${prefix}-filter" data-key="${prefix}-filter" aria-label="Filter this list"
+      value="${escape(query)}" type="search" placeholder="Filter this list…" maxlength="255" autocomplete="off"></label>
+    <label class="catalog-sort"><span>Sort</span><select id="${prefix}-sort" data-key="${prefix}-sort">
+      <option value="name">Name</option><option value="size"${sort === "size" ? " selected" : ""}>Size</option>
+    </select></label>
+  </div>`;
+}
+
 function intro(title, description, glyph) {
   return `<div class="page-intro">${glyph ? `<div class="feature-icon">${icon(glyph)}</div>` : ""}
     <h1 tabindex="-1">${escape(title)}</h1>${description ? `<p>${escape(description)}</p>` : ""}</div>`;
@@ -172,9 +198,7 @@ function renderContent() {
   replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
       step === "review" ? reviewView() : step === "choose" && ready() ? categoriesView() :
       step === "catalog" ? catalogView() : step === "job" ? jobView(shownJob()) : connectionView());
-  if (catalogVisible()) {
-    for (const control of $("content").querySelectorAll("[data-mixed]")) control.indeterminate = true;
-  }
+  for (const control of $("content").querySelectorAll("[data-mixed]")) control.indeterminate = true;
 }
 
 const model = row => row?.identity?.["ro.product.model"] || row?.model?.replaceAll("_", " ") || row?.serial || "Android phone";

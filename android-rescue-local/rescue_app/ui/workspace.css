@@ -398,8 +398,10 @@ dialog::backdrop { background: #17271fc0; }
 .report-scope { margin: 8px 0 0; color: var(--green); font-size: 13px; }
 .report-scope summary { cursor: pointer; }
 .report-scope ul { margin: 5px 0 0; padding-left: 18px; }
-.dock-open .selection-bar { position: sticky; bottom: 0; z-index: 1; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
-.dock-open #content:has(.selection-bar) { scroll-padding-bottom: 64px; }
+.selection-bar { position: sticky; bottom: 0; z-index: 1; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
+.selection-actions, .selection-actions > .actions { justify-content: flex-end; }
+.selection-actions { margin-inline-start: auto; }
+#content:has(.selection-bar) { scroll-padding-bottom: 72px; }
 @media (max-height: 830px) {
   .dock-open .browse-page { padding-top: 15px; }
   .dock-open .browser-toolbar { padding-block: 7px; }
@@ -596,6 +598,8 @@ dialog::backdrop { background: #17271fc0; }
 .select-all-track::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: white; box-shadow: 0 1px 2px #17251f24; transform: translateX(0); transition: transform .12s; }
 .select-all-control input:checked + .select-all-track { background: var(--green); border-color: var(--green); }
 .select-all-control input:checked + .select-all-track::before { transform: translateX(12px); }
+.select-all-control input:indeterminate + .select-all-track { background: var(--mint); border-color: var(--green); }
+.select-all-control input:indeterminate + .select-all-track::before { background: var(--green); transform: translateX(6px); }
 .select-all-control input:focus-visible + .select-all-track { outline: 2px solid var(--focus); outline-offset: 3px; }
 .select-all-control:has(input:disabled) { opacity: .5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .select-all-track, .select-all-track::before { transition: none; } }
@@ -664,6 +668,7 @@ dialog::backdrop { background: #17271fc0; }
 .catalog-name, .catalog-name button { min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .catalog-name .button { min-height: 26px; padding: 1px 0; text-align: start; }
 .catalog-name small, .catalog-meta, .catalog-secondary small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.catalog-meta .button { padding-inline: 8px; }
 .catalog-meta { text-align: end; font-variant-numeric: tabular-nums; }
 .catalog-secondary { padding-block: 7px; }
 .catalog-browser .filter-box { min-width: 0; }
@@ -729,6 +734,11 @@ dialog[data-kind="report"] .dialog-body { min-height: 0; overflow: auto; overscr
   .steps { gap: 4px; }
   .steps li { gap: 4px; font-size: 11px; }
   .steps li:not(:last-child)::after { margin-inline-start: 0; }
+  .catalog-page .review-confirm .button, .selection-bar .button { padding-inline: 7px; font-size: 13px; }
+  .selection-bar > div:first-child { flex: 1 1 115px; }
+  .selection-bar strong { text-wrap: balance; }
+  .selection-bar { padding-block: 8px; }
+  #content:has(.selection-bar) { scroll-padding-bottom: 112px; }
   .catalog-row { grid-template-columns: auto auto minmax(0, 1fr); }
   .catalog-meta { grid-column: 3; text-align: start; }
   .report-summary { grid-template-columns: 1fr; row-gap: 7px; }

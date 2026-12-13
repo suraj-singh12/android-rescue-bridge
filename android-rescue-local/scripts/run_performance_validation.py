@@ -180,7 +180,7 @@ def main() -> int:
             generation = state()["connection_generation"]
             review = req("POST", "/api/transfers/review", {"generation": generation, "paths": [remote]}, timeout=120)
             return req("POST", "/api/transfers/start",
-                       {"generation": generation, "review": review["review"], "acknowledged": True})
+                       {"generation": generation, "review": review["review"]})
 
         max_queued = 0
 

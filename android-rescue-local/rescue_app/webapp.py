@@ -17,10 +17,12 @@ import time
 import traceback
 import urllib.parse
 import webbrowser
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from . import APP_VERSION
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
 from .terminal import SESSION_LIMIT, TerminalManager, TerminalState
@@ -378,7 +380,7 @@ class RescueServer:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "AndroidRescueLocal/3.0"
+    server_version = f"AndroidRescueLocal/{APP_VERSION}"
 
     @property
     def app(self) -> RescueServer:
@@ -463,19 +465,17 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 self.json(payload)
             elif path == "/api/storage/roots":
-                service = self.app.storage()
-                roots = [r.get("remote") or r.get("path") for r in service.roots()]
-                service.close()
+                with closing(self.app.storage()) as service:
+                    roots = [r.get("remote") or r.get("path") for r in service.roots()]
                 self.json({"roots": roots})
             elif path == "/api/storage/list":
-                service = self.app.storage()
                 import posixpath
                 requested = posixpath.normpath(qs.get("path", ["/sdcard"])[0])
                 if not requested.startswith("/"):
                     raise ValueError("Storage path must be absolute")
-                entries = service.list_directory(requested)
+                with closing(self.app.storage()) as service:
+                    entries = service.list_directory(requested)
                 partial = any(e.error for e in entries)
-                service.close()
                 self.json({"entries": [e.__dict__ for e in entries], "partial": partial})
             elif path == "/api/scan/results":
                 with self.app.lock:

@@ -7,7 +7,7 @@ Requirements on macOS:
 - Python 3.9 or newer (standard library only);
 - `adb` on `PATH` (Homebrew: `brew install --cask android-platform-tools`);
 - optional `scrcpy` for interactive device access;
-- no Python package installation step is required.
+- no Python package installation step is required for the operator app. CI uses Python 3.12 on macOS and 3.13 on Linux. Browser development uses Node 22 and the locked Playwright version.
 
 From the repository root:
 
@@ -56,7 +56,9 @@ Run syntax and launcher checks:
 
 ```bash
 python3 -B -m py_compile rescue_app/*.py android_rescue.py
-bash -n android-rescue.command scripts/build_macos_app.sh
+bash -n android-rescue.command
+bash -n scripts/build_macos_app.sh
+for file in rescue_app/ui/*.js scripts/*.cjs; do node --check "$file" || break; done
 ```
 
 Run only affected tests while iterating, but run the full suite before integration.
@@ -71,13 +73,27 @@ This launches the real workspace and worker path while substituting a stateful s
 
 The metadata cases execute the generated shell protocol and can use locally installed mksh and Toybox. [Issue #49 qualification](TESTING.md#issue-49-qualification)
 
-## Workspace comparison
+## Desktop regression
+
+Run from `android-rescue-local` with Node 22 and Python installed.
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npx --no-install playwright install chromium
+npm run test:browser -- /tmp/rescue-local-browser
+```
+
+The runner starts the real application with a disposable authorized simulator and uses xterm.js backed by a host PTY. It captures desktop and compact screenshots and checks selection, review, saved bytes, receipts and keyboard navigation. Set `CHROMIUM` for an installed compatible executable or the mksh/Toybox paths in the testing guide to use those tools. [Testing guide](TESTING.md)
+
+## Historical workspace comparison
 
 For issue #47, compare the two actual application checkouts with the same stateful fixtures. The issue runner uses the existing PTY timing and screenshot helpers. It requires Node, Playwright, Chromium and FFmpeg for evidence capture. See [the qualification steps](TESTING.md#issue-47-qualification).
 
-From `android-rescue-local`, use an environment with Node, Playwright, Chromium and FFmpeg available separately from the application. Unpack the approved R3.1 archive and run:
+Use the original R3.1 implementation for the approved design-reference walkthrough. Install Node, Playwright, Chromium and FFmpeg separately from the application. Unpack the approved reference archive and run:
 
 ```bash
+git worktree add --detach /tmp/rescue-r31-accepted bb7a8ce39b04741e6a9559e976945b33cdfd1e3b
+cd /tmp/rescue-r31-accepted/android-rescue-local
 node scripts/run_workspace_browser.cjs /path/to/Android-Rescue-Local-R3.1/index.html /tmp/rescue-workspace-review
 ```
 
@@ -103,11 +119,7 @@ The harness writes `performance-results.json` and a log. Interpret results using
 
 ## Packaging check
 
-```bash
-./scripts/build_macos_app.sh /tmp/android-rescue-app-build
-```
-
-The bundle is unsigned and unnotarized. Do not claim store/distribution readiness.
+Build a new local bundle with `./scripts/build_macos_app.sh /tmp/Android-Rescue-Local.app`. Use the [distribution qualification commands](RELEASING.md#qualify-without-publishing) for exact-commit ZIPs, extracted startup and provenance.
 
 ## Coding conventions
 
@@ -120,13 +132,9 @@ The bundle is unsigned and unnotarized. Do not claim store/distribution readines
 - Reports must distinguish complete, partial, failed, cancelled, unavailable and unverified outcomes.
 - Tests must use temporary directories and synthetic fixtures only.
 
-## Git workflow for this closure programme
+## Git workflow
 
-1. Start from the latest `origin/dev`.
-2. Use one issue-specific branch for each issue.
-3. Implement, test and inspect the running behavior where applicable.
-4. Open a PR targeting `dev`, resolve substantive review findings and merge only after required checks pass.
-5. Never target or merge into `main` in this programme.
+Use an issue branch from current `dev`, open a reviewed PR to `dev` and qualify the candidate. Stable promotion and release publication have separate owner gates. [Branch and release policy](RELEASING.md)
 
 ## Debugging pointers
 

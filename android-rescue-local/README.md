@@ -26,7 +26,7 @@ Enable USB debugging, connect the phone and approve Android's authorization prom
 ./android-rescue.command
 ```
 
-The workspace opens in the browser on loopback with a per-launch token. Use **Connection** to select a verified device, then work through **Rescue**, **Storage**, **Scan & Search**, **Operations**, **Terminal**, **Rescue History**, **Advanced** and **Diagnostics**.
+The workspace opens on loopback with a per-launch token. Verify the phone in **Rescue**, then use **Quick Rescue** for category discovery or **Files** for exact paths. **Transfers** shows reviewed copies and receipts. **Terminal** opens the drawer, and **Power** gives the same sessions a full window. **Tools** contains Operations, Rescue History, advanced acquisition and diagnostics.
 
 The compatibility CLI remains available:
 
@@ -35,7 +35,7 @@ The compatibility CLI remains available:
 python3 android_rescue.py --mode selective --scrcpy
 ```
 
-Cases are saved under `~/AndroidRescue` by default. Continue an interrupted case from Rescue History or with:
+Cases are saved under `~/AndroidRescue` by default. Resume a reviewed copy in **Transfers** after the same phone is verified. Resume a compatibility CLI case with:
 
 ```bash
 python3 android_rescue.py --resume ~/AndroidRescue/YOUR_CASE_DIRECTORY
@@ -67,6 +67,7 @@ Resume operates at file level; there is no byte-offset continuation. Local integ
 - [Contributor development guide](docs/DEVELOPMENT.md) — setup, test harnesses and debugging.
 - [Testing guide](docs/TESTING.md) — validation commands, evidence labels and physical-device checklist.
 - [Contributor rules](docs/CONTRIBUTING.md) — repository workflow expectations.
+- [Release policy](docs/RELEASING.md) — versioning, qualification, artifacts, and owner authorization.
 - [Android Rescue Remote](../android-rescue-remote/README.md) — the separate tool for connections across networks.
 
 Run the synthetic regression suite from this directory:
@@ -75,4 +76,4 @@ Run the synthetic regression suite from this directory:
 python3 -B -m unittest discover -s tests -v
 ```
 
-**Status:** the dev inspection candidate has 54/54 local regression tests, stateful full-stack simulation, quantitative synthetic performance evidence and packaging checks. No emulator or physical-device acceptance is claimed unless separately evidenced.
+See the testing guide for current qualification commands and the remaining owner checks. [Testing and evidence](docs/TESTING.md)

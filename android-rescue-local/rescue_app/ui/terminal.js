@@ -543,7 +543,7 @@ async function reviewMac(tab, command) {
     task.approval = response.review;
     appendMac(tab, "Phone file  " + file.path + "\nSize        " + (file.size == null ? "Unknown" : size(file.size)) +
       "\nSave to     " + response.scope.destination + "/" + file.local_rel +
-      "\nI own this phone or have permission to copy this file. Proceed? [y/N]");
+      "\nProceed with copy? [y/N]");
     task.timer = setTimeout(() => {
       if (tab.task !== task) return;
       clearMacTask(tab);

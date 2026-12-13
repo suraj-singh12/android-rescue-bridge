@@ -45,3 +45,21 @@ This audit followed execution paths rather than control existence: loopback API 
 python3 -B -m unittest discover -s tests -v
 python3 scripts/run_stateful_acceptance.py --output /tmp/android-rescue-stateful-evidence --small-files 12
 ```
+
+## Engineering consolidation (2026-12-13)
+
+Reviewed the owner-accepted `f617a3e75f3a0958782182a83944f2f2444af7d5` Local tree and both products' repository boundaries. Remote implementation remains independent. The current map is in [Architecture](../ARCHITECTURE.md).
+
+| Area | Finding and decision |
+| --- | --- |
+| Engine and worker boundary | `android_rescue.py` carries CLI parsing, ADB IO, acquisition and SQLite/reporting. `backend.load_engine` already lets isolated workers reuse those contracts. Splitting the compatibility engine would have wide case/reporting impact. Keep this boundary and test compatibility at existing entrypoints. |
+| Connection, operations and terminal | The connection monitor owns verified generations, the scheduler owns process groups and the terminal manager owns independent PTYs. Retirement and cancellation propagate through those boundaries. Keep identity, transport and terminal lifetimes distinct. Existing interruption, reconnect and terminal isolation suites cover the seams. |
+| Storage and catalog | Two informational browsing handlers closed their temporary service only on success. Both now close it on failure as well. Category discovery retains a revisioned catalog and re-probes only reviewed files. Keep canonical alias confinement and #49's executable-shell protocol. |
+| Transfer admission and worker | Browser attestation duplicated an explicit start and leaked into both REST and inline admission. Remove that gate and keep the token, immutable scope, authorization and coverage checks. The worker and API share the durable journal. Keep publication reconciliation, SHA-256 receipts, local collision handling and the existing SQLite schemas. |
+| Frontend | The concatenated scripts share state and render helpers. Reuse the R3.1 control and existing mixed-selection handling. Track a pending start against its exact review to keep it independent of a later draft. Defer module migration until there is a demonstrated need. |
+| Tests and evidence | Historical comparison runners required a baseline, wide fixtures or video. Reuse their loopback fixture in a short, pinned Chromium suite. CI keeps the separate full-stack native shell run, the macOS regression suite and extracted app smoke. Archive heavier comparison and performance procedures as reproducible historical evidence. |
+| Packaging and provenance | The previous builder copied whole local directories, overwrote a caller path and duplicated bundle version fields. Stage an allowlisted payload from committed source, protect existing output and derive product metadata from one version. Version CLI compatibility separately. Verify member content, modes, terminal asset hashes, licenses and both extracted launchers. |
+| Release and permissions | GitHub branch summaries showed both branches unprotected, with no visible rulesets or configured deployment environments. The workflow now validates exact successful release-branch CI and provenance before tag creation. The owner must configure administrative protections and distribution terms. [Owner settings](RELEASING.md#repository-settings-for-the-owner) |
+| Privacy and distribution | Workspace token, Host/Origin, terminal sandboxing, device permissions and case-local data remain explicit boundaries. Keep fixture screenshots and artifacts in CI for review. The app bundle remains unsigned and unnotarized, with Python/ADB prerequisites. Native installation, physical transport and wider distribution approvals remain owner checks. |
+
+Potential future work includes splitting the additional compatibility engine responsibilities when a change needs that seam, qualifying Intel and Safari on owner hardware and reducing large-catalog work only when a representative workload demonstrates a bottleneck. Preserve versioned data and operator behavior in any such work.

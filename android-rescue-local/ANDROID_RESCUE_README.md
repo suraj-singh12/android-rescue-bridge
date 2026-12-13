@@ -1,6 +1,6 @@
 # Android Rescue Local for macOS
 
-The operator workspace and compatibility acquisition engine are developed together. `android_rescue.py --version` still reports engine compatibility version `2.1.1`; the workspace and closure validation documented here supersede the original v2.1.1-only operator experience.
+The operator workspace and compatibility acquisition engine are developed together. `android_rescue.py --version` still reports engine compatibility version `2.1.1`; the versioned workspace is the current operator experience. [Version policy](docs/RELEASING.md#versions-and-notes)
 
 For implementation details and limitations, see [ARCHITECTURE.md](ARCHITECTURE.md). Contributors should read [AGENTS.md](AGENTS.md).
 
@@ -361,6 +361,4 @@ Real-device behavior still depends on the Android version, OEM restrictions, unl
 
 ## Current validation position
 
-The original v2.1.1 reliability notes are historical. The current closure tree has a broader workspace, stateful simulation, source-verification and performance-validation programme. Authoritative commands and evidence labels are in `docs/TESTING.md`; current quantitative synthetic results are in `docs/PERFORMANCE.md`.
-
-As of the closure documentation baseline, the integrated post-performance `dev` tree passed 54/54 local tests. Those tests are synthetic/stateful host-backed evidence only. No physical-device acquisition was performed in the inspection environment, so physical transport, OEM shell, permission and throughput behavior remain owner-acceptance items.
+The original v2.1.1 reliability notes are historical. See the current qualification commands, evidence labels and owner checklist. [Testing guide](docs/TESTING.md) · [Synthetic performance evidence](docs/PERFORMANCE.md)
