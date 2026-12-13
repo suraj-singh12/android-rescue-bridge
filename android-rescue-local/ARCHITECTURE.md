@@ -17,12 +17,15 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | `rescue_app/terminal.py` | Independent PTY-backed shells with scrollback, command history/search support, Ctrl-C isolation, resizing and safe host rendering |
 | `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
 | `rescue_app/transfer_api.py`, `transfers.py`, `transfer_worker.py` | Reviewed scope, durable attempts/receipts and no-clobber publication on the existing scheduler |
-| `rescue_app/storage.py` | ADB storage browsing, shallow listing, batched metadata, incremental scanning and cancellation-friendly result streaming |
+| `rescue_app/storage.py` / `catalog.py` | ADB browsing, streaming discovery and shared reviewed metadata. The catalog owns generation-bound rows, selected IDs and selection revision. |
 | `rescue_app/webapp.py` / `rescue_app/web_ui.py` / `rescue_app/ui/` | Loopback API and locally bundled Basic and Power workspace |
 | `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |
 | `StateDB` | SQLite WAL state for storage files, app artifacts, integrity and verification metadata |
 | Discovery/selection/acquisition functions | Find readable roots, index paths, register exact destinations, copy files/APKs/app archives/providers/metadata/diagnostics |
 | Report functions | Local SHA-256 manifests, path mappings, failures, source-verification reports and human-readable summaries |
+| `scripts/release.py` | Immutable-source distribution build, verified extraction, version and asset checks |
+
+The browser calls the loopback routes in `webapp.py`. Those routes delegate to connection, storage, transfers, operations and terminals. Transfer admission owns review tokens and immutable scope. The transfer worker owns copy transitions and receipts. `transfers.py` owns the journal and descriptor-relative destination primitives. Workers and storage reuse `Adb`, `StateDB` and reports through `backend.load_engine`.
 
 Python uses only the standard library. External executables are `adb` and optional `scrcpy`. Phone Shell uses an official pinned [xterm.js bundle](docs/TERMINAL_DEPENDENCIES.md) embedded in the loopback page.
 
@@ -34,7 +37,7 @@ The server binds to `127.0.0.1`, uses a random per-launch token, validates loopb
 
 ### Basic and Power workspace
 
-Basic presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and one persistent emulator per attached Phone Shell. Independent bounded update paths handle terminal output, connection snapshots, scan progress, transfer summaries and visible file pages. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
+The R3.1 Basic workspace presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and one persistent emulator per attached Phone Shell. Independent bounded update paths handle terminal output, connection snapshots, scan progress, transfer summaries and visible file pages. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
 
 ## Connection and identity flow
 
@@ -57,13 +60,13 @@ Independent terminals are separate PTY processes rather than operation workers. 
 
 Shallow browsing resolves canonical storage aliases, prevents parent navigation outside the storage root and returns bounded browser rows. Metadata collection uses one shell round trip for batches of up to 100 paths when supported, falling back to per-entry metadata without losing kind/size/modified fields. Names are carried positionally or with control delimiters so whitespace/control characters are not corrupted.
 
-Recursive discovery streams file and link names, filters regular files before metadata probes and verifies candidate paths in batches. Quick Rescue retains one bounded, generation-bound category catalog in memory. Its sorted canonical paths support folder ranges, unique counts and size totals, selection revisions and 50-row pages. The browser can browse the catalog while other operations run. Preflight uses only the selected catalog entries and checks their paths and metadata before applying the existing hash budget. Exact Files selections use the existing path preflight, including explicit folder scopes. A device command with no output can time out. Flowing enumeration continues until it finishes, is cancelled, loses the generation or reaches the evidence budget. [Catalog and review contracts](docs/TRANSFER_INTEGRITY.md#quick-rescue-catalog)
+Recursive discovery streams file and link names, filters regular files before metadata probes and verifies candidate paths in batches. Quick Rescue retains one bounded, generation-bound category catalog in memory. Its sorted canonical paths support folder ranges, unique counts and size totals, selection revisions and 50-row pages. The catalog-wide Select all switch operates on this in-memory selection. Discovery, reviewed preflight, worker verification and resume share the NUL-framed Android metadata protocol, retaining fractional seconds and timezone. The browser can browse the catalog while other operations run. Preflight uses only the selected catalog entries and checks their paths and metadata before applying the existing hash budget. Exact Files selections use the existing path preflight, including explicit folder scopes. A device command with no output can time out. Flowing enumeration continues until it finishes, is cancelled, loses the generation or reaches the evidence budget. [Catalog and review contracts](docs/TRANSFER_INTEGRITY.md#quick-rescue-catalog)
 
 ## Copy, staging and resume mechanism
 
 `storage_files` is keyed by storage-root label and remote path. `app_artifacts` is keyed by kind, package and remote path. Rows record local destination, pending/done/error, error text and update time. Additive `file_integrity` records local size, SHA-256, verification status/details and optional bounded remote digest without replacing existing tables.
 
-Storage transfers group paths by local parent and copy up to 32 files per ADB invocation. Failed batches retry individually. Collision-renamed basenames use exact destination pulls. SQLite's case-insensitive destination lookup handles common filename case collisions by adding a stable source-path-derived suffix; exact evidence remains in remote-to-local mappings.
+Legacy CLI and advanced storage transfers group paths by local parent and copy up to 32 files per ADB invocation. Failed batches retry individually. Collision-renamed basenames use exact destination pulls. SQLite's case-insensitive destination lookup handles common filename case collisions by adding a stable source-path-derived suffix; exact evidence remains in remote-to-local mappings.
 
 Legacy CLI and advanced acquisition use a `.staging` area and atomic promotion into final case paths. Reviewed copies use a private spool and destination-filesystem staging with no-clobber publication. On resume, done rows are skipped only when the local file matches its saved size and SHA-256. Missing, modified, corrupt or legacy unverified files are recopied. Resume is file-level, not byte-offset continuation and not synchronization of a mirror.
 
@@ -101,4 +104,4 @@ Scalability depends on bounded browser rows, incremental scan streaming, batched
 
 ## Current validation summary
 
-The integrated closure `dev` tree passes 54/54 local tests after the performance merge. Stateful acceptance and performance evidence use the host-backed simulator and are clearly labelled synthetic. No emulator or physical-device validation was available in the inspection environment. See `docs/TESTING.md` for exact reproduction commands and the physical-device owner checklist.
+Branch qualification uses macOS and Linux CI, stateful ADB, native shell metadata probes, Chromium workflow regression and extracted distribution startup. The owner reported successful physical copying on the #49-corrected baseline. The remaining hardware checks are recorded separately. [Testing guide](docs/TESTING.md) · [Owner evidence](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)

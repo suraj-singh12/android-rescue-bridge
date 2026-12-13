@@ -27,7 +27,7 @@ from pathlib import Path
 LOCAL = Path(__file__).resolve().parents[1]
 APP = "Android Rescue Local.app"
 EXECUTABLE = "MacOS/Android Rescue Local"
-VERSION = r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)"
+VERSION = r"[1-9][0-9]{0,3}\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)"
 VENDOR = "rescue_app/ui/vendor"
 VENDOR_FILES = ("xterm.js", "xterm.css", "xterm.LICENSE", "addon-fit.js", "addon-fit.LICENSE")
 NOTES, PROVENANCE, CHECKSUMS = "RELEASE_NOTES.md", "PROVENANCE.json", "SHA256SUMS.txt"
@@ -52,6 +52,7 @@ def product_version(root):
 
 
 def source_files(root):
+    root = root.resolve()
     files = [root / name for name in ("android-rescue.command", "android_rescue.py", "README.md",
                                      "ANDROID_RESCUE_README.md", "ARCHITECTURE.md")]
     files += [root / name for name in ("LICENSE", "NOTICE") if (root / name).is_file()]

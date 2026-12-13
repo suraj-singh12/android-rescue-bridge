@@ -70,6 +70,12 @@ class DistributionContract(unittest.TestCase):
         self.assertFalse(any(path.suffix in {".pyc", ".sqlite3", ".log"} or path.parts[0] in {"tests", "scripts"}
                              for path in files))
 
+    def test_distribution_source_can_resolve_macos_style_temp_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            alias = Path(directory) / "local"
+            alias.symlink_to(ROOT, target_is_directory=True)
+            self.assertEqual(release.source_files(alias), release.source_files(ROOT))
+
     def test_bundle_build_protects_an_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "Existing.app"

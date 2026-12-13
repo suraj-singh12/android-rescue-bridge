@@ -1,10 +1,9 @@
 # Contributing
 
-Contributor setup, test harnesses and debugging live in [DEVELOPMENT.md](DEVELOPMENT.md). Repository workflow rules live in [../AGENTS.md](../AGENTS.md) and the repository-root `../../AGENTS.md`.
+Read the [repository instructions](../../AGENTS.md) and [Local instructions](../AGENTS.md). Use one issue-specific branch from the live `dev` ref and one reviewed PR back into `dev`. The owner separately approves stable promotion. [Branch policy](RELEASING.md#branch-ownership)
 
-The non-negotiable contribution rules are:
-
-- one issue-specific branch targeting `dev`; no direct commits to `main` or normal direct commits to `dev`;
-- no real case data, logs, personal data, secrets or local databases in source control;
-- preserve authorized-ADB boundaries, collision-safe mappings, truthful incomplete states and resume compatibility;
-- label simulator, emulator and physical-device evidence exactly.
+- Preserve the authorized ADB model, verified generations, immutable reviewed scope, collision safety and truthful copy outcomes.
+- Keep changes small and reuse the existing acquisition engine, scheduler, state and browser components.
+- Use disposable synthetic data. Keep personal cases, logs, phone identifiers and secrets out of Git and CI.
+- Run the relevant focused checks, then the required CI. Record the tested SHA, runner, architecture and evidence boundary. [Validation guide](TESTING.md)
+- Update the authoritative contract for any behavior change. Keep current and historical results identifiable by version or SHA.

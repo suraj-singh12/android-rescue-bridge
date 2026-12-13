@@ -111,6 +111,13 @@ def main():
         gh("release", "create", tag, "--repo", REPO, "--verify-tag", "--draft",
            "--title", f"Android Rescue Local {args.version}", "--notes-file", str(directory / NOTES),
            *(str(directory / name) for name in names), capture=False)
+        draft = json.loads(gh("release", "view", tag, "--repo", REPO, "--json", "tagName,isDraft,assets"))
+        require(draft["isDraft"] and draft["tagName"] == tag and
+                {asset["name"]: asset["size"] for asset in draft["assets"]} ==
+                {name: (directory / name).stat().st_size for name in names},
+                "Staged release assets do not match the qualified files")
+        validate_refs(branch, args.commit)
+        require(api(f"git/ref/tags/{tag}")["object"]["sha"] == args.commit, "The release tag moved")
         gh("release", "edit", tag, "--repo", REPO, "--draft=false", capture=False)
 
 

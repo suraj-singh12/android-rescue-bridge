@@ -8,7 +8,7 @@ This document defines how Android Rescue Local is validated and how evidence mus
 | --- | --- |
 | Unit/synthetic | Code behavior against local fixtures only |
 | Stateful simulator | Complete local application stack exercised through a host-backed simulated ordinary-ADB command surface |
-| Emulator | Android emulator behavior; currently unavailable in the inspection environment |
+| Emulator | Android emulator behavior, qualified separately when available |
 | Physical device | Authorized real-device behavior; the only valid evidence for transport, hardware throughput, Android permission prompts and OEM behavior |
 
 Never present unit, synthetic or stateful simulator results as emulator or physical-device results.
@@ -21,7 +21,7 @@ From `android-rescue-local`:
 python3 -B -m unittest discover -s tests -v
 ```
 
-Historical integrated closure baseline: **54/54 tests passed** on the post-performance-merge `dev` tree. The suite includes:
+The suite includes:
 
 - connection parsing, shell-round-trip verification, multiple-device selection, unauthorized state, wireless endpoint verification, identity mismatch and redacted diagnostics;
 - operation scheduling, bounded concurrency, cancellation isolation, subprocess output backpressure, crash/interruption journal restoration and manual retry;
@@ -38,8 +38,9 @@ Historical integrated closure baseline: **54/54 tests passed** on the post-perfo
 
 ```bash
 python3 -B -m py_compile rescue_app/*.py android_rescue.py
-bash -n android-rescue.command scripts/build_macos_app.sh
-./scripts/build_macos_app.sh /tmp/android-rescue-app-build
+bash -n android-rescue.command
+bash -n scripts/build_macos_app.sh
+./scripts/build_macos_app.sh /tmp/Android-Rescue-Local.app
 ```
 
 The resulting bundle is unsigned/unnotarized. A successful build is packaging evidence only, not distribution or Gatekeeper acceptance evidence.
@@ -97,7 +98,7 @@ Tests cover additive verification-column migration, case-state reopening, pendin
 
 ## Packaging/installation checks
 
-The packaging test verifies that the build script declares unsigned prerequisites and that shell entrypoints parse. A physical installation check on a clean macOS user account remains part of owner acceptance because the inspection environment cannot prove Gatekeeper, Homebrew or first-run behavior universally.
+CI builds both ZIPs from the exact commit, checks ZIP members, modes, source hashes and vendored assets, and starts both extracted launchers against a disposable fixture. A physical installation check on a clean macOS user account remains part of owner acceptance because the inspection environment cannot prove Gatekeeper, Homebrew or first-run behavior universally.
 
 ## Physical-device owner checklist
 
@@ -128,7 +129,15 @@ Focused tests cover staged publication crash windows, unrelated same-byte files,
 
 Physical acceptance remains open in #38. On authorized Android and macOS hardware, retest USB and local Wi-Fi loss and same-phone identity, refuse a different phone, verify both three-file recovery counts and on-disk hashes, confirm Finder reveal and no-clobber publication on a supported local filesystem, and repeat Phone Shell input and Ctrl+C isolation during a concurrent copy.
 
-## R3.1 workspace validation
+## Current CI and desktop workflow
+
+On macOS 15, CI runs the complete Local unittest suite under Python 3.12, checks CLI entrypoints, and builds and starts the extracted distribution. On Ubuntu 24.04, it uses Python 3.13, pinned mksh R59c and Toybox 0.8.9 for full-stack acceptance and Node 22 with locked Playwright for the desktop browser. Ubuntu also runs the existing Remote syntax checks. Exact OS, architecture and tool versions are in CI logs and build provenance. Required names and release propagation are in the [release policy](RELEASING.md#repository-settings-for-the-owner).
+
+The [desktop runner](DEVELOPMENT.md#desktop-regression) checks all, none and mixed selection with the keyboard, folder and page selection, no rescan, Basic/Power and xterm.js continuity, exact review admission, and inline Mac ADB cancellation and copy. It saves both requested screens and verifies bytes, local SHA-256 receipts and phone comparison against synthetic files, including the 23,131,228-byte issue #49 fixture. See the CI browser artifact for the two PNGs and its recorded commit.
+
+The owner reported successful physical copying on `f617a3e75f3a0958782182a83944f2f2444af7d5` after #49. Exact route-specific digest evidence, interruption/recovery, wireless, Finder and native installation remain owner qualification items. [Owner report](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)
+
+## Historical R3.1 workspace validation
 
 The browser comparison exercises the real loopback application and synthetic ADB at 1280×800 and 800×800. Verify the approved reference archive before running the comparison in [the development guide](DEVELOPMENT.md#workspace-comparison). The browser scenarios cover USB approval, multi-device selection, synthetic local Wi-Fi pairing, exact and category review, selection and focus, shell input across modes, Mac ADB receipts and collision refusals, and same-phone recovery with normal and corrupted saved copies. The stateful and browser harnesses check bytes and durable receipts in their temporary output directories.
 
@@ -152,7 +161,7 @@ Use the PR candidate and an authorized Mac and phone. Record macOS, browser, pla
 1. Verify the same phone by USB. Compare ordinary Mac Terminal `adb shell` with Phone Shell on the same transport. Record the first prompt and comparable echo samples at idle and while reviewing a large directory and copying a disposable file. Note the last successful layer if the original stall recurs.
 2. Edit the middle of a line, use arrow keys and Backspace/Delete, try completion and history, paste multiline Unicode, resize the drawer and Power window, and interrupt a foreground command with Ctrl+C. Leave text unsubmitted while switching views, then confirm the phone executes it only on Enter. Check a second shell's working directory and scrollback.
 3. Put known Audio and Documents fixtures in nested folders, with unrelated files alongside them. Discover one category and compare the folder counts and known bytes to your fixture inventory. Select across folders, switch modes and reopen the drawer. Review only your picks, including an uppercase extension and a long Unicode name. Cancel discovery once during enumeration, then run it again. Check the incomplete coverage message against a known permission boundary.
-4. Open the exact list, exclusions and coverage at 1280×800, 800×800 and a compact window around 660×600. Confirm the selected phone, destination, permission acknowledgement and copy actions stay reachable while the drawer is open. Repeat shell and scan operations over normal Android wireless debugging when available.
+4. Open the exact list, exclusions and coverage at 1280×800, 800×800 and a compact window around 660×600. Confirm the selected phone, destination, any incomplete coverage acknowledgement and copy actions stay reachable while the drawer is open. Repeat shell and scan operations over normal Android wireless debugging when available.
 5. Copy three known files into a fresh case. Unplug during the third actual pull after two receipts, reconnect the same phone, then choose Resume copy. Confirm three unique files saved, one copied and two reused in attempt two. Repeat in another case after changing one saved file without changing its size. Expect three unique files, two copied and one reused, with the changed bytes retained separately. Compare final bytes, SHA-256 receipts and both attempts. Confirm a different phone cannot resume and verify Open in Finder on the registered case.
 6. Open a Mac ADB tab and authorize an exact-file pull into a disposable existing directory. Try Enter to cancel, then start another pull with `yes`. Read the saved path, local SHA-256 and phone comparison in the tab. Confirm collision refusal and Ctrl+C isolation while a second tab is active. Check Safari behavior and the ordinary macOS permissions relevant to Finder and the directory.
 
@@ -202,6 +211,6 @@ The standalone and desktop browser checks exercise the same size and nanosecond 
 2. Open an authorized Mac ADB tab. Enter `pull "/sdcard/path/to/file" "/absolute/empty-folder/"` for the same phone file and answer `yes`.
 3. Check both Transfers receipts and the actual saved files. Confirm the sizes match the phone and compare SHA-256 with `shasum -a 256` on each saved file and `sha256sum` on the phone. The receipt should report the large file outside the default phone comparison scope. Copy a small file as well and confirm “Matched against phone” when Android supplies the digest.
 
-Physical acceptance is required before release. [Issue #49](https://github.com/suraj-singh12/android-rescue-bridge/issues/49)
+The owner reported successful copying after #49. Complete the remaining physical gates before release. [Issue #49](https://github.com/suraj-singh12/android-rescue-bridge/issues/49)
 
 Record any unreproduced symptom as “Not reproduced in this environment.” Keep [issue #38](https://github.com/suraj-singh12/android-rescue-bridge/issues/38) open until the owner completes physical acceptance.

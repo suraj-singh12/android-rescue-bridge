@@ -13,7 +13,7 @@ The product is not a forensic imager, root toolkit, lock bypass, full-phone clon
 | Loopback operator workspace | Guided connection, rescue operations, storage browsing/scanning/searching/fetching, operation control, independent PTY terminals, advanced operations, Rescue History, diagnostics and settings |
 | Compatibility CLI | Preserves scripted Auto/Selective acquisition and existing case/resume behavior in `android_rescue.py` |
 | Acquisition engine | Discovers readable roots, registers exact remote/local mappings, copies through ADB, verifies files, records retryable errors and writes reports |
-| macOS packaging | Builds an unsigned local `.command` app bundle; it does not bypass Gatekeeper or notarization requirements |
+| macOS packaging | Produces an unsigned app archive and a portable launcher archive with provenance and checksums |
 
 ## Trust and execution model
 
@@ -21,7 +21,7 @@ The product is not a forensic imager, root toolkit, lock bypass, full-phone clon
 2. The workspace binds only to loopback and requires a random per-launch token. It is not a relay and does not expose ADB to the LAN or internet.
 3. The connection manager verifies a selected device with an ordinary shell round trip and binds work to build fingerprint, hardware serial and model where available.
 4. Substantial acquisitions run in isolated worker subprocesses. The operation manager bounds concurrency and exposes cancellation/retry state truthfully.
-5. Copy destinations are confined to the selected case directory. `.staging` content is promoted only after successful local verification. Exact remote-to-local evidence is retained in reports and SQLite state.
+5. Reviewed copies use a private spool, verified destination staging and no-clobber publication. Compatibility CLI staging remains case-local. Exact remote-to-local evidence is retained in reports and SQLite state.
 6. Android remains live. Source mutation cannot be eliminated with ordinary path-based pulls. Bounded source-side checksum comparison is a best-effort scoped verification layer, not proof that a source was frozen.
 
 ## Data boundaries
@@ -39,7 +39,7 @@ The repository must contain only source, synthetic tests and documentation. Do n
 | Emulator evidence | Would exercise Android runtime behavior, but no emulator is currently available in the inspection environment |
 | Physical-device evidence | Only evidence that can support transport, permission, authorization and hardware-throughput claims |
 
-Current closure evidence is synthetic/stateful only. Physical-device acceptance remains an explicit owner checklist item.
+The owner reported successful physical copies on the corrected baseline. Automated evidence is synthetic. The remaining device checks and their evidence are tracked in issue #38. [Owner evidence](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)
 
 ## Reliability semantics
 
@@ -61,7 +61,7 @@ The system intentionally bounds shallow directory rows and scan rows shown to th
 - scrcpy interaction can alter device state and is not write blocking.
 - Case-insensitive host filesystems can mask some case-variant collision behavior; exact evidence is in path mappings.
 - Provider exports are best effort and permission-dependent; they are not complete message/database extraction.
-- Browser terminal rendering is a purpose-built operator terminal surface rather than a full xterm emulator.
+- Phone Shell uses a locally bundled xterm.js emulator with bounded PTY transport. [Terminal dependencies](TERMINAL_DEPENDENCIES.md)
 
 ## Key documents
 

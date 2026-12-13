@@ -4,7 +4,8 @@
 - Phone Shell accepts ordinary device-terminal bytes. The locally bundled emulator blocks clipboard, hyperlink, palette, title and host-window effects from device output. [Terminal dependencies and controls](TERMINAL_DEPENDENCIES.md)
 - It is not a remote access service, relay, internet-facing ADB exposure or persistent backdoor.
 - Operations use ordinary authorized ADB capabilities. No lock bypass, root exploit, sandbox bypass, credential extraction, hidden collection or unconsented sensitive-data acquisition is implemented.
-- Sensitive exports require explicit operator acknowledgement in the Rescue surface.
+- Android debugging authorization and a verified phone generation remain prerequisites. Ordinary reviewed copies require an explicit Start copy action or affirmative inline Mac ADB response for the exact reviewed file scope and destination. Partial coverage needs a separate acknowledgement.
+- The compatibility CLI and sensitive advanced exports retain their distinct authorization requirements.
 - Category discovery retains a temporary catalog scoped to the verified generation. Selection and review refer to catalog entries by ID and revision. The review rechecks canonical paths within readable roots before the worker can copy approved files.
 - A Mac ADB inline approval token binds one verified tab to an exact file and destination. Only an affirmative response to that token can admit its copy. Tab closure, expiry, interrupt and generation retirement retire pending approval. The existing destination-inode and no-overwrite checks guard publication.
 - Case data can contain personal data and must remain outside source control.

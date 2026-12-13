@@ -114,6 +114,24 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside"):
                 service.workspace_folder("/system")
 
+    def test_legacy_browse_routes_close_service_when_metadata_fails(self):
+        from unittest.mock import Mock
+        from rescue_app.webapp import Handler
+
+        for route, probe in (("/api/storage/roots", "roots"), ("/api/storage/list", "list_directory")):
+            with self.subTest(route=route):
+                handler = Handler.__new__(Handler)
+                handler.path = route
+                handler.authorized = Mock(return_value=True)
+                handler.error = Mock()
+                handler.server = Mock()
+                service = handler.app.storage.return_value
+                failure = OSError("metadata query failed")
+                getattr(service, probe).side_effect = failure
+                handler.do_GET()
+                service.close.assert_called_once_with()
+                handler.error.assert_called_once_with(failure)
+
     def test_device_rows_escape_values_and_use_delegated_controls(self):
         self.assertNotIn("onclick=", INDEX_HTML)
         self.assertIn('value: row.serial, key: "device-" + row.serial', INDEX_HTML)

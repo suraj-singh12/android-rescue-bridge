@@ -4,7 +4,7 @@ Android Rescue Bridge is a macOS-centered repository for **authorized** Android 
 
 | Project | Purpose | Status |
 | --- | --- | --- |
-| [Android Rescue Local](android-rescue-local/README.md) | Local loopback operator workbench and compatibility CLI for preserving ADB-readable data on a Mac | Inspection candidate on `dev`; synthetic/stateful validation only, physical-device acceptance pending |
+| [Android Rescue Local](android-rescue-local/README.md) | Local loopback operator workbench and compatibility CLI for preserving ADB-readable data on a Mac | Owner-tested workspace on `dev`; release qualification and remaining physical checks are tracked separately |
 | [Android Rescue Remote](android-rescue-remote/README.md) | Self-hosted remote-access bridge and Android agent prototype | Separate prototype scope; not part of the Local closure validation |
 
 Use **Local** when the device is connected by USB or reachable local wireless ADB. Use **Remote** only for its separately documented authorized remote-access workflow. The projects are not currently validated as one end-to-end composition.
@@ -29,6 +29,7 @@ Detailed entry points:
 - [Testing and evidence rules](android-rescue-local/docs/TESTING.md)
 - [Performance evidence](android-rescue-local/docs/PERFORMANCE.md)
 - [Contributor guide](android-rescue-local/docs/DEVELOPMENT.md)
+- [Release and branch policy](android-rescue-local/docs/RELEASING.md)
 
 ## Safety and authorization boundaries
 
@@ -38,15 +39,8 @@ Recovered data can be highly sensitive. Case directories, device logs, personal 
 
 ## Validation position
 
-The current Local inspection candidate has:
-
-- 54/54 local regression tests passing on the integrated post-performance `dev` tree;
-- a stateful full-stack ADB simulation harness;
-- quantitative synthetic performance/stress evidence;
-- scoped source-side checksum verification with explicit status boundaries.
-
-The inspection environment had no Android emulator or physical device. Therefore all current connected evidence is **stateful simulator evidence**, not physical-device evidence. Hardware transport, OEM behavior, real Android permission prompts and physical throughput remain owner acceptance items listed in [TESTING.md](android-rescue-local/docs/TESTING.md).
+CI qualifies Local on macOS and Linux with the full regression suite, stateful ADB, executable Android-format metadata probes, desktop browser checks and extracted distributions. The owner reported successful physical copying after #49. Remaining device-specific acceptance is tracked separately. [Testing guide](android-rescue-local/docs/TESTING.md) · [Physical evidence](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)
 
 ## Contributing
 
-Read the repository instructions in [AGENTS.md](AGENTS.md), then the local project instructions in [android-rescue-local/AGENTS.md](android-rescue-local/AGENTS.md). The closure programme uses issue-specific branches targeting `dev`; do not commit directly to or merge into `main`.
+Read the repository instructions in [AGENTS.md](AGENTS.md), then the local project instructions in [android-rescue-local/AGENTS.md](android-rescue-local/AGENTS.md). Use issue-specific branches and PRs to `dev`. The owner separately authorizes stable promotion and publication. [Release policy](android-rescue-local/docs/RELEASING.md)
