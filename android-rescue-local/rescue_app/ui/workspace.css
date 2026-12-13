@@ -735,8 +735,8 @@ dialog[data-kind="report"] .dialog-body { min-height: 0; overflow: auto; overscr
   .steps li { gap: 4px; font-size: 11px; }
   .steps li:not(:last-child)::after { margin-inline-start: 0; }
   .catalog-page .review-confirm .button, .selection-bar .button { padding-inline: 7px; font-size: 13px; }
-  .catalog-page .select-all-control { white-space: normal; text-wrap: balance; max-width: 180px; line-height: 1.2; }
   .selection-bar > div:first-child { flex: 1 1 115px; }
+  .selection-bar strong { text-wrap: balance; }
   .selection-bar { padding-block: 8px; }
   #content:has(.selection-bar) { scroll-padding-bottom: 112px; }
   .catalog-row { grid-template-columns: auto auto minmax(0, 1fr); }

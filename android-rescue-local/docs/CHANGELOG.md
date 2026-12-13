@@ -7,8 +7,8 @@ Record changes for the next release here.
 ## 3.0.0
 
 - R3.1 provides Basic rescue, Files, Transfers and the persistent Power terminal with offline xterm.js.
-- Quick Rescue discovers matching categories asynchronously, supports a catalog-wide Select all switch and reviews only selected files.
-- Files and Quick Rescue put Select all beside Review selection and show selected items in the current window.
+- Quick Rescue discovers matching categories asynchronously, supports a catalog-wide Select All switch and reviews only selected files.
+- Files and Quick Rescue put Select All beside Review selection and show selected items in the current window.
 - Ordinary reviewed copies start directly after review. Partial scans still require coverage acknowledgement. Inline Mac ADB copies require an affirmative response.
 - Verified Android metadata retains size, nanosecond timestamps and timezone through review and copy.
 - Copy receipts record local SHA-256 and bounded phone comparison. Explicit same-phone recovery verifies existing files before reuse.

@@ -94,7 +94,7 @@ function folderBrowser(d) {
       ${listed > 100 ? `<div class="list-paging"><span>${offset + 1}–${offset + rows.length} of ${listed}</span>
         ${button("Previous page", "browse-page", { value: offset - 100, disabled: offset === 0, key: "browse-previous" })}
         ${button("Next page", "browse-page", { value: offset + 100, disabled: offset + rows.length >= listed, key: "browse-next" })}</div>` : ""}
-      ${filesSelectionBar(d, selectAllControl("select-all", "Select all visible items", picked, visible.length, { caption: "Select all" }))}
+      ${filesSelectionBar(d, selectAllControl("select-all", "Select all visible items", picked, visible.length))}
     </section>`;
 }
 

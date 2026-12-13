@@ -62,7 +62,9 @@ function seed(device) {
 }
 
 async function checkFooter(page, toggle) {
-  const track = await toggle.locator("..").locator(".select-all-track").boundingBox();
+  const label = toggle.locator("..");
+  assert.equal((await label.innerText()).trim(), "Select All");
+  const track = await label.locator(".select-all-track").boundingBox();
   const review = await button(page, "Review selection").boundingBox();
   assert(track.x < review.x && Math.abs(track.y + track.height / 2 - review.y - review.height / 2) < 2);
   assert(review.y + review.height <= page.viewportSize().height);

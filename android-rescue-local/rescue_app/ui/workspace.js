@@ -129,14 +129,14 @@ function selectionActions(reviewAction, disabled, secondary, toggle = "") {
     button("Review selection", reviewAction, { style: "primary", tail: "arrow", disabled }))}</div>`;
 }
 
-function selectAllControl(id, label, selected, total, { busy = false, caption = label } = {}) {
+function selectAllControl(id, label, selected, total, busy = false) {
   const all = total > 0 && selected === total;
   const mixed = selected > 0 && !all;
   return `<label class="select-all-control" title="${label}">
     <input type="checkbox" id="${id}" data-key="${id}" aria-label="${label}"
       ${all ? " checked" : ""}${mixed ? ' data-mixed="true" aria-checked="mixed"' : ""}
       ${!total ? " disabled" : ""}${busy ? ' aria-disabled="true"' : ""}>
-    <span class="select-all-track" aria-hidden="true"></span><span>${caption}</span>
+    <span class="select-all-track" aria-hidden="true"></span><span>Select All</span>
   </label>`;
 }
 

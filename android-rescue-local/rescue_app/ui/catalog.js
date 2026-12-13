@@ -26,7 +26,7 @@ function catalogView() {
     <div class="page-actions review-confirm">${button("Categories", "catalog-back", { glyph: "back" })}
       ${available ? selectionActions("catalog-review", !page.selected || state.busy,
         state.section === "selected" ? "" : button("View selected", "catalog-section", { value: "selected", disabled: !page.selected || state.busy }),
-        selectAllControl("catalog-select-all", "Select all discovered matches", page.selected, page.count, { busy: state.busy })) :
+        selectAllControl("catalog-select-all", "Select all discovered matches", page.selected, page.count, state.busy)) :
         ended ? button("Discover again", "catalog-refresh", { style: "primary", disabled: !ready() }) :
         button("Cancel discovery", "catalog-cancel", { disabled: page?.state === "cancelling" })}
     </div></section></div>`;
