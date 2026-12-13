@@ -1,79 +1,33 @@
 # Android Rescue Local
 
-Rescue accessible Android data to your Mac over USB or local Wi-Fi. Prioritize important files, resume interrupted sessions, and keep a clear record of what was copied and what failed.
+Copy accessible files from an authorized Android phone to your Mac. Choose by category or exact path, review the copy before it starts, and use the transfer record to see what was saved and checked.
 
-## Capabilities
+**[Download v3.0.0](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0)** · [Install and launch](docs/INSTALLATION.md) · [Documentation index](docs/README.md)
 
-- **Automatic or selective collection:** photos, videos, audio, documents, downloads and other ADB-readable shared or removable storage.
-- **Manual storage browser:** choose individual files or entire folders.
-- **Verified resume:** check saved local file sizes and SHA-256 hashes before skipping completed storage files and APKs, with bounded source-side comparison where Android shell support is available.
-- **App and device exports:** preserve APKs, device inventories and diagnostics; attempt contacts, messages and private app data only where Android permits access.
-- **Traceable results:** structured case folders, checksum manifests, source-to-destination mappings and failure reports.
-- **Optional screen control:** launch scrcpy alongside collection for authorized interaction and app exports.
+![A completed transfer shows saved files and separate counts for checks on the Mac and comparisons with the phone.](docs/images/verified-transfer.webp)
 
-## Quick start
+*Released application with synthetic device data.*
 
-Requires macOS, Python 3.9+ and ADB. Install ADB and optional scrcpy with Homebrew:
+## Choose a workspace
 
-```bash
-brew install --cask android-platform-tools
-brew install scrcpy   # optional
-```
+| Workspace | Use it to |
+| --- | --- |
+| **Quick Rescue** | Discover matching photos, videos, audio, documents, downloads, app media or archives, then choose the files to review. |
+| **Files** | Browse, search and select exact files or folders, including picks from multiple folders. |
+| **Transfers** | Inspect saved files, verification receipts and errors. Reconnect and verify the same phone to resume an interrupted copy. |
+| **Terminal and Power** | Use Phone Shell in a drawer or full window, with a separate Mac ADB tab for supported local commands. |
+| **Tools** | Inspect operations, rescue history and redacted diagnostics. Authorized advanced exports and optional scrcpy are documented separately. |
 
-Enable USB debugging, connect the phone and approve Android's authorization prompt. Launch the operator workspace:
+[Follow the operator guide](docs/USER_GUIDE.md) · [Explore advanced operations](docs/ADVANCED_OPERATIONS.md)
 
-```bash
-./android-rescue.command
-```
+## What recovery covers
 
-The workspace opens on loopback with a per-launch token. Verify the phone in **Rescue**, then use **Quick Rescue** for category discovery or **Files** for exact paths. **Transfers** shows reviewed copies and receipts. **Terminal** opens the drawer, and **Power** gives the same sessions a full window. **Tools** contains Operations, Rescue History, advanced acquisition and diagnostics.
+Local uses Android’s ordinary ADB permissions over USB or local Wi-Fi. Use it only with devices you own or are authorized to access. It cannot recover deleted files, bypass a screen lock or app sandbox, or create a complete phone clone.
 
-The compatibility CLI remains available:
+Saved files are checked on the Mac using SHA-256. Phone-side comparison is limited to eligible files when Android supports it. Resume revalidates saved files and restarts incomplete files from the beginning. Independently open important recovered files before retiring the source phone. [Verification and recovery](docs/TRANSFER_INTEGRITY.md)
 
-```bash
-./android-rescue.command --cli --help
-python3 android_rescue.py --mode selective --scrcpy
-```
+## Develop or automate
 
-Cases are saved under `~/AndroidRescue` by default. Resume a reviewed copy in **Transfers** after the same phone is verified. Resume a compatibility CLI case with:
+The portable distribution includes the [compatibility CLI](ANDROID_RESCUE_README.md). Run `./android-rescue.command --cli --help` from the extracted folder to see its options.
 
-```bash
-python3 android_rescue.py --resume ~/AndroidRescue/YOUR_CASE_DIRECTORY
-```
-
-An optional unsigned convenience app bundle can be built locally:
-
-```bash
-./scripts/build_macos_app.sh
-```
-
-See [installation](docs/INSTALLATION.md) for exact requirements and unsigned-bundle limitations.
-
-## Scope and limitations
-
-Use only with devices you own or are explicitly authorized to access. Android's normal ADB permissions remain in force: this tool does not bypass locks, encrypted vaults or app sandboxing, recover deleted files, or create a complete phone clone.
-
-Resume operates at file level; there is no byte-offset continuation. Local integrity checks validate the saved copy, while bounded source-side checksum comparison is performed only for in-scope files where ordinary shell `sha256sum` is available. Collection happens on a live device, so no result proves the source remained frozen. Independently open and verify important recovered files before retiring the source phone. Operator actions through scrcpy can change phone data.
-
-## Documentation and validation
-
-- [Documentation index](docs/README.md) — reading order for installation, use, security and subsystems.
-- [Operator guide](docs/USER_GUIDE.md) — workspace workflow.
-- [Installation](docs/INSTALLATION.md) — requirements and unsigned app bundle.
-- [Security](docs/SECURITY.md) — authorization and privacy boundaries.
-- [Legacy CLI operator guide](ANDROID_RESCUE_README.md) — detailed CLI workflows.
-- [Architecture](ARCHITECTURE.md) — implementation, state and integrity handling.
-- [Project understanding](docs/PROJECT_UNDERSTANDING.md) — product model, trust boundaries and evidence classes.
-- [Contributor development guide](docs/DEVELOPMENT.md) — setup, test harnesses and debugging.
-- [Testing guide](docs/TESTING.md) — validation commands, evidence labels and physical-device checklist.
-- [Contributor rules](docs/CONTRIBUTING.md) — repository workflow expectations.
-- [Release policy](docs/RELEASING.md) — versioning, qualification, artifacts, and owner authorization.
-- [Android Rescue Remote](../android-rescue-remote/README.md) — the separate tool for connections across networks.
-
-Run the synthetic regression suite from this directory:
-
-```bash
-python3 -B -m unittest discover -s tests -v
-```
-
-See the testing guide for current qualification commands and the remaining owner checks. [Testing and evidence](docs/TESTING.md)
+For source work, start with [Development](docs/DEVELOPMENT.md), [Architecture](ARCHITECTURE.md), and [Testing and evidence](docs/TESTING.md). Contributors and coding agents should also read [AGENTS.md](AGENTS.md).

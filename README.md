@@ -1,46 +1,31 @@
-# Android Rescue Bridge
+# Android Rescue
 
-Android Rescue Bridge is a macOS-centered repository for **authorized** Android rescue and device-support workflows. It contains two deliberately separate products:
+**Recover the Android files that matter, on your Mac.**
 
-| Project | Purpose | Status |
-| --- | --- | --- |
-| [Android Rescue Local](android-rescue-local/README.md) | Local loopback operator workbench and compatibility CLI for preserving ADB-readable data on a Mac | Owner-tested workspace on `dev`; release qualification and remaining physical checks are tracked separately |
-| [Android Rescue Remote](android-rescue-remote/README.md) | Self-hosted remote-access bridge and Android agent prototype | Separate prototype scope; not part of the Local closure validation |
+Browse shared storage, choose exactly what to copy, and see what arrived. Android Rescue Local works over USB or local Wi-Fi using Android’s normal debugging authorization. The workspace runs on your Mac without a cloud account or relay.
 
-Use **Local** when the device is connected by USB or reachable local wireless ADB. Use **Remote** only for its separately documented authorized remote-access workflow. The projects are not currently validated as one end-to-end composition.
+**[Download for Mac](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-macos-app.zip)** · [Portable ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-portable.zip) · [v3.0.0 release notes and checksums](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0)
 
-## Quick start — Android Rescue Local
+Requires macOS 13 or later, Python 3.9 or later, and Android platform-tools (`adb`). The app is unsigned and unnotarized. Follow the [installation guide](android-rescue-local/docs/INSTALLATION.md) for setup and launch.
 
-```bash
-brew install --cask android-platform-tools
-brew install scrcpy   # optional
-cd android-rescue-local
-./android-rescue.command
-```
+![Android Rescue Local shows matching documents in a folder with two files checked before review.](android-rescue-local/docs/images/selective-recovery.webp)
 
-The launcher opens a local browser workspace at a loopback address with a random per-launch token. Connect an authorized Android device, approve Android's normal debugging prompt, choose a case and start a targeted, selective or broad rescue operation.
+*Android Rescue Local v3.0.0, shown with synthetic device data.*
 
-Detailed entry points:
+## From phone to Mac
 
-- [Operator installation](android-rescue-local/docs/INSTALLATION.md)
-- [Operator guide](android-rescue-local/docs/USER_GUIDE.md)
-- [Project understanding](android-rescue-local/docs/PROJECT_UNDERSTANDING.md)
-- [Architecture](android-rescue-local/ARCHITECTURE.md)
-- [Testing and evidence rules](android-rescue-local/docs/TESTING.md)
-- [Performance evidence](android-rescue-local/docs/PERFORMANCE.md)
-- [Contributor guide](android-rescue-local/docs/DEVELOPMENT.md)
-- [Release and branch policy](android-rescue-local/docs/RELEASING.md)
+1. **Connect an authorized phone.** Enable USB debugging, connect the phone, then approve the prompt on Android. You can also [pair over local Wi-Fi](android-rescue-local/docs/USER_GUIDE.md#1-connection).
+2. **Choose what matters.** Use **Quick Rescue** to discover photos, videos, audio, documents and more. Open **Files** to browse to an exact folder or file. Review the selection and destination before copying.
+3. **Check the results.** **Transfers** shows what saved, what needs attention, and verification for each saved file. If a copy is interrupted, verify the same phone and resume.
 
-## Safety and authorization boundaries
+For hands-on support, open **Phone Shell** in the terminal drawer or switch to **Power** for a full terminal workspace. [See the operator guide](android-rescue-local/docs/USER_GUIDE.md)
 
-Both tools require normal device-owner authorization. Neither bypasses screen locks, encrypted vaults, Android sandboxing, Private Space/Secure Folder, hardware-backed keys or app authentication. Android Rescue Local does not expose ADB as an internet-facing service and does not implement stealth collection, credential extraction or hidden background access.
+## Find your way
 
-Recovered data can be highly sensitive. Case directories, device logs, personal path inventories and real diagnostics must never be committed to this repository.
+| I want to… | Start here |
+| --- | --- |
+| Install or troubleshoot Local | [Installation](android-rescue-local/docs/INSTALLATION.md) · [Troubleshooting](android-rescue-local/docs/TROUBLESHOOTING.md) |
+| Learn what Local can access and verify | [Local product guide](android-rescue-local/README.md) · [Security and privacy](android-rescue-local/docs/SECURITY.md) |
+| Understand or contribute to the project | [Documentation index](android-rescue-local/docs/README.md) · [Architecture](android-rescue-local/ARCHITECTURE.md) · [Contributing](android-rescue-local/docs/CONTRIBUTING.md) |
 
-## Validation position
-
-CI qualifies Local on macOS and Linux with the full regression suite, stateful ADB, executable Android-format metadata probes, desktop browser checks and extracted distributions. The owner reported successful physical copying after #49. Remaining device-specific acceptance is tracked separately. [Testing guide](android-rescue-local/docs/TESTING.md) · [Physical evidence](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)
-
-## Contributing
-
-Read the repository instructions in [AGENTS.md](AGENTS.md), then the local project instructions in [android-rescue-local/AGENTS.md](android-rescue-local/AGENTS.md). Use issue-specific branches and PRs to `dev`. The owner separately authorizes stable promotion and publication. [Release policy](android-rescue-local/docs/RELEASING.md)
+**Android Rescue Remote** is a separate, self-hosted prototype for owner-authorized support across networks. Its Android agent and relay are independent of the Local release. [Explore Remote](android-rescue-remote/README.md)
