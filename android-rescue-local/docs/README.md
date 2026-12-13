@@ -2,7 +2,7 @@
 
 ## Start here
 
-- **Install and use Local.** Choose a [release archive](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0), follow [Installation](INSTALLATION.md), then open the [Operator guide](USER_GUIDE.md).
+- **Install and use Local.** Choose a release archive in [Installation](INSTALLATION.md), then open the [Operator guide](USER_GUIDE.md).
 - **Understand a recovery result.** Read [Transfer integrity](TRANSFER_INTEGRITY.md) and [Source verification](SOURCE_VERIFICATION.md) for receipt meanings, limits and resume behavior.
 - **Develop or review a change.** Start with [Architecture](../ARCHITECTURE.md), [Development](DEVELOPMENT.md), [Contributing](CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
 
