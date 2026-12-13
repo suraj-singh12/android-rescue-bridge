@@ -9,4 +9,16 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
+if [ "${1:-}" = "--cli" ]; then
+  shift
+  exec python3 "$SCRIPT_DIR/android_rescue.py" "$@"
+fi
+if [ "${1:-}" = "--gui" ]; then
+  shift
+fi
+if [ "$#" -eq 0 ]; then
+  cd "$SCRIPT_DIR"
+  exec python3 -m rescue_app.webapp
+fi
+
 exec python3 "$SCRIPT_DIR/android_rescue.py" "$@"

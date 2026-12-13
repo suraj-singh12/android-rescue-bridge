@@ -1,4 +1,6 @@
-# Android Rescue for macOS — v2.1.1
+# Android Rescue Local for macOS
+
+The operator workspace and compatibility acquisition engine are developed together. `android_rescue.py --version` still reports engine compatibility version `2.1.1`; the versioned workspace is the current operator experience. [Version policy](docs/RELEASING.md#versions-and-notes)
 
 For implementation details and limitations, see [ARCHITECTURE.md](ARCHITECTURE.md). Contributors should read [AGENTS.md](AGENTS.md).
 
@@ -57,9 +59,22 @@ python3 android_rescue.py \
 
 No internet connection is required. The Mac only needs network reachability to the phone, such as the phone's hotspot/local Wi-Fi.
 
-## 3. Start normally
+## 3. Start the operator workspace
+
+Double-click `android-rescue.command`, or run:
 
 ```bash
+./android-rescue.command
+```
+
+The workspace is a local-only browser application opened at a loopback (`127.0.0.1`) address with a per-launch access token. It is not an internet service and does not expose ADB to the network. It provides guided connection, Quick/Selective Rescue, storage browsing and scanning, concurrent operations, interactive device terminals, rescue history, advanced operations, diagnostics and settings.
+
+If retry says the reviewed file metadata is invalid or unavailable, select the files again and approve a fresh copy. For Mac ADB, use a different destination directory. [Reviewed transfer recovery](docs/TRANSFER_INTEGRITY.md#journal-publication-and-recovery)
+
+The original non-interactive/scripted CLI remains available:
+
+```bash
+./android-rescue.command --cli --help
 python3 android_rescue.py --scrcpy
 ```
 
@@ -187,7 +202,7 @@ python3 android_rescue.py \
   --serial PHONE_IP:ADB_PORT
 ```
 
-Completed storage files and APKs are skipped only when their size and SHA-256 match the integrity record saved after copying. Missing or modified copies are recopied. Older cases without integrity records remain compatible, but their files are recopied once to establish those records. Failed/pending files are retryable. This is file-level resume, not continuation from a byte offset. Integrity checks validate the saved local copy; they do not detect later source changes or prove equality with a source-side hash.
+Completed storage files and APKs are skipped only when their size and SHA-256 match the integrity record saved after copying. Missing or modified copies are recopied. Older cases without integrity records remain compatible, but their files are recopied once to establish those records. Failed/pending files are retryable. This is file-level resume, not continuation from a byte offset. Integrity checks always validate the saved local copy. For bounded in-scope files on devices where ordinary shell `sha256sum` is available, the current engine also performs best-effort source-side comparison and records distinct source/local/unavailable/changed/failed statuses. This does not prove a live source remained frozen; see `docs/SOURCE_VERIFICATION.md`.
 
 The tool compares the resumed phone's identity with the stored case identity and refuses an obvious device mismatch unless you intentionally use `--force-resume`.
 
@@ -330,7 +345,7 @@ If the phone could stop working at any moment, use Selective mode and roughly pr
 
 If the phone is stable, Auto mode is simpler.
 
-## Validation performed on this build
+## Historical validation performed on v2.1.1
 
 The supplied v2.1.1 script was:
 
@@ -344,11 +359,6 @@ The supplied v2.1.1 script was:
 
 Real-device behavior still depends on the Android version, OEM restrictions, unlocked profiles, permissions granted to ADB, and the health of the source device.
 
-## Reliability fixes and current checks — v2.1.1
+## Current validation position
 
-- Partial/failed storage scans and requested export failures appear in `reports/failures.csv`; open items return exit code 2 rather than clean success. Usable copied files are preserved. A successful recursive fallback is conservatively reported as unverified because it lacks per-file indexing.
-- Resume validates local size and SHA-256 for storage files/APKs, including same-size corruption. This adds local disk reads. `--no-hash` disables exported manifests, not resume-integrity records.
-- Private-app archives are written to `.partial` staging files, read through all TAR member payloads, then promoted and given a size/hash completion receipt. Interrupted/unverified archives are retried; they are never accepted merely because a nonempty file exists.
-- Final manifests are regenerated after acquisition metadata is finalized. Stopped/failed runs remove stale manifests; completing without final hashing also removes earlier manifests.
-- Nine synthetic regression tests passed on 2026-10-21. Run: `python3 -B -m unittest discover -s android-rescue-local/tests -v` from the parent directory (or `python3 -B -m unittest discover -s tests -v` here). Coverage includes copying, retries, collisions, legacy resume, corruption, archive interruption/truncation, scan failures, provider denials, final checksums and no-manifest mode.
-- CLI version and shell syntax checks passed. No real-phone acquisition was performed for these fixes.
+The original v2.1.1 reliability notes are historical. See the current qualification commands, evidence labels and owner checklist. [Testing guide](docs/TESTING.md) · [Synthetic performance evidence](docs/PERFORMANCE.md)

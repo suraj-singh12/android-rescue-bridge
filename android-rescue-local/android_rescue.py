@@ -30,6 +30,8 @@ import hashlib
 import json
 import os
 import re
+import select
+import selectors
 import shlex
 import shutil
 import signal
@@ -47,6 +49,8 @@ from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 VERSION = "2.1.1"
 BATCH_SIZE = 32
 HASH_CHUNK = 4 * 1024 * 1024
+SOURCE_VERIFY_MAX_BYTES = int(os.environ.get("ANDROID_RESCUE_SOURCE_VERIFY_MAX_BYTES", str(8 * 1024 * 1024)))
+SOURCE_VERIFY_MAX_FILES = int(os.environ.get("ANDROID_RESCUE_SOURCE_VERIFY_MAX_FILES", "250"))
 
 IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp",
@@ -62,7 +66,7 @@ AUDIO_EXTENSIONS = {
 }
 DOCUMENT_EXTENSIONS = {
     ".pdf", ".txt", ".rtf", ".md", ".csv", ".tsv", ".doc", ".docx",
-    ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+    ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".odf", ".odg", ".odb",
     ".pages", ".numbers", ".key", ".epub", ".mobi", ".html", ".htm",
     ".xml", ".json", ".yaml", ".yml", ".tex", ".log",
 }
@@ -249,13 +253,17 @@ class Logger:
 
 
 class Adb:
-    def __init__(self, adb_bin: str, serial: str, logger: Logger):
+    def __init__(self, adb_bin: str, serial: str, logger: Logger, *, transport_id: Optional[str] = None):
         self.adb_bin = adb_bin
         self.serial = serial
         self.logger = logger
+        self.transport_id = transport_id
+        self.cancel_event = None
 
     @property
     def prefix(self) -> List[str]:
+        if self.transport_id is not None:
+            return [self.adb_bin, "-t", self.transport_id]
         return [self.adb_bin, "-s", self.serial]
 
     def run(
@@ -268,6 +276,28 @@ class Adb:
         check: bool = False,
     ) -> subprocess.CompletedProcess:
         cmd = self.prefix + list(args)
+        if self.cancel_event is not None:
+            if not capture:
+                raise ValueError("Cancellable ADB probes require captured output")
+            deadline = time.monotonic() + timeout if timeout is not None else float("inf")
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text) as proc:
+                try:
+                    while not self.cancel_event.is_set():
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(cmd, timeout)
+                        try:
+                            out, err = proc.communicate(timeout=min(remaining, 0.1))
+                        except subprocess.TimeoutExpired:
+                            continue
+                        result = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+                        if check:
+                            result.check_returncode()
+                        return result
+                    raise InterruptedError("Device scan cancelled")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
         kwargs = {
             "timeout": timeout,
             "text": text,
@@ -345,9 +375,70 @@ class Adb:
         except ValueError:
             return None
 
-    def canonical_path(self, remote: str) -> str:
-        p = self.shell(f"readlink -f {shell_quote(remote)} 2>/dev/null || echo {shell_quote(remote)}")
-        return (p.stdout or remote).strip().splitlines()[0] if (p.stdout or "").strip() else remote
+    def metadata_batch(self, paths: Sequence[str], *, readable: bool = False) -> List[Tuple[str, Optional[int], str]]:
+        """Return `(kind, size, modified)` for paths using one shell round trip per batch.
+
+        Unit separators preserve whitespace-significant names because paths are not
+        emitted at all: result order is the caller's input order.
+        """
+        if not paths:
+            return []
+        words = " ".join(shell_quote(p) for p in paths)
+        access = ('if [ "$k" = D ] && { [ ! -r "$p" ] || [ ! -x "$p" ]; }; then k=P; '
+                  'elif [ "$k" = F ] && [ ! -r "$p" ]; then k=P; fi; ') if readable else ""
+        script = (
+            "for p in " + words + "; do "
+            'if [ -d "$p" ]; then k=D; elif [ -f "$p" ]; then k=F; elif [ -e "$p" ]; then k=O; else k=M; fi; '
+            + access +
+            's=$(stat -c %s "$p" 2>/dev/null); m=$(stat -c %y "$p" 2>/dev/null); '
+            "printf '\\036%s\\036%s\\036%s' \"$k\" \"$s\" \"$m\"; "
+            "done"
+        )
+        proc = self.run(["shell", script], timeout=max(30, len(paths) * 2), text=False, capture=True)
+        data = proc.stdout or b""
+        parts = data.split(b"\x1e")
+        values = [x.decode("utf-8", "surrogateescape") for x in parts[1:]]
+        rows: List[Tuple[str, Optional[int], str]] = []
+        for i in range(0, len(values), 3):
+            group = values[i:i + 3]
+            if len(group) < 3:
+                break
+            try:
+                size = int(group[1]) if group[1].isdigit() else None
+            except Exception:
+                size = None
+            rows.append((group[0][:1] or "M", size, group[2].strip()[:32]))
+        if len(rows) != len(paths):
+            raise RuntimeError("metadata batch returned incomplete results")
+        return rows
+
+    def canonical_path(self, remote: str, *, strict: bool = False) -> str:
+        """Resolve a device path without corrupting whitespace-significant names.
+
+        Android shell output is line-oriented, so a bare readlink cannot distinguish
+        a filename ending in a newline from the newline emitted by readlink itself.
+        Unit-separator delimiters preserve the payload; exactly one terminator newline
+        is removed because readlink/printf adds it after the path bytes.
+        """
+        quoted = shell_quote(remote)
+        marker = "\x1f"
+        fallback = 'exit 1' if strict else f"printf '%s\\n' {quoted}"
+        cmd = f"printf '\\037'; readlink -f {quoted} 2>/dev/null || {fallback}; printf '\\037'"
+        # Capture bytes and decode manually: text-mode subprocess pipes normalize
+        # a carriage return in a legitimate filename to a newline before Python
+        # can distinguish it.
+        p = self.run(["shell", cmd], timeout=30, text=False, capture=True)
+        out = (p.stdout or b"").decode("utf-8", "surrogateescape")
+        if not p.returncode and marker in out:
+            parts = out.split(marker)
+            if len(parts) >= 3:
+                payload = marker.join(parts[1:-1])
+                if payload.endswith("\n"):
+                    payload = payload[:-1]
+                return payload or ('' if strict else remote)
+        # If a very limited shell cannot produce the delimiter, fail closed to the
+        # caller-visible textual path rather than stripping or truncating it.
+        return '' if strict else remote
 
     def supports_find_print0(self, remote: str) -> bool:
         cmd = f"find {shell_quote(remote)} -maxdepth 0 -print0 2>/dev/null"
@@ -355,7 +446,7 @@ class Adb:
         data = p.stdout or b""
         return p.returncode == 0 and b"\x00" in data
 
-    def _iter_nul_command(self, cmd: str, error_sink) -> Iterator[str]:
+    def _iter_nul_command(self, cmd: str, error_sink, *, timeout: Optional[float] = None) -> Iterator[str]:
         """Stream NUL-delimited stdout and always terminate adb if the consumer cancels."""
         with tempfile.TemporaryFile() as err_fp:
             proc = subprocess.Popen(
@@ -366,9 +457,13 @@ class Adb:
             assert proc.stdout is not None
             buf = b""
             rc: Optional[int] = None
+            deadline = time.monotonic() + timeout if timeout is not None else None
             try:
                 while True:
-                    chunk = proc.stdout.read(1024 * 1024)
+                    if deadline is not None and not select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+                        error_sink(1, "enumeration timed out")
+                        return
+                    chunk = os.read(proc.stdout.fileno(), 1024 * 1024)
                     if not chunk:
                         break
                     buf += chunk
@@ -378,8 +473,11 @@ class Adb:
                         if raw:
                             yield os.fsdecode(raw)
                 if buf:
-                    yield os.fsdecode(buf)
-                rc = proc.wait()
+                    if deadline is None:
+                        yield os.fsdecode(buf)
+                    else:
+                        error_sink(1, "incomplete path in enumeration output")
+                rc = proc.wait(timeout=max(0, deadline - time.monotonic()) if deadline is not None else None)
             finally:
                 try:
                     proc.stdout.close()
@@ -409,6 +507,149 @@ class Adb:
         cmd = f"find {shell_quote(remote)} -mindepth 1 -maxdepth 1 -print0"
         yield from self._iter_nul_command(cmd, error_sink)
 
+    def stream_shell(self, command, cancel, *, timeout=30, idle=30):
+        """Yield binary stdout with bounded diagnostics and cancellable ADB waits.
+
+        Shell v2 with no PTY preserves NULs and separates stderr and exit status.
+        The deadline may be disabled for traversal, where inactivity is the limit.
+        """
+        if cancel.is_set():
+            return
+        with subprocess.Popen(self.prefix + ["shell", "-T", command], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc, selectors.DefaultSelector() as selector:
+            last = started = time.monotonic()
+            error = bytearray()
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            selector.register(proc.stderr, selectors.EVENT_READ)
+            try:
+                while not cancel.is_set():
+                    now = time.monotonic()
+                    if now - last > idle or (timeout is not None and now - started > timeout):
+                        raise TimeoutError("Device command stopped making progress or exceeded its per-command timeout")
+                    if not selector.get_map() and proc.poll() is not None:
+                        if proc.returncode or error:
+                            raise RuntimeError(error.decode("utf-8", "replace").strip() or
+                                               f"ADB shell returned {proc.returncode}")
+                        return
+                    for key, _ in selector.select(0.1):
+                        data = os.read(key.fileobj.fileno(), 32768)
+                        if not data:
+                            selector.unregister(key.fileobj)
+                        else:
+                            last = time.monotonic()
+                            if key.fileobj is proc.stdout:
+                                yield data
+                                # Consumer processing is outside subprocess inactivity.
+                                last = time.monotonic()
+                            else:
+                                error.extend(data[:max(0, 1024 - len(error))])
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=0.5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+
+
+_UNMEASURED = object()
+
+
+class SourceVerifier:
+    """Bounded best-effort source hashing through ordinary shell-visible sha256sum.
+
+    This is intentionally scoped: very large files and files beyond the per-pass
+    budget remain locally verified rather than imposing unbounded device cost.
+    """
+
+    def __init__(self, adb: Adb, logger: Logger, max_bytes: int = SOURCE_VERIFY_MAX_BYTES, max_files: int = SOURCE_VERIFY_MAX_FILES):
+        self.adb = adb
+        self.logger = logger
+        self.max_bytes = max_bytes
+        self.max_files = max_files
+        self.used = 0
+        self._supported: Optional[bool] = None
+
+    def supported(self) -> bool:
+        if self._supported is None:
+            try:
+                p = self.adb.shell("command -v sha256sum", timeout=15)
+                self._supported = p.returncode == 0 and bool((p.stdout or "").strip())
+            except Exception:
+                self._supported = False
+            if not self._supported:
+                self.logger.log("Source-side sha256sum is unavailable; copied files will use local verification only", "WARN")
+        return self._supported
+
+    def remote_sha256(self, remote: str, size: int) -> Tuple[Optional[str], str]:
+        timeout = max(30, min(180, 20 + int(size / (256 * 1024))))
+        try:
+            p = self.adb.shell(f"sha256sum {shell_quote(remote)} 2>/dev/null", timeout=timeout)
+        except Exception as exc:
+            return None, f"source hash command failed: {exc}"
+        text = (p.stdout or "").strip()
+        if p.returncode != 0 or not text:
+            return None, ((p.stderr or "").strip() or "sha256sum produced no result")
+        digest = text.split()[0].lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return None, "sha256sum output was not a SHA-256 digest"
+        return digest, ""
+
+    def begin(self, remote: str, *, known_size=_UNMEASURED) -> Dict[str, object]:
+        if not self.supported():
+            return {"status": "source-unavailable", "detail": "sha256sum is not available in the device shell"}
+        if self.used >= self.max_files:
+            return {"status": "locally-verified", "detail": f"outside source-verification file budget ({self.max_files} per pass)"}
+        size = known_size
+        if size is _UNMEASURED:
+            try:
+                size = self.adb.file_size(remote)
+            except Exception:
+                size = None
+        if size is None:
+            return {"status": "source-unavailable", "detail": "source file size was not readable before copying"}
+        if size > self.max_bytes:
+            return {"status": "locally-verified", "detail": f"outside source-verification size scope ({human_bytes(self.max_bytes)} maximum)"}
+        self.used += 1
+        before, error = self.remote_sha256(remote, size)
+        if before is None:
+            return {"status": "source-unavailable", "detail": f"source hash unavailable before copy: {error[:180]}"}
+        return {"pending": True, "before": before, "size": size}
+
+    def finish(self, state: Dict[str, object], remote: str, local: Path) -> Dict[str, Optional[str]]:
+        if not state.get("pending"):
+            return {
+                "status": str(state.get("status") or "locally-verified"),
+                "remote_sha256": None,
+                "detail": str(state.get("detail") or "local SHA-256 recorded"),
+            }
+        before = str(state["before"])
+        size = int(state["size"])
+        after, error = self.remote_sha256(remote, size)
+        if after is None:
+            return {"status": "source-unavailable", "remote_sha256": before, "detail": f"source hash unavailable after copy: {error[:180]}"}
+        try:
+            local_digest = sha256_file(local)
+        except OSError as exc:
+            return {"status": "verification-failed", "remote_sha256": after, "detail": f"local digest failed: {exc}"}
+        if before != after:
+            return {"status": "source-changed", "remote_sha256": after, "detail": "source SHA-256 changed during acquisition"}
+        if after != local_digest:
+            return {"status": "verification-failed", "remote_sha256": after, "detail": "local SHA-256 does not match unchanged source hash"}
+        return {"status": "source-verified", "remote_sha256": after, "detail": "unchanged source hash matches local copy"}
+
+
+def write_source_verification_report(db: "StateDB", case: Path) -> None:
+    report = case / "reports" / "source-verification.csv"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with report.open("w", encoding="utf-8", newline="") as fp:
+        writer = csv.writer(fp)
+        writer.writerow(["local_path", "size_bytes", "local_sha256", "verification_status", "remote_sha256", "detail"])
+        writer.writerows(db.verification_rows())
+    atomic_json(case / "reports" / "source-verification-summary.json", db.verification_counts())
+
+
 
 class StateDB:
     def __init__(self, path: Path):
@@ -428,10 +669,20 @@ class StateDB:
                 updated_at TEXT,
                 PRIMARY KEY (root_label, remote_path)
             );
+            CREATE TABLE IF NOT EXISTS storage_aliases (
+                root_label TEXT NOT NULL,
+                remote_path TEXT NOT NULL,
+                source_remote TEXT NOT NULL,
+                PRIMARY KEY (root_label, remote_path)
+            );
             CREATE TABLE IF NOT EXISTS file_integrity (
                 local_rel TEXT PRIMARY KEY,
                 size_bytes INTEGER NOT NULL,
-                sha256 TEXT NOT NULL
+                sha256 TEXT NOT NULL,
+                verification_status TEXT NOT NULL DEFAULT 'locally-verified',
+                remote_sha256 TEXT,
+                verification_detail TEXT,
+                verified_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_storage_status ON storage_files(status);
 
@@ -448,13 +699,36 @@ class StateDB:
             CREATE INDEX IF NOT EXISTS idx_app_status ON app_artifacts(status);
             """
         )
+        existing_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(file_integrity)")}
+        migrations = {
+            "verification_status": "ALTER TABLE file_integrity ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'locally-verified'",
+            "remote_sha256": "ALTER TABLE file_integrity ADD COLUMN remote_sha256 TEXT",
+            "verification_detail": "ALTER TABLE file_integrity ADD COLUMN verification_detail TEXT",
+            "verified_at": "ALTER TABLE file_integrity ADD COLUMN verified_at TEXT",
+        }
+        for column, statement in migrations.items():
+            if column not in existing_columns:
+                self.conn.execute(statement)
         self.conn.commit()
 
-    def remember_file(self, local_rel: str) -> None:
+    def remember_file(
+        self,
+        local_rel: str,
+        verification: Optional[Dict[str, Optional[str]]] = None,
+    ) -> None:
         local = self.case / local_rel
+        verification = verification or {}
         self.conn.execute(
-            "INSERT OR REPLACE INTO file_integrity VALUES(?,?,?)",
-            (local_rel, local.stat().st_size, sha256_file(local)),
+            "INSERT OR REPLACE INTO file_integrity(local_rel,size_bytes,sha256,verification_status,remote_sha256,verification_detail,verified_at) VALUES(?,?,?,?,?,?,?)",
+            (
+                local_rel,
+                local.stat().st_size,
+                sha256_file(local),
+                verification.get("status") or "locally-verified",
+                verification.get("remote_sha256"),
+                verification.get("detail"),
+                now_iso(),
+            ),
         )
 
     def verified_file(self, local_rel: str) -> bool:
@@ -468,11 +742,46 @@ class StateDB:
         except OSError:
             return False
 
+    def verification_counts(self) -> Dict[str, int]:
+        return {
+            str(status): int(count)
+            for status, count in self.conn.execute(
+                "SELECT verification_status,COUNT(*) FROM file_integrity GROUP BY verification_status"
+            )
+        }
+
+    def verification_rows(self) -> List[Tuple[str, int, str, str, Optional[str], str]]:
+        return [
+            (str(a), int(b), str(c), str(d), None if e is None else str(e), str(f or ""))
+            for a, b, c, d, e, f in self.conn.execute(
+                "SELECT local_rel,size_bytes,sha256,verification_status,remote_sha256,verification_detail FROM file_integrity ORDER BY local_rel"
+            )
+        ]
+
     def add_storage(self, root_label: str, remote: str, local_rel: str) -> None:
         self.conn.execute(
             "INSERT OR IGNORE INTO storage_files(root_label,remote_path,local_rel,status,updated_at) VALUES(?,?,?,?,?)",
             (root_label, remote, local_rel, "pending", now_iso()),
         )
+
+    def add_storage_alias(self, root_label: str, remote: str, source_remote: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO storage_aliases(root_label,remote_path,source_remote) VALUES(?,?,?)",
+            (root_label, remote, source_remote),
+        )
+
+    def clear_storage_alias(self, root_label: str, remote: str) -> None:
+        self.conn.execute(
+            "DELETE FROM storage_aliases WHERE root_label=? AND remote_path=?",
+            (root_label, remote),
+        )
+
+    def storage_source(self, root_label: str, remote: str) -> str:
+        row = self.conn.execute(
+            "SELECT source_remote FROM storage_aliases WHERE root_label=? AND remote_path=?",
+            (root_label, remote),
+        ).fetchone()
+        return str(row[0]) if row else remote
 
     def safe_local_rel(self, root_label: str, remote: str, proposed: str) -> str:
         """Keep a stable local path and avoid common case-insensitive macOS collisions."""
@@ -500,11 +809,11 @@ class StateDB:
             candidate = str(p.with_name(stem + marker + suffix))
             attempt += 1
 
-    def set_storage(self, root_label: str, remote: str, status: str, error: Optional[str] = None) -> None:
+    def set_storage(self, root_label: str, remote: str, status: str, error: Optional[str] = None, verification: Optional[Dict[str, Optional[str]]] = None) -> None:
         if status == "done":
             row = self.storage_row(root_label, remote)
             if row:
-                self.remember_file(row[1])
+                self.remember_file(row[1], verification)
         self.conn.execute(
             "UPDATE storage_files SET status=?,error=?,updated_at=? WHERE root_label=? AND remote_path=?",
             (status, error, now_iso(), root_label, remote),
@@ -615,31 +924,48 @@ def parse_devices(adb_bin: str) -> List[Tuple[str, str, str]]:
 
 
 def choose_device(adb_bin: str, requested: Optional[str]) -> str:
-    devices = parse_devices(adb_bin)
-    if requested:
-        for serial, state, _ in devices:
-            if serial == requested:
-                if state != "device":
-                    raise RuntimeError(f"Device {serial} is in state '{state}', not ready. Check the phone's ADB authorization prompt.")
-                return serial
-        raise RuntimeError(f"Requested ADB device not found: {requested}")
+    """Select a device through the centralized connection manager.
 
-    ready = [(s, d) for s, state, d in devices if state == "device"]
-    blocked = [(s, state) for s, state, _ in devices if state != "device"]
+    The CLI remains compatible with the historical interactive serial picker,
+    but a row in `adb devices` is no longer treated as proof of usability: the
+    manager performs a bounded shell round-trip before returning the serial.
+    """
+    from rescue_app.connection import ConnectionManager
+
+    manager = ConnectionManager(adb_bin)
+    devices = manager.scan(verify_active=False)
+    if requested:
+        if manager.connect(requested):
+            return requested
+        raise RuntimeError(f"Device {requested} is not ready: {manager.detail}")
+
+    ready = [d for d in devices if d.adb_state == "device"]
+    blocked = [(d.serial, d.adb_state) for d in devices if d.adb_state != "device"]
     if not ready:
         detail = ", ".join(f"{s}({st})" for s, st in blocked) or "none"
-        raise RuntimeError(f"No authorized ADB device is ready. Other states: {detail}")
+        raise RuntimeError(
+            "No authorized ADB device passed discovery. Other states: "
+            + detail
+            + ". Unlock the phone, approve authorization if prompted, and check USB debugging/local network reachability."
+        )
     if len(ready) == 1:
-        return ready[0][0]
+        serial = ready[0].serial
+        if manager.connect(serial):
+            return serial
+        raise RuntimeError(f"Device {serial} failed verification: {manager.detail}")
     if not sys.stdin.isatty():
-        raise RuntimeError("Multiple ADB devices are connected. Re-run with --serial DEVICE_SERIAL.")
-    print("Multiple authorized devices are connected:")
-    for i, (serial, details) in enumerate(ready, 1):
-        print(f"  {i}. {serial}  {details}")
+        raise RuntimeError("Multiple ADB devices are connected. Re-run with --serial DEVICE_SERIAL; active work is never switched implicitly.")
+    print("Multiple authorized devices are connected; choose explicitly:")
+    for i, device in enumerate(ready, 1):
+        details = " ".join(x for x in [device.model, device.device, device.transport_id] if x)
+        print(f"  {i}. {device.serial}  {details}")
     while True:
         choice = input("Select device number: ").strip()
         if choice.isdigit() and 1 <= int(choice) <= len(ready):
-            return ready[int(choice) - 1][0]
+            serial = ready[int(choice) - 1].serial
+            if manager.connect(serial):
+                return serial
+            raise RuntimeError(f"Device {serial} failed verification: {manager.detail}")
 
 
 def require_authorization(noninteractive_ok: bool) -> None:
@@ -782,13 +1108,27 @@ def relative_remote(root: str, path: str) -> str:
     return path.lstrip("/")
 
 
-def register_storage_file(db: StateDB, root: Dict[str, str], remote: str) -> Tuple[str, str, str]:
-    rel = relative_remote(root["remote"], remote)
+def register_storage_file(
+    db: StateDB,
+    root: Dict[str, str],
+    remote: str,
+    *,
+    map_remote: Optional[str] = None,
+) -> Tuple[str, str, str]:
+    """Register an acquisition source, optionally preserving a selected alias in layout."""
+    key_remote = map_remote or remote
+    rel = relative_remote(root["remote"], key_remote)
     proposed = str(Path("storage") / root["label"] / rel)
-    local_rel = db.safe_local_rel(root["label"], remote, proposed)
-    db.add_storage(root["label"], remote, local_rel)
-    status = db.storage_status(root["label"], remote) or "pending"
-    return remote, local_rel, status
+    local_rel = db.safe_local_rel(root["label"], key_remote, proposed)
+    db.add_storage(root["label"], key_remote, local_rel)
+    if remote != key_remote:
+        db.add_storage_alias(root["label"], key_remote, remote)
+    else:
+        # A later registration may observe that a former symlink is now a regular
+        # file or directory. Do not let its stale pinned target redirect repair.
+        db.clear_storage_alias(root["label"], key_remote)
+    status = db.storage_status(root["label"], key_remote) or "pending"
+    return key_remote, local_rel, status
 
 
 def queue_subtree(
@@ -802,12 +1142,16 @@ def queue_subtree(
     label: str,
 ) -> List[Tuple[str, str, str]]:
     """Register one file or all files below a directory while preserving original structure."""
-    kind = adb.path_kind(remote_path)
+    # Scan/copy the resolved target so later retargeting of a selected symlink
+    # cannot redirect this queued operation. Preserve the operator-selected path
+    # only as the case-layout base.
+    scan_path = adb.canonical_path(remote_path) or remote_path
+    kind = adb.path_kind(scan_path)
     if kind == "M":
         logger.log(f"{label}: path no longer exists: {remote_path}", "WARN")
         return []
     if kind == "F":
-        row = register_storage_file(db, root, remote_path)
+        row = register_storage_file(db, root, scan_path, map_remote=remote_path)
         db.commit()
         return [row]
     if kind != "D":
@@ -824,15 +1168,21 @@ def queue_subtree(
         if rc != 0 or err:
             logger.log(f"{label}: subtree scan was partial (rc={rc}): {err[:500]}", "ERROR")
 
+    def mapped_path(source: str) -> str:
+        sub = relative_remote(scan_path, source)
+        if not sub:
+            return remote_path
+        return remote_path.rstrip("/") + "/" + sub
+
     try:
-        for d in adb.iter_find(remote_path, "d", scan_err):
-            rel = relative_remote(root["remote"], d)
+        for d in adb.iter_find(scan_path, "d", scan_err):
+            rel = relative_remote(root["remote"], mapped_path(d))
             (case / "storage" / root["label"] / rel).mkdir(parents=True, exist_ok=True)
             dir_count += 1
             if dir_count % 1000 == 0:
                 progress_line(f"Scan {label}", dir_count, 0, f"directories; {file_count:,} files")
-        for f in adb.iter_find(remote_path, "f", scan_err):
-            rows.append(register_storage_file(db, root, f))
+        for f in adb.iter_find(scan_path, "f", scan_err):
+            rows.append(register_storage_file(db, root, f, map_remote=mapped_path(f)))
             file_count += 1
             if file_count % 500 == 0:
                 db.commit()
@@ -1000,6 +1350,25 @@ def fallback_pull_root(adb: Adb, case: Path, root: Dict[str, str], timeout: int,
         logger.log(f"Fallback pull failed/partial for {label}: {msg[-1000:]}", "ERROR")
 
 
+
+def promote_staged_file(staged: Path, final: Path) -> bool:
+    """Atomically promote a completed pull within the case; leave partials out of final view."""
+    if not staged.exists() or not staged.is_file():
+        return False
+    final.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(staged, final)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_staging(case: Path) -> None:
+    root = case / ".staging"
+    if root.is_dir():
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def acquire_storage_rows(
     adb: Adb,
     db: StateDB,
@@ -1039,10 +1408,10 @@ def acquire_storage_rows(
     groups: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
     exact_name_items: List[Tuple[str, str]] = []
     for remote, local_rel in pending:
-        # adb pull REMOTE... LOCAL_DIR always writes each source basename.  If our
-        # collision-safe local filename differs from the Android basename, batch
-        # pulling would create/overwrite the wrong name, so force an exact pull.
-        if Path(local_rel).name != PurePosixPath(remote).name:
+        # adb pull REMOTE... LOCAL_DIR always writes each source basename. If a
+        # collision-safe or symlink-selected filename differs, force an exact pull.
+        source_remote = db.storage_source(label, remote)
+        if Path(local_rel).name != PurePosixPath(source_remote).name:
             exact_name_items.append((remote, local_rel))
         else:
             groups[str(Path(local_rel).parent)].append((remote, local_rel))
@@ -1053,6 +1422,22 @@ def acquire_storage_rows(
     total = len(pending)
     batch_number = 0
     total_batches = sum((len(items) + BATCH_SIZE - 1) // BATCH_SIZE for items in groups.values()) + len(exact_name_items)
+    staging_root = case / ".staging" / operation.replace(" ", "-")
+    cleanup_staging(case)
+    staging_root.mkdir(parents=True, exist_ok=True)
+    verifier = SourceVerifier(adb, logger)
+
+    def record_copy_result(remote: str, local_rel: str, local: Path, verification: Dict[str, Optional[str]]) -> bool:
+        if verification.get("status") == "verification-failed":
+            # Preserve the evidence/status but do not mark the row done: a later
+            # retry must replace a copy whose bytes do not match an unchanged source.
+            db.remember_file(local_rel, verification)
+            detail = verification.get("detail") or "source verification failed"
+            db.set_storage(label, remote, "error", detail)
+            logger.log(f"Verification failed for {remote}: {detail}", "WARN")
+            return False
+        db.set_storage(label, remote, "done", None, verification=verification)
+        return True
 
     for parent_rel in sorted(groups):
         items = groups[parent_rel]
@@ -1060,23 +1445,29 @@ def acquire_storage_rows(
             batch_number += 1
             batch = list(raw_batch)
             local_parent = case / parent_rel
-            remotes = [r for r, _ in batch]
+            stage_dir = staging_root / f"batch-{batch_number}"
+            remotes = [db.storage_source(label, r) for r, _ in batch]
             extra = f"batch {batch_number}/{total_batches}: {Path(parent_rel).name or parent_rel}"
             progress_line(operation, attempted, total, extra)
+            verify_states = {remote: verifier.begin(db.storage_source(label, remote)) for remote, _ in batch}
 
             if live and sys.stdout.isatty():
                 end_progress(f"{operation}: copying batch {batch_number}/{total_batches} ({len(batch)} file(s))")
-                ok, msg = adb.pull_many_live(remotes, local_parent, timeout)
+                ok, msg = adb.pull_many_live(remotes, stage_dir, timeout)
             else:
-                ok, msg = adb.pull_many(remotes, local_parent, timeout)
+                ok, msg = adb.pull_many(remotes, stage_dir, timeout)
 
             retry: List[Tuple[str, str]] = []
             if ok:
                 for remote, local_rel in batch:
                     local = case / local_rel
-                    if local.exists():
-                        db.set_storage(label, remote, "done", None)
-                        completed += 1
+                    staged = stage_dir / PurePosixPath(db.storage_source(label, remote)).name
+                    if promote_staged_file(staged, local):
+                        verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
+                        if record_copy_result(remote, local_rel, local, verification):
+                            completed += 1
+                        else:
+                            errors += 1
                         attempted += 1
                     else:
                         retry.append((remote, local_rel))
@@ -1093,14 +1484,27 @@ def acquire_storage_rows(
             for remote, local_rel in retry:
                 local = case / local_rel
                 progress_line(operation, attempted, total, f"retry: {Path(local_rel).name}")
+                staged_one = staging_root / f"single-{batch_number}-{len(str(local_rel))}.part"
+                pull_target = staged_one
+                try:
+                    pull_target.unlink()
+                except FileNotFoundError:
+                    pass
+                if remote not in verify_states:
+                    verify_states[remote] = verifier.begin(db.storage_source(label, remote))
                 if live and sys.stdout.isatty():
                     end_progress(f"{operation}: copying {remote}")
-                    ok1, msg1 = adb.pull_one_live(remote, local, timeout)
+                    ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
                 else:
-                    ok1, msg1 = adb.pull_one(remote, local, timeout)
+                    ok1, msg1 = adb.pull_one(db.storage_source(label, remote), pull_target, timeout)
                 if ok1:
-                    db.set_storage(label, remote, "done", None)
-                    completed += 1
+                    ok1 = promote_staged_file(pull_target, local)
+                if ok1:
+                    verification = verifier.finish(verify_states.get(remote, {}), db.storage_source(label, remote), local)
+                    if record_copy_result(remote, local_rel, local, verification):
+                        completed += 1
+                    else:
+                        errors += 1
                 else:
                     err = msg1[-2000:] if msg1 else "adb pull failed"
                     db.set_storage(label, remote, "error", err)
@@ -1116,14 +1520,26 @@ def acquire_storage_rows(
         batch_number += 1
         local = case / local_rel
         progress_line(operation, attempted, total, f"exact {batch_number}/{total_batches}: {Path(local_rel).name}")
+        staged_one = staging_root / f"exact-{batch_number}.part"
+        pull_target = staged_one
+        try:
+            pull_target.unlink()
+        except FileNotFoundError:
+            pass
+        verify_state = verifier.begin(db.storage_source(label, remote))
         if live and sys.stdout.isatty():
             end_progress(f"{operation}: copying {remote} -> {Path(local_rel).name}")
-            ok1, msg1 = adb.pull_one_live(remote, local, timeout)
+            ok1, msg1 = adb.pull_one_live(db.storage_source(label, remote), pull_target, timeout)
         else:
-            ok1, msg1 = adb.pull_one(remote, local, timeout)
+            ok1, msg1 = adb.pull_one(db.storage_source(label, remote), pull_target, timeout)
         if ok1:
-            db.set_storage(label, remote, "done", None)
-            completed += 1
+            ok1 = promote_staged_file(pull_target, local)
+        if ok1:
+            verification = verifier.finish(verify_state, db.storage_source(label, remote), local)
+            if record_copy_result(remote, local_rel, local, verification):
+                completed += 1
+            else:
+                errors += 1
         else:
             err = msg1[-2000:] if msg1 else "adb pull failed"
             db.set_storage(label, remote, "error", err)
@@ -1136,6 +1552,7 @@ def acquire_storage_rows(
     end_progress(
         f"{operation}: COMPLETE — copied={completed:,}, failed={errors:,}, skipped={skipped:,}, considered={len(ordered):,}"
     )
+    cleanup_staging(case)
     logger.log(f"{operation}: acquisition pass complete; copied={completed:,}, errors={errors:,}, skipped={skipped:,}")
     return {"copied": completed, "failed": errors, "skipped": skipped, "attempted": attempted}
 
@@ -1327,6 +1744,8 @@ def export_content_providers(adb: Adb, case: Path, logger: Logger) -> Dict[str, 
         "calendar_events": "content query --uri content://com.android.calendar/events",
     }
     status: Dict[str, Dict[str, object]] = {}
+    # A retry must not inherit stale success receipts while it is still partial.
+    atomic_json(out_dir / "status.json", status)
     logger.log("Attempting read-only content-provider exports allowed to the ADB shell")
     total = len(queries)
     for idx, (name, command) in enumerate(queries.items(), 1):
@@ -1351,6 +1770,7 @@ def export_content_providers(adb: Adb, case: Path, logger: Logger) -> Dict[str, 
             status[name] = {"ok": False, "error": str(exc)}
             write_text(out_dir / f"{name}.txt", f"ERROR: {exc}\n")
             logger.log(f"Provider export failed for {name}: {exc}", "ERROR")
+        atomic_json(out_dir / "status.json", status)
         progress_line("Providers", idx, total, name)
     atomic_json(out_dir / "status.json", status)
     readable = sum(1 for info in status.values() if info.get("ok"))
@@ -1536,6 +1956,11 @@ App artifacts failed:   {counts.get('app_error', 0):,}
 Recorded failures:      {failures:,}
 Hashed files:           {(f'{hash_count:,}' if hash_count is not None else 'hashing disabled')}
 Hashed bytes:           {(f'{hash_bytes / (1024**3):.2f} GiB' if hash_bytes is not None else 'hashing disabled')}
+Source verified:        {db.verification_counts().get('source-verified', 0):,}
+Source changed:         {db.verification_counts().get('source-changed', 0):,}
+Verification failed:    {db.verification_counts().get('verification-failed', 0):,}
+Source hash unavailable:{db.verification_counts().get('source-unavailable', 0):,}
+Locally verified only:  {db.verification_counts().get('locally-verified', 0):,}
 
 CONTENT PROVIDERS (best effort; varies by Android/OEM policy)
 ----------------------------------------------------------
@@ -2154,6 +2579,7 @@ def main() -> int:
                     logger.log("Final hashing skipped at operator request")
 
         write_storage_path_map(db, case)
+        write_source_verification_report(db, case)
         failures = write_failures_report(db, case, logger)
         completed = now_iso()
         write_summary(
@@ -2207,6 +2633,7 @@ def main() -> int:
     except KeyboardInterrupt:
         completed = now_iso()
         write_storage_path_map(db, case)
+        write_source_verification_report(db, case)
         failures = write_failures_report(db, case, logger)
         write_summary(
             case,
@@ -2238,6 +2665,7 @@ def main() -> int:
             (case / "manifests" / name).unlink(missing_ok=True)
         try:
             write_storage_path_map(db, case)
+            write_source_verification_report(db, case)
             failures = write_failures_report(db, case, logger)
             write_summary(
                 case,

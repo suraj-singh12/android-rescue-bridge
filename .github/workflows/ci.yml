@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main, 'release-*']
+  push:
+    branches: [dev, main, 'release-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-rescue:
+    name: Android Rescue Local checks
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android-rescue-local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Run Local regression suite
+        run: |
+          sw_vers
+          uname -m
+          python3 --version
+          python3 -B -m unittest discover -s tests -v
+      - name: Check Python, launchers and CLI entrypoints
+        run: |
+          python3 -B -m compileall -q android_rescue.py rescue_app scripts tests
+          bash -n android-rescue.command
+          bash -n scripts/build_macos_app.sh
+          ./android-rescue.command --cli --version
+          ./android-rescue.command --cli --help >/dev/null
+      - name: Build and start extracted distributions
+        run: |
+          python3 -B scripts/release.py build --commit "$GITHUB_SHA" "$RUNNER_TEMP/local-distributions"
+          python3 -B scripts/release.py verify --commit "$GITHUB_SHA" --smoke "$RUNNER_TEMP/local-distributions"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: local-distributions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/local-distributions/
+          if-no-files-found: error
+          retention-days: 14
+
+  local-browser:
+    name: Android Rescue Local browser and Android shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android-rescue-local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Install executable Android shell test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mksh=59c-37 toybox=0.8.9+dfsg-1ubuntu1
+          uname -sm
+          python3 --version
+          mksh -c 'print -r -- "$KSH_VERSION"'
+          toybox --version
+          dpkg-query -W mksh toybox
+      - name: Run executable metadata and stateful acceptance
+        run: |
+          export ANDROID_RESCUE_TEST_SHELL="$(command -v mksh)"
+          export ANDROID_RESCUE_TEST_TOYBOX="$(command -v toybox)"
+          test -x "$ANDROID_RESCUE_TEST_SHELL"
+          test -x "$ANDROID_RESCUE_TEST_TOYBOX"
+          python3 -B scripts/run_stateful_acceptance.py --output "$RUNNER_TEMP/local-stateful"
+      - name: Check JavaScript and run desktop browser regression
+        run: |
+          node --version
+          for script in rescue_app/ui/*.js scripts/*.cjs; do node --check "$script" || exit; done
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          export ANDROID_RESCUE_TEST_SHELL="$(command -v mksh)"
+          export ANDROID_RESCUE_TEST_TOYBOX="$(command -v toybox)"
+          npm run test:browser -- "$RUNNER_TEMP/local-browser"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: local-browser-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/local-browser/
+          if-no-files-found: error
+          retention-days: 14
+
+  remote-compile:
+    name: Android Rescue Remote syntax checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Compile Python helper syntax
+        run: python3 -B -m py_compile android-rescue-remote/relay/*.py android-rescue-remote/mac/*.py
+      - name: Check remote launcher shell syntax
+        run: bash -n android-rescue-remote/mac/remote_rescue.command
