@@ -39,7 +39,7 @@ def require(condition, message):
 
 
 def git(*args):
-    return subprocess.check_output(["git", "-C", LOCAL, *args])
+    return subprocess.check_output(["git", "-C", LOCAL.parent, *args])
 
 
 def product_version(root):
