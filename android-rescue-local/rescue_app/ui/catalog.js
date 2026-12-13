@@ -11,7 +11,7 @@ function catalogView() {
   const ended = !ready() || state?.error || ["failed", "cancelled"].includes(page?.state);
   const categoriesText = categories.filter(([id]) => state?.categories.includes(id)).map(([, title]) => title).join(", ");
   return `<div class="page review-page catalog-page"><section class="review-sheet">
-    <div class="rescue-scroll" role="region" tabindex="0" aria-label="Matching files" data-rescue-scroll="catalog">
+    <div class="rescue-scroll" role="region" tabindex="0" aria-label="Matching files" data-rescue-scroll="catalog-${state?.section}">
       ${steps(2)}${intro("Choose matching files", categoriesText)}
       ${available ? catalogBrowser(state, page) :
         `<section class="panel scanning-panel">
@@ -24,9 +24,9 @@ function catalogView() {
         </section>`}
     </div>
     <div class="page-actions review-confirm">${button("Categories", "catalog-back", { glyph: "back" })}
-      ${available ? actions(
+      ${available ? selectionActions("catalog-review", !page.selected || state.busy,
         state.section === "selected" ? "" : button("View selected", "catalog-section", { value: "selected", disabled: !page.selected || state.busy }),
-        button("Review selection", "catalog-review", { style: "primary", tail: "arrow", disabled: !page.selected || state.busy })) :
+        selectAllControl("catalog-select-all", "Select all discovered matches", page.selected, page.count, { busy: state.busy })) :
         ended ? button("Discover again", "catalog-refresh", { style: "primary", disabled: !ready() }) :
         button("Cancel discovery", "catalog-cancel", { disabled: page?.state === "cancelling" })}
     </div></section></div>`;
@@ -43,15 +43,7 @@ function catalogBrowser(state, page) {
     crumbs.push(root);
     for (const part of here.slice(root.length).split("/").filter(Boolean)) crumbs.push(crumbs.at(-1) + "/" + part);
   }
-  const all = page.count > 0 && page.selected === page.count;
-  const mixed = page.selected > 0 && !all;
   const controls = actions(
-    `<label class="select-all-control" title="Applies to all matches in this discovery">
-      <input type="checkbox" id="catalog-select-all" data-key="catalog-select-all"
-        ${all ? " checked" : ""}${mixed ? ' data-mixed="true" aria-checked="mixed"' : ""}
-        ${!page.count ? " disabled" : ""}${state.busy ? ' aria-disabled="true"' : ""}>
-      <span class="select-all-track" aria-hidden="true"></span><span>Select all discovered matches</span>
-    </label>`,
     ...(browsing && here !== "/" ? [button("Select matches in this folder", "catalog-folder-all", { disabled: state.busy })] : []),
     ...(browsing && page.total > 50 && page.rows.some(row => row.kind === "file" && !row.selected) ?
       [button("Select files on this page", "catalog-page-all", { style: "text", disabled: state.busy })] : []));
@@ -69,13 +61,7 @@ function catalogBrowser(state, page) {
                 value: JSON.stringify(path), key: "cat-crumb-" + JSON.stringify(path), style: "crumb", disabled: state.busy }) + icon("chevron")).join("")}
               <span aria-current="location" title="${escape(here)}">${escape(basename(here))}</span></nav>` : ""}</div>
         </div>
-        ${details ? "" : `<div class="catalog-filters">
-          <label class="filter-box">${icon("search")}<input id="catalog-filter" data-key="catalog-filter" aria-label="Filter this list"
-            value="${escape(state.query)}" type="search" placeholder="Filter this list…" maxlength="255" autocomplete="off"></label>
-          <label class="catalog-sort"><span>Sort</span><select id="catalog-sort" data-key="catalog-sort">
-            <option value="name">Name</option><option value="size"${state.sort === "size" ? " selected" : ""}>Size</option>
-          </select></label>
-        </div>`}
+        ${details ? "" : listFilters("catalog", state.query, state.sort)}
       </div>
       <div class="catalog-summary"><strong aria-live="polite">${countText(page.selected)} selected${page.selected ?
         " · " + catalogBytes(page.selected_bytes, page.selected_unknown) : ""}</strong>${controls}</div>

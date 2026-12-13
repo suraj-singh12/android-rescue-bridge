@@ -61,6 +61,70 @@ function seed(device) {
   return { large, small, put, largeBytes };
 }
 
+async function checkFooter(page, toggle) {
+  const track = await toggle.locator("..").locator(".select-all-track").boundingBox();
+  const review = await button(page, "Review selection").boundingBox();
+  assert(track.x < review.x && Math.abs(track.y + track.height / 2 - review.y - review.height / 2) < 2);
+  assert(review.y + review.height <= page.viewportSize().height);
+  assert(await page.evaluate(() => $("content").scrollWidth <= $("content").clientWidth));
+}
+
+async function checkFiles(page) {
+  await click(page, "Files");
+  await checkbox(page, "Select Download").check();
+  await click(page, "DCIM");
+  await checkbox(page, "Select Outside the camera.jpg").check();
+  await click(page, "Camera");
+  await checkbox(page, "Select Alpine morning.jpg").waitFor();
+  const toggle = checkbox(page, "Select all visible items");
+  const filter = page.getByRole("searchbox", { name: "Filter current folder" });
+  await filter.fill("jpg");
+  await toggle.press("Space");
+  await checkbox(page, "Select Lake at dusk.jpg").uncheck();
+  assert(await toggle.evaluate(el => el.indeterminate));
+  await checkFooter(page, toggle);
+  await page.screenshot({ path: path.join(output, "files-switch.png") });
+  await click(page, "View selected");
+  const list = page.getByRole("region", { name: "Selected items" });
+  assert(await list.isVisible());
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await list.getByRole("checkbox").count(), 3);
+  await page.screenshot({ path: path.join(output, "files-selected.png") });
+  await page.setViewportSize({ width: 660, height: 600 });
+  await page.getByRole("combobox", { name: "Sort" }).selectOption("size");
+  assert(await page.evaluate(() => $("content").scrollWidth <= $("content").clientWidth));
+  await page.screenshot({ path: path.join(output, "files-selected-compact.png") });
+  const selectedFilter = page.getByRole("searchbox", { name: "Filter this list" });
+  await selectedFilter.fill("Download");
+  assert.equal(await list.getByRole("checkbox").count(), 1);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
+  await click(page, "Copy path");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), canonical("Download"));
+  await list.getByRole("checkbox").press("Space");
+  assert.equal(await list.getByRole("checkbox").count(), 0);
+  await click(page, "Back to folder");
+  assert.equal(await filter.inputValue(), "jpg");
+  assert(await checkbox(page, "Select Alpine morning.jpg").isChecked());
+  assert(!(await checkbox(page, "Select Lake at dusk.jpg").isChecked()));
+  await checkFooter(page, toggle);
+  await page.screenshot({ path: path.join(output, "files-compact.png") });
+  await click(page, "View selected");
+  await selectedFilter.fill("Alpine");
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === "/api/preflight/start");
+  await click(page, "Review selection");
+  assert.deepEqual((await request).postDataJSON().paths.sort(),
+    [canonical("DCIM/Camera/Alpine morning.jpg"), canonical("DCIM/Outside the camera.jpg")]);
+  await page.getByRole("heading", { name: "From your phone" }).waitFor();
+  await click(page, "Cancel");
+  assert.equal(await selectedFilter.inputValue(), "Alpine");
+  await selectedFilter.fill("");
+  await list.getByRole("checkbox").first().press("Space");
+  await list.getByRole("checkbox").press("Space");
+  assert.equal(await filter.inputValue(), "jpg");
+  assert(await button(page, "Review selection").isDisabled());
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 async function checkSelection(page, device) {
   await click(page, "Rescue");
   await click(page, "Quick Rescue");
@@ -90,11 +154,23 @@ async function checkSelection(page, device) {
   await checkbox(page, "Select Field recording.mp3").check();
   await selected(52);
   assert.equal(await selectAll.evaluate(el => el.indeterminate), true);
+  await checkFooter(page, selectAll);
   await page.screenshot({ path: path.join(output, "select-all-switch.png") });
+  await click(page, "View selected");
+  await page.locator("[data-catalog-file]").first().waitFor();
+  await page.waitForFunction(() => !catalogDraft.busy);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await checkFooter(page, selectAll);
+  await page.screenshot({ path: path.join(output, "rescue-selected.png") });
+  await click(page, "Matching folders");
+  await page.waitForFunction(() => !catalogDraft.busy);
 
   await page.setViewportSize({ width: 660, height: 600 });
   await page.getByRole("searchbox", { name: "Filter this list" }).fill("recording");
   await until(() => page.evaluate(() => catalogDraft.query), value => value === "recording", "list filter");
+  await page.waitForFunction(() => !catalogDraft.busy);
+  await checkFooter(page, selectAll);
+  await page.screenshot({ path: path.join(output, "rescue-compact.png") });
   await selectAll.focus();
   await page.keyboard.press("Space");
   await selected(allCount);
@@ -209,6 +285,7 @@ async function checkPartialCoverage(browser, device, small) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(device.info.url + "/?token=" + device.info.token);
+    await checkFiles(page);
     await checkSelection(page, device);
     await checkNativeShell(page);
     put("Music/Beta/Added after discovery.mp3", "outside the immutable selection");

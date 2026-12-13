@@ -83,7 +83,7 @@ npx --no-install playwright install chromium
 npm run test:browser -- /tmp/rescue-local-browser
 ```
 
-The runner starts the real application with a disposable authorized simulator and uses xterm.js backed by a host PTY. It checks the two approved controls, saved bytes, receipts and compact keyboard layout and writes two PNGs. Set `CHROMIUM` for an installed compatible executable or the mksh/Toybox paths in the testing guide to use those tools. [Testing guide](TESTING.md)
+The runner starts the real application with a disposable authorized simulator and uses xterm.js backed by a host PTY. It captures desktop and compact screenshots and checks selection, review, saved bytes, receipts and keyboard navigation. Set `CHROMIUM` for an installed compatible executable or the mksh/Toybox paths in the testing guide to use those tools. [Testing guide](TESTING.md)
 
 ## Historical workspace comparison
 

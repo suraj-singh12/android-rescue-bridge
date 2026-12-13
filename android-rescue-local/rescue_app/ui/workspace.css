@@ -398,8 +398,10 @@ dialog::backdrop { background: #17271fc0; }
 .report-scope { margin: 8px 0 0; color: var(--green); font-size: 13px; }
 .report-scope summary { cursor: pointer; }
 .report-scope ul { margin: 5px 0 0; padding-left: 18px; }
-.dock-open .selection-bar { position: sticky; bottom: 0; z-index: 1; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
-.dock-open #content:has(.selection-bar) { scroll-padding-bottom: 64px; }
+.selection-bar { position: sticky; bottom: 0; z-index: 1; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
+.selection-actions, .selection-actions > .actions { justify-content: flex-end; }
+.selection-actions { margin-inline-start: auto; }
+#content:has(.selection-bar) { scroll-padding-bottom: 72px; }
 @media (max-height: 830px) {
   .dock-open .browse-page { padding-top: 15px; }
   .dock-open .browser-toolbar { padding-block: 7px; }
@@ -666,6 +668,7 @@ dialog::backdrop { background: #17271fc0; }
 .catalog-name, .catalog-name button { min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .catalog-name .button { min-height: 26px; padding: 1px 0; text-align: start; }
 .catalog-name small, .catalog-meta, .catalog-secondary small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.catalog-meta .button { padding-inline: 8px; }
 .catalog-meta { text-align: end; font-variant-numeric: tabular-nums; }
 .catalog-secondary { padding-block: 7px; }
 .catalog-browser .filter-box { min-width: 0; }
@@ -731,6 +734,11 @@ dialog[data-kind="report"] .dialog-body { min-height: 0; overflow: auto; overscr
   .steps { gap: 4px; }
   .steps li { gap: 4px; font-size: 11px; }
   .steps li:not(:last-child)::after { margin-inline-start: 0; }
+  .catalog-page .review-confirm .button, .selection-bar .button { padding-inline: 7px; font-size: 13px; }
+  .catalog-page .select-all-control { white-space: normal; text-wrap: balance; max-width: 180px; line-height: 1.2; }
+  .selection-bar > div:first-child { flex: 1 1 115px; }
+  .selection-bar { padding-block: 8px; }
+  #content:has(.selection-bar) { scroll-padding-bottom: 112px; }
   .catalog-row { grid-template-columns: auto auto minmax(0, 1fr); }
   .catalog-meta { grid-column: 3; text-align: start; }
   .report-summary { grid-template-columns: 1fr; row-gap: 7px; }

@@ -11,11 +11,11 @@ const categories = [
 let folderRequest = 0;
 const fileCollator = new Intl.Collator(undefined, { numeric: true });
 const fileDates = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-const withinSelected = (d, path) => [...d.selected].some(item => path !== item && within(path, item));
+const withinSelected = (d, path) => [...d.selected.keys()].some(item => path !== item && within(path, item));
 
 function draft() {
   if (!perPhoneDraft.has(selectedIdentity)) perPhoneDraft.set(selectedIdentity, {
-    root: "", roots: [], path: "", back: [], ahead: [], rows: [], selected: new Set(), categories: new Set(),
+    root: "", roots: [], path: "", back: [], ahead: [], rows: [], selected: new Map(), categories: new Set(),
     filter: "", sort: "name", ascending: true, anchor: null, loadedGeneration: null, search: null, offset: 0,
   });
   return perPhoneDraft.get(selectedIdentity);
@@ -48,29 +48,28 @@ function filesView() {
   if (!ready()) return `<div class="page">${intro("Browse files", "Connect and verify your phone to browse its shared storage.", "folder")}
     ${d.selected.size ? notice("Draft selection kept", "Your selection is here when the phone returns.") : ""}
     ${button("Go to Rescue", "connect-view", { style: "primary", tail: "arrow" })}</div>`;
+  return `<div class="page browse-page">
+    <div class="browse-intro">${intro("Files", "Shared storage on your verified phone")}
+      ${actions(button("Go to path", "go-path", { glyph: "search" }),
+        button("Copy to Mac", "copy-menu", { glyph: "download", tail: "down" }))}</div>
+    ${step === "selected" ? selectedItems(d) : folderBrowser(d)}
+  </div>`;
+}
+
+function folderBrowser(d) {
   const sorted = sortedRows(d);
   const rows = d.search ? sorted : sorted.slice(d.offset, d.offset + 100);
   const offset = d.search?.offset ?? d.offset;
   const listed = d.search?.listed ?? sorted.length;
   const visible = rows.filter(selectable);
-  const all = visible.length > 0 && visible.every(row => d.selected.has(row.path));
+  const picked = visible.filter(row => d.selected.has(row.path)).length;
   const crumbs = [d.root];
   if (d.root && d.path !== d.root) {
     for (const segment of d.path.slice(d.root.length + 1).split("/")) crumbs.push(crumbs.at(-1) + "/" + segment);
   }
-  const index = new Map(d.rows.map(row => [row.path, row]));
-  const known = [...d.selected].map(path => index.get(path));
-  const filesOnly = known.every(row => row?.kind === "F");
-  const pickedCount = filesOnly ? countText(d.selected.size) : `${d.selected.size} ${d.selected.size === 1 ? "item" : "items"}`;
-  const knownSize = known.every(row => row?.kind === "F" && row.size != null) ?
-    " · " + size(known.reduce((total, row) => total + row.size, 0)) : "";
   const sort = (label, value) => `<th scope="col"${d.sort === value ? ` aria-sort="${d.ascending ? "ascending" : "descending"}"` : ""}>
     ${button(label + (d.sort === value ? d.ascending ? " ↑" : " ↓" : ""), "sort", { value, style: "sort-button", key: "sort-" + value })}</th>`;
-  return `<div class="page browse-page">
-    <div class="browse-intro">${intro("Files", "Shared storage on your verified phone")}
-      ${actions(button("Go to path", "go-path", { glyph: "search" }),
-        button("Copy to Mac", "copy-menu", { glyph: "download", tail: "down" }))}</div>
-    <section class="panel browser-panel" aria-label="Phone storage browser">
+  return `<section class="panel browser-panel" aria-label="Phone storage browser">
       <div class="browser-toolbar"><div class="browser-location">
         ${iconButton("Back to previous folder", "folder-back", "back", { disabled: !d.back.length })}
         ${d.ahead.length ? iconButton("Forward to next folder", "folder-forward", "arrow") : ""}
@@ -95,14 +94,23 @@ function filesView() {
       ${listed > 100 ? `<div class="list-paging"><span>${offset + 1}–${offset + rows.length} of ${listed}</span>
         ${button("Previous page", "browse-page", { value: offset - 100, disabled: offset === 0, key: "browse-previous" })}
         ${button("Next page", "browse-page", { value: offset + 100, disabled: offset + rows.length >= listed, key: "browse-next" })}</div>` : ""}
-      <div class="selection-bar"><div><strong>${d.selected.size ? pickedCount + " selected" + knownSize : "No items selected"}</strong>
-        <span>${d.selected.size ? "Folders include their subfolders." : "Click a row to select it, or use its checkbox."}</span></div>
-        <div class="actions"><label class="select-all-control" title="Applies to selectable rows in this list">
-          <input type="checkbox" role="switch" aria-label="Select all visible items" data-key="select-all" id="select-all"${all ? " checked" : ""}${!visible.length ? " disabled" : ""}>
-          <span class="select-all-track" aria-hidden="true"></span><span>Select all</span></label>
-          ${d.selected.size ? button("View selection", "selection", { style: "text" }) + button("Clear", "clear-selection", { style: "text" }) : ""}
-          ${button(d.selected.size ? "Review " + pickedCount : "Review selection", "review-files", { style: "primary", tail: "arrow", disabled: !d.selected.size })}</div></div>
-    </section></div>`;
+      ${filesSelectionBar(d, selectAllControl("select-all", "Select all visible items", picked, visible.length, { caption: "Select all" }))}
+    </section>`;
+}
+
+function filesSelectionBar(d, toggle = "") {
+  const known = [...d.selected.values()];
+  const filesOnly = known.every(row => row.kind === "F");
+  const pickedCount = filesOnly ? countText(d.selected.size) : `${d.selected.size} ${d.selected.size === 1 ? "item" : "items"}`;
+  const knownSize = filesOnly && known.every(row => row.size != null) ?
+    " · " + size(known.reduce((total, row) => total + row.size, 0)) : "";
+  const secondary = d.selected.size ? button("Clear", "clear-selection", { style: "text" }) +
+    (step === "selected" ? "" : button("View selected", "selection")) : "";
+  return `<div class="selection-bar"><div aria-live="polite">
+    <strong>${d.selected.size ? pickedCount + " selected" + knownSize : "No items selected"}</strong>
+    ${!d.selected.size ? "<span>Click a row to select it, or use its checkbox.</span>" :
+      filesOnly ? "" : "<span>Folders include their subfolders.</span>"}</div>
+    ${selectionActions("review-files", !d.selected.size, secondary, toggle)}</div>`;
 }
 
 function fileRow(entry, d) {
@@ -164,7 +172,8 @@ function categoriesView() {
 
 function changeSelection(path, { toggle = false, range = false, replaceVisible = false } = {}) {
   const d = draft();
-  const visible = shownRows().filter(selectable).map(entry => entry.path);
+  const entries = shownRows().filter(selectable);
+  const visible = entries.map(entry => entry.path);
   const index = visible.indexOf(path);
   const anchor = visible.indexOf(d.anchor);
   if (index < 0) return;
@@ -172,9 +181,9 @@ function changeSelection(path, { toggle = false, range = false, replaceVisible =
     for (const item of visible) d.selected.delete(item);
   }
   if (range && anchor >= 0) {
-    for (const item of visible.slice(Math.min(index, anchor), Math.max(index, anchor) + 1)) d.selected.add(item);
+    for (const entry of entries.slice(Math.min(index, anchor), Math.max(index, anchor) + 1)) d.selected.set(entry.path, entry);
   } else if (toggle && d.selected.has(path)) d.selected.delete(path);
-  else d.selected.add(path);
+  else d.selected.set(path, entries[index]);
   if (!range || anchor < 0) d.anchor = path;
   cancelReview();
   render();
@@ -182,27 +191,67 @@ function changeSelection(path, { toggle = false, range = false, replaceVisible =
 
 function selectVisible(checked) {
   for (const entry of shownRows().filter(selectable)) {
-    if (checked) draft().selected.add(entry.path);
+    if (checked) draft().selected.set(entry.path, entry);
     else draft().selected.delete(entry.path);
   }
   cancelReview();
   render();
 }
 
-function showSelection() {
-  showModal("Selected items", "Selections from other folders remain here.", `<div class="review-items">${[...draft().selected].map(path =>
-    `<div class="review-item">${entryIcon("file")}<div><strong>${escape(basename(path))}</strong><small>${escape(path)}</small></div>
-      ${actions(button("Copy path", "copy-file-path", { style: "text", value: JSON.stringify(path), key: "copy-path-" + JSON.stringify(path) }),
-        iconButton("Remove " + basename(path), "remove-selection", "close", { value: path, key: "remove-" + path }))}</div>`).join("") || "<p>Your selection is empty.</p>"}</div>
-    <div id="selection-status" role="status" class="row-note"></div>
-    <div class="dialog-actions">${button("Review selection", "review-files", { style: "primary", disabled: !draft().selected.size })}</div>`, "selection");
+function selectedItems(d) {
+  const { query, sort } = d.selectionView;
+  const filter = query.toLocaleLowerCase();
+  const items = [...d.selected.values()].filter(entry => entry.path.toLocaleLowerCase().includes(filter));
+  items.sort((a, b) => (sort === "size" ? (b.size ?? -1) - (a.size ?? -1) : 0) ||
+    fileCollator.compare(a.name, b.name) || fileCollator.compare(a.path, b.path));
+  return `<section class="panel browser-panel catalog-browser" aria-label="Selected items">
+    <div class="browser-toolbar"><div class="browser-location">
+      ${button(d.search ? "Search results" : "Back to folder", "selection-back", { glyph: "back" })}
+      <strong>Selected items</strong></div>
+      ${listFilters("selected", query, sort)}
+    </div>
+    ${items.length ? `<ul class="catalog-rows">${items.map(selectedItemRow).join("")}</ul>` :
+      '<p class="catalog-empty">No names match this filter.</p>'}
+    ${filesSelectionBar(d)}
+  </section>`;
+}
+
+function selectedItemRow(entry) {
+  const path = JSON.stringify(entry.path);
+  return `<li class="catalog-row">
+    <input type="checkbox" checked data-remove-selected="${escape(path)}" data-key="remove-${escape(path)}"
+      aria-label="Remove ${escape(entry.path)}">
+    ${entryIcon(entry.kind === "D" ? "folder" : "file")}
+    <div class="catalog-name"><strong>${escape(entry.name)}</strong><small>${escape(entry.path)}</small></div>
+    <div class="catalog-meta">${entry.kind === "F" && entry.size != null ? size(entry.size) : ""}
+      ${button("Copy path", "copy-file-path", { style: "text", value: path, key: "copy-path-" + path })}</div>
+  </li>`;
+}
+
+function returnToFolder() {
+  const d = draft();
+  navigate("browse");
+  $("content").scrollTop = d.selectionView.scroll;
+  if (!focusKey("selection")) focusKey("select-all");
 }
 
 document.addEventListener("input", event => {
+  if (event.target.id === "selected-filter") { draft().selectionView.query = event.target.value; renderContent(); }
   if (event.target.id === "folder-filter") { draft().filter = event.target.value; draft().offset = 0; renderContent(); }
 });
 document.addEventListener("change", event => {
   const target = event.target;
+  if (target.id === "selected-sort") { draft().selectionView.sort = target.value; renderContent(); }
+  if (target.hasAttribute("data-remove-selected")) {
+    const boxes = [...$("content").querySelectorAll("[data-remove-selected]")];
+    const index = boxes.indexOf(target);
+    const next = boxes[index + 1] || boxes[index - 1];
+    draft().selected.delete(JSON.parse(target.dataset.removeSelected));
+    cancelReview();
+    if (!draft().selected.size) return returnToFolder();
+    render();
+    if (!focusKey(next?.dataset.key)) focusKey("selected-filter");
+  }
   if (target.id === "select-all") selectVisible(target.checked);
   if (target.dataset.category) {
     const change = target.checked ? "add" : "delete";
@@ -290,21 +339,34 @@ const filesActions = {
   "go-path": () => showModal("Go to phone path", "Open a folder or review an exact file or folder.",
     form("path", formField("Phone path", "path", "", "/sdcard/DCIM/Camera/"), "Review path")
     .replace("</form>", `${actions(button("Open folder", "open-pasted"))}</form>`)),
-  "open-pasted": (_value, control) => { const path = control.closest("form").elements.path.value; dismissModal(); return loadFolder(path); },
+  "open-pasted": (_value, control) => {
+    const path = control.closest("form").elements.path.value;
+    dismissModal();
+    if (step === "selected") navigate("browse");
+    return loadFolder(path);
+  },
   "copy-menu": () => showModal("Copy to Mac", "Review the selected files or paste an exact path.",
     actions(button("Review selection", "review-files", { disabled: !draft().selected.size, style: "primary" }), button("Go to path", "go-path"))),
-  selection: showSelection,
+  selection: () => {
+    draft().selectionView = { query: "", sort: "name", scroll: $("content").scrollTop };
+    navigate("browse", "selected");
+    focusKey("selection-back");
+  },
+  "selection-back": returnToFolder,
   "copy-file-path": async encodedPath => {
-    const status = $("selection-status");
     try {
       await navigator.clipboard.writeText(JSON.parse(encodedPath));
-      status.textContent = "Phone path copied.";
+      announce("Phone path copied.");
     } catch {
-      status.textContent = "Clipboard unavailable. Select and copy the path shown above.";
+      announce("Clipboard unavailable. Select and copy the path shown above.");
     }
   },
-  "remove-selection": path => { draft().selected.delete(path); cancelReview(); showSelection(); render(); },
-  "clear-selection": () => { draft().selected.clear(); cancelReview(); render(); },
+  "clear-selection": () => {
+    draft().selected.clear();
+    cancelReview();
+    if (step === "selected") returnToFolder();
+    else render();
+  },
   search: () => showModal("Search subfolders", "Look for file names within this folder and its subfolders.", form("search",
     formField("File name contains", "query"), "Search")),
   "cancel-search": () => api("/api/scan/cancel", { id: draft().search?.id }),

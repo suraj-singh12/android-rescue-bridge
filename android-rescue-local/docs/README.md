@@ -1,6 +1,6 @@
 # Android Rescue Local documentation
 
-Start with [Installation](INSTALLATION.md), the [Operator guide](USER_GUIDE.md) and the [Security model](SECURITY.md).
+Start with [Installation](INSTALLATION.md), the [Operator guide for Rescue, Files and Transfers](USER_GUIDE.md) and the [Security model](SECURITY.md).
 
 | Topic | Authoritative references |
 | --- | --- |

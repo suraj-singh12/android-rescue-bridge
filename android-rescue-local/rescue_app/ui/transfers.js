@@ -433,10 +433,11 @@ async function resumeJob(id) {
   renderContent();
 }
 const transferActions = {
-  "review-files": () => { dismissModal(); return beginReview({ paths: [...draft().selected] }, "browse"); },
+  "review-files": () => { dismissModal(); return beginReview({ paths: [...draft().selected.keys()] }, step === "selected" ? "selected" : "browse"); },
   "review-back": () => {
     cancelReview();
     if (reviewBack === "catalog") navigate("rescue", "catalog");
+    else if (reviewBack === "selected" && draft().selected.size) navigate("browse", "selected");
     else navigate("browse");
   },
   "view-scan": () => { if (power()) switchMode("basic"); navigate("rescue", "review"); },
