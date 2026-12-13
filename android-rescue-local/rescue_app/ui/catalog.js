@@ -43,9 +43,15 @@ function catalogBrowser(state, page) {
     crumbs.push(root);
     for (const part of here.slice(root.length).split("/").filter(Boolean)) crumbs.push(crumbs.at(-1) + "/" + part);
   }
+  const all = page.count > 0 && page.selected === page.count;
+  const mixed = page.selected > 0 && !all;
   const controls = actions(
-    button("Select all results", "catalog-all", { disabled: state.busy || !page.count || page.selected === page.count }),
-    button("Clear all selections", "catalog-clear", { style: "text", disabled: state.busy || !page.selected }),
+    `<label class="select-all-control" title="Applies to all matches in this discovery">
+      <input type="checkbox" id="catalog-select-all" data-key="catalog-select-all"
+        ${all ? " checked" : ""}${mixed ? ' data-mixed="true" aria-checked="mixed"' : ""}
+        ${!page.count ? " disabled" : ""}${state.busy ? ' aria-disabled="true"' : ""}>
+      <span class="select-all-track" aria-hidden="true"></span><span>Select all discovered matches</span>
+    </label>`,
     ...(browsing && here !== "/" ? [button("Select matches in this folder", "catalog-folder-all", { disabled: state.busy })] : []),
     ...(browsing && page.total > 50 && page.rows.some(row => row.kind === "file" && !row.selected) ?
       [button("Select files on this page", "catalog-page-all", { style: "text", disabled: state.busy })] : []));
@@ -203,6 +209,15 @@ document.addEventListener("change", event => {
   const control = event.target, state = catalogDraft;
   if (!state) return;
   if (control.id === "catalog-sort") updateCatalog(state, { sort: control.value, offset: 0 });
+  if (control.id === "catalog-select-all") {
+    if (state.busy) {
+      control.checked = state.page.selected === state.page.count;
+      control.indeterminate = control.hasAttribute("data-mixed");
+    } else {
+      pickCatalog({ folder: "/" }, control.checked).catch(fail);
+    }
+    return;
+  }
   if (!("catalogFile" in control.dataset || "catalogFolder" in control.dataset)) return;
   const scope = "catalogFile" in control.dataset ? { file: Number(control.dataset.catalogFile) } :
     { folder: JSON.parse(control.dataset.catalogFolder) };
@@ -240,8 +255,6 @@ const catalogActions = {
   "catalog-folder": folder => updateCatalog(catalogDraft, { folder: JSON.parse(folder), section: "browse", query: "", offset: 0 }),
   "catalog-section": section => updateCatalog(catalogDraft, { section, query: "", offset: 0 }),
   "catalog-page": offset => updateCatalog(catalogDraft, { offset: Number(offset) }),
-  "catalog-all": () => pickCatalog({ folder: "/" }, true),
-  "catalog-clear": () => pickCatalog({ folder: "/" }, false),
   "catalog-folder-all": () => pickCatalog({ folder: catalogDraft.folder }, true),
   "catalog-page-all": () => pickCatalog({ files: catalogDraft.page.rows.filter(row => row.kind === "file").map(row => row.id) }, true),
   "catalog-review": () => beginReview({ catalog: { id: catalogDraft.id, revision: catalogDraft.page.revision } }, "catalog"),

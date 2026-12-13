@@ -1,0 +1,10 @@
+{
+  "name": "android-rescue-local-validation",
+  "private": true,
+  "scripts": {
+    "test:browser": "node scripts/run_browser_regression.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

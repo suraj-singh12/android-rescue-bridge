@@ -57,7 +57,8 @@ async function stepCategories(page, isCandidate, label = /Audio/) {
   return click(page, isCandidate ? "Discover files" : "Review selection");
 }
 async function approveCase(page) {
-  await page.getByRole("checkbox", { name: /permission to copy these files/ }).check();
+  const legacyPermission = page.getByRole("checkbox", { name: /permission to copy these files/ });
+  if (await legacyPermission.isVisible()) await legacyPermission.check();
   await click(page, "Start copy");
 }
 async function readyJob(f, id) {

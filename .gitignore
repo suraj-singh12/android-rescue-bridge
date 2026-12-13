@@ -11,3 +11,6 @@ local.properties
 dist/
 *.app.zip
 AndroidRescue/
+
+# Local browser qualification dependencies
+/android-rescue-local/node_modules/

@@ -425,7 +425,7 @@ class TransferAPI:
                 scope["catalog_selection"] = len(selected)
             self.reviews[mac_tab] = {
                 "id": token, "scope": scope, "files": files, "settings": settings_key,
-                "generation": generation, "expires": time.monotonic() + 1800, "async": bool(job),
+                "generation": generation, "expires": time.monotonic() + 1800,
                 "catalog": data["catalog"]["id"] if catalog is not None else None,
                 "request": reservation["request"] if reservation else None,
             }
@@ -535,8 +535,10 @@ class TransferAPI:
 
     def start(self, data, *, inline=False):
         exact_fields(data, {"review", "generation", "acknowledged", "accept_partial", "tab"})
-        if data.get("acknowledged") is not True or not isinstance(data.get("review"), str):
-            raise ValueError("Acknowledge the reviewed scope and device-owner authorization")
+        # Older clients may still send acknowledged. A current review and an
+        # explicit start (or affirmative inline response) admit an ordinary copy.
+        if not isinstance(data.get("review"), str):
+            raise ValueError("A review token is required to start a copy")
         job, tab_id = data["review"], data.get("tab")
         if tab_id is not None and not isinstance(tab_id, str):
             raise ValueError("Unknown Mac ADB tab")
@@ -563,7 +565,7 @@ class TransferAPI:
             if review.get("catalog"):
                 self.current_catalog(review["catalog"], generation, require_ready=True)
             scope, files = review["scope"], review["files"]
-            if review["async"] and scope["partial"] and data.get("accept_partial") is not True:
+            if scope["partial"] and data.get("accept_partial") is not True:
                 raise ValueError("Acknowledge incomplete scan coverage before starting this copy")
             if not files:
                 raise ValueError("The review contains no recoverable files")
@@ -703,7 +705,7 @@ class TransferAPI:
             if response not in {"y", "yes"}:
                 return {"pending": True}
         try:
-            return self.start({"generation": generation, "tab": tab_id, "review": token, "acknowledged": True}, inline=True)
+            return self.start({"generation": generation, "tab": tab_id, "review": token}, inline=True)
         except Exception:
             self.invalidate({"generation": generation, "tab": tab_id, "review": token})
             raise

@@ -141,9 +141,9 @@ def main() -> int:
             return req("POST", "/api/transfers/review",
                        {"generation": state()["connection_generation"], "paths": paths, **extra})
 
-        def start_reviewed(reviewed):
-            args = {"review": reviewed["review"], "generation": reviewed["generation"], "acknowledged": True}
-            return req("POST", "/api/transfers/start", args)
+        def start_reviewed(reviewed, **options):
+            return req("POST", "/api/transfers/start",
+                       {"review": reviewed["review"], "generation": reviewed["generation"], **options})
 
         note("boundary", simulation="stateful local adb", not_evidence_of="physical device/emulator, USB, wireless, Android permissions")
 
@@ -172,8 +172,10 @@ def main() -> int:
         exclusions = {item["reason"] for item in partial["scope"]["exclusions"]}
         assert partial["scope"]["partial"] and exclusions == {"enumeration-incomplete", "missing", "empty", "permission-denied"}, partial
         assert [file["path"].rsplit("/", 1)[-1] for file in partial["files"]] == ["changed.txt"]
+        coverage_start = {"review": partial["review"], "generation": partial["generation"]}
+        assert req("POST", "/api/transfers/start", coverage_start, ok=False)["status"] == 400
         second_review = review(["/sdcard/Review/changed.txt"])
-        bad_start = {"review": partial["review"], "generation": partial["generation"], "acknowledged": True}
+        bad_start = {"review": partial["review"], "generation": partial["generation"]}
         assert req("POST", "/api/transfers/start", bad_start, ok=False)["status"] == 409
         assert req("POST", "/api/transfers/start", {**bad_start, "review": second_review["review"], "paths": []}, ok=False)["status"] == 400
         (phone_files / "Review" / "changed.txt").write_text("changed after review")
@@ -186,7 +188,8 @@ def main() -> int:
         wait_op(retried["operation"])
         assert [a["counts"]["failed"] for a in get_job(changed_job["id"])["attempts"]] == [1, 1]
         set_online(sim_state, True)
-        partial_copy = start_reviewed(review(["/sdcard/Documents/report.txt", "/sdcard/Missing"]))
+        # The historical field is accepted without gating copy admission.
+        partial_copy = start_reviewed(review(["/sdcard/Documents/report.txt", "/sdcard/Missing"]), acknowledged=False)
         assert wait_op(partial_copy["operation"])["state"] == "partial"
         recorded_partial = get_job(partial_copy["id"])
         assert recorded_partial["state"] == "partial" and recorded_partial["unique_saved"] == 1
@@ -415,7 +418,7 @@ def main() -> int:
         assert bad["status"] == 400
         manual = req("POST", "/api/mac-adb/command", {"generation": generation, "tab": tab,
                      "command": f'pull "/sdcard/Documents/notes for operator.txt" "{destination}/"'})
-        accepted = req("POST", "/api/transfers/start", {"generation": generation, "review": manual["review"], "tab": tab, "acknowledged": True})
+        accepted = req("POST", "/api/transfers/start", {"generation": generation, "review": manual["review"], "tab": tab})
         wait_op(accepted["operation"])
         pulled = get_job(accepted["id"])
         actual = destination / "notes for operator.txt"
@@ -563,7 +566,7 @@ def main() -> int:
 
         def mac_start(reviewed, tab_id, ok=True):
             return req("POST", "/api/transfers/start", {"generation": generation, "review": reviewed["review"],
-                        "tab": tab_id, "acknowledged": True}, ok=ok)
+                        "tab": tab_id}, ok=ok)
 
         one = mac_start(mac_review(tab, one_dir), tab)
         collision = mac_start(mac_review(tab_c, one_dir), tab_c, ok=False)

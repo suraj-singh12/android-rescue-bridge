@@ -1,6 +1,6 @@
 const liveTransfer = new Set(["queued", "preparing", "copying", "checking"]);
 const recoverableTransfer = new Set(["interrupted", "partial", "failed", "cancelled"]);
-let review = null, reviewInput = null, reviewBack = "browse", acknowledged = false, reviewRequest = 0;
+let review = null, reviewInput = null, reviewBack = "browse", startingReview = null, reviewRequest = 0;
 const reviewTitle = "Review your selection";
 const transferTitle = job => ({
   queued: "Copy queued", preparing: "Preparing your copy…", copying: "Copying…", checking: "Checking saved files…",
@@ -28,7 +28,7 @@ const fileCount = value => value?.file_count ?? value?.files?.length ?? 0;
 
 function cancelReview() {
   ++reviewRequest;
-  acknowledged = partialAccepted = false;
+  partialAccepted = false;
   const token = review?.review || scanning?.id;
   const bound = review?.generation ?? scanning?.generation;
   review = scanning = null;
@@ -170,14 +170,16 @@ function reviewPanels(value) {
       ${disclosure("coverage", "What couldn’t be checked", coverage, coverageTotal, excludedRow)}
       </section>` : ""}`;
 }
-function reviewAck(value) {
-  const disabled = !ready() || !fileCount(value);
-  return `<div class="review-authorization"><label class="ack"><input type="checkbox" id="review-ack" data-key="review-ack"${acknowledged ? " checked" : ""}
-    ${disabled ? " disabled" : ""}><span>I own this phone or have permission to copy these files.</span></label>
-    ${value.scope.partial ? `<label class="ack"><input type="checkbox" id="review-partial" data-key="review-partial"${partialAccepted ? " checked" : ""}
-      ${disabled ? " disabled" : ""}><span>I accept the incomplete scan and want to copy only the listed files.</span></label>` : ""}</div>`;
+function reviewCoverageConsent(value) {
+  if (!value.scope.partial) return "";
+  const disabled = !ready() || !fileCount(value) || startingReview === value;
+  return `<div class="review-authorization">
+    <label class="ack"><input type="checkbox" id="review-partial" data-key="review-partial"${partialAccepted ? " checked" : ""}
+      ${disabled ? " disabled" : ""}><span>I accept the incomplete scan and want to copy only the listed files.</span></label>
+    </div>`;
 }
-const canStart = () => ready() && fileCount(review) && acknowledged && (!review.scope.partial || partialAccepted);
+const canStart = () => ready() && fileCount(review) && review.generation === generation() &&
+  startingReview !== review && (!review.scope.partial || partialAccepted);
 
 function reviewView() {
   const title = intro(reviewTitle, "Confirm what will be copied and where it will go on your Mac.");
@@ -187,7 +189,7 @@ function reviewView() {
   return `<div class="page review-page"><section class="review-sheet">
     <div class="rescue-scroll" role="region" aria-label="Review details" tabindex="0" data-rescue-scroll="review">
       ${steps(3)}<div class="review-heading">${title}</div>
-      ${review ? reviewPanels(review) + reviewAck(review) : scanPanel()}
+      ${review ? reviewPanels(review) + reviewCoverageConsent(review) : scanPanel()}
     </div>
     <div class="page-actions review-confirm">${back}
       ${button("Start copy", "start-copy", { style: "primary", tail: "arrow", disabled: !canStart() })}</div></section></div>`;
@@ -195,22 +197,24 @@ function reviewView() {
 
 document.addEventListener("change", event => {
   const { id, checked } = event.target;
-  if (!["review-ack", "review-partial"].includes(id)) return;
-  const authorized = checked && ready() && review?.generation === generation();
-  if (id === "review-ack") acknowledged = authorized;
-  else partialAccepted = authorized;
+  if (id !== "review-partial") return;
+  partialAccepted = checked && ready() && review?.generation === generation();
   const start = $("content").querySelector('[data-act="start-copy"]');
   if (start) start.disabled = !canStart();
 });
 
 async function startCopy(_value, control) {
   const value = review;
-  if (!value || !canStart() || value.generation !== generation()) return;
-  acknowledged = false;
+  if (!canStart()) return;
+  startingReview = value;
   control.disabled = true;
   try {
     const accepted = await api("/api/transfers/start", { review: value.review, generation: value.generation,
-      acknowledged: true, accept_partial: partialAccepted });
+      accept_partial: partialAccepted });
+    if (review !== value) {
+      await pollTransfers();
+      return;
+    }
     review = null;
     if (reviewInput?.paths?.every(path => draft().selected.has(path))) {
       for (const path of reviewInput.paths) draft().selected.delete(path);
@@ -222,9 +226,9 @@ async function startCopy(_value, control) {
     await openJob(accepted.id);
     await pollTransfers();
     await tick();
-  } catch (error) {
-    render();
-    throw error;
+  } finally {
+    if (startingReview === value) startingReview = null;
+    if (review === value) render();
   }
 }
 
