@@ -1,6 +1,6 @@
 # Android Rescue Local programme tracker
 
-This tracker is the durable handoff point for the complete product-engineering programme tracked by issue #3.
+Historical record of the product-engineering programme tracked by issue #3. The baselines and pending items below describe the programme at the time of writing. For the current product and maintenance workflow, start with the [repository README](../../README.md) and the [release policy](../../android-rescue-local/docs/RELEASING.md).
 
 ## Protected baselines
 
@@ -8,7 +8,7 @@ This tracker is the durable handoff point for the complete product-engineering p
 | --- | --- |
 | Initial `origin/main` SHA | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
 | Initial integration baseline (`origin/dev`) | `a553c65bcb75ca4fd18f662e144b99d12f05e741` |
-| Current integrated `dev` SHA | `e7278c87ac27a4a84220ce9cb761050bc0a53803` |
+| Integrated `dev` SHA at this checkpoint | `e7278c87ac27a4a84220ce9cb761050bc0a53803` |
 | `main` mutation policy | No commits, pushes, merges, force-pushes, release PRs or protection changes targeting `main` |
 
 `dev` did not exist at programme start and was created from the recorded `main` baseline without additional changes. Because a branch named `dev` cannot also be a Git ref namespace containing `dev/issue-*` children, implementation branches use `issue-<number>-<milestone>-<short-description>` while preserving the required one-branch-per-issue workflow.

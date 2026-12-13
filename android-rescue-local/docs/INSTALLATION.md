@@ -10,18 +10,23 @@
 
 No Python package installation is required for the operator workspace. It uses the Python standard library and ordinary local `adb` commands.
 
-## Quick start
+## Install the released application
+
+1. Install [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) and Python. If you use Homebrew, install ADB with `brew install --cask android-platform-tools`.
+2. Download the [macOS app ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-macos-app.zip) or [portable ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-portable.zip). Compare the output of `shasum -a 256` on the ZIP with `SHA256SUMS.txt` on the [release page](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0).
+3. Extract the ZIP using Archive Utility. Open **Android Rescue Local.app** or run `./android-rescue.command` from the extracted portable folder. Both use the Mac’s installed Python and ADB. The app is unsigned and unnotarized, so macOS may require explicit Gatekeeper approval.
+4. Connect the phone and approve Android’s debugging prompt. Follow the [operator guide](USER_GUIDE.md#1-connection) to verify the phone and choose a copy workflow.
+
+The launcher opens a loopback-only browser workspace with a per-launch token. Keep the launch URL private.
+
+## Run from a source checkout
+
+From the repository root:
 
 ```bash
 cd android-rescue-local
 ./android-rescue.command
 ```
-
-The launcher opens a loopback-only browser workspace with a per-launch token. It is not an internet-facing service.
-
-## Release archives
-
-A release includes a macOS app ZIP and a portable ZIP with the same workspace and compatibility CLI. Compare the downloaded archive's `shasum -a 256` value to `SHA256SUMS.txt` from the release. Extract with Archive Utility or `ditto -x -k FILE.zip DESTINATION`. Open the app bundle or run `./android-rescue.command` from the portable folder. Both require Python and ADB. The app is unsigned and unnotarized, so macOS may require explicit Gatekeeper approval. [Release policy](RELEASING.md)
 
 ## Optional local app build
 

@@ -1,6 +1,8 @@
 # Rescue Bridge — no-account remote ADB for owner-authorized Android support
 
-Documentation: start here for setup, then read [ARCHITECTURE.md](ARCHITECTURE.md) for internals and limitations, and [VALIDATION.md](VALIDATION.md) for recorded test evidence. Contributors should also read [AGENTS.md](AGENTS.md).
+**Self-hosted prototype for owner-authorized support across networks.** For the stable macOS recovery workspace over USB or local Wi-Fi, see [Android Rescue Local](../android-rescue-local/README.md).
+
+Start here for prototype setup. See [Architecture](ARCHITECTURE.md) for internals and limitations, [Validation](VALIDATION.md) for recorded evidence, and [AGENTS.md](AGENTS.md) for contributor instructions.
 
 Rescue Bridge lets an explicitly authorized Android phone reach your Mac from another network/city without Tailscale, a user account, or a public IP on the phone.
 
