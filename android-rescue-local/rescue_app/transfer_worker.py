@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .backend import close_context, finalize_context, load_engine
 from .connection import ConnectionManager, StaleConnection
-from .storage import scoped_metadata
+from .storage import FRESH_METADATA_REVIEW, candidate_metadata, valid_reviewed_metadata
 from .transfers import (CASE_IDENTITY, TransferStore, destination_dir, directory_identity, file_receipt,
                         inode, lstat_at, matches, name_key, open_dir, receipt_at)
 
@@ -32,18 +32,22 @@ def check_identity(adb_path, transport, expected):
         raise StaleConnection("The transport no longer verifies as the reviewed phone")
 
 
-def changed(item, size, modified):
-    return ((item["size"] is not None and item["size"] != size)
-            or (item["modified"] and item["modified"] != modified))
-
-
 def check_path(adb, engine, item):
+    if not valid_reviewed_metadata(item):
+        raise FileFailure(FRESH_METADATA_REVIEW, "source-unavailable")
     path = item["path"]
-    canonical = adb.canonical_path(path, strict=True)
-    kind, size, modified = scoped_metadata(adb, engine, path)
+    try:
+        kind, size, modified, canonical = candidate_metadata(
+            adb, engine, [path], item["root"]["remote"], threading.Event())[0]
+    except (RuntimeError, TimeoutError) as exc:
+        raise FileFailure("Phone file metadata could not be verified", "source-unavailable") from exc
+    if kind in {"P", "Q"} or (kind in {"F", "D", "L"} and not canonical):
+        raise FileFailure("Reviewed file could not be read or resolved", "source-unavailable")
     if kind != "F" or canonical != path:
-        raise FileFailure("Reviewed file is missing, unreadable or no longer a regular file at that path", "source-changed")
-    if changed(item, size, modified):
+        raise FileFailure("Reviewed file is missing or no longer a regular file at that path", "source-changed")
+    if size is None or not modified:
+        raise FileFailure("Phone file size or modification time could not be verified", "source-unavailable")
+    if (item["size"], item["modified"]) != (size, modified):
         raise FileFailure("Size or modification time differs from the reviewed file", "source-changed")
     return size, modified
 
@@ -281,7 +285,7 @@ def execute(store, job, number, adb_bin, serial, transport, parent_pid, timeout=
                             raise FileFailure("ADB pull failed: " + detail[:400])
                         store.set_attempt(job, number, "checking")
                         after = check_path(adb, engine, item)
-                        if before != after or (after[0] is not None and pulled.stat().st_size != after[0]):
+                        if before != after or pulled.stat().st_size != after[0]:
                             raise FileFailure("Phone file metadata or copy size changed during copying", "source-changed")
                         verification = verifier.finish(observed, item["path"], pulled)
                         comparison = verification["status"]

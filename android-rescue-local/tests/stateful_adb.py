@@ -16,6 +16,7 @@ import select
 import shlex
 import shutil
 import signal
+import subprocess
 import sys
 import termios
 import time
@@ -111,17 +112,71 @@ def prop_value(key: str) -> str:
     return state().get("props", {}).get(key, PROPS.get(key, ""))
 
 
+def android_mtime(ns):
+    seconds, nanoseconds = divmod(ns, 1_000_000_000)
+    clock = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(seconds + 19800))
+    return f"{clock}.{nanoseconds:09d} +0530"
+
+
+def metadata_stat(fmt, path):
+    """Fixture stat for executable protocol tests, including macOS CI."""
+    source = Path(path)
+    fault = state().get("metadata_faults", {}).get(source.name)
+    if toybox := os.environ.get("ANDROID_RESCUE_TEST_TOYBOX"):
+        if not fault:
+            os.execv(toybox, [toybox, "stat", "-c", fmt, path])
+    st = source.stat()
+    size, modified = st.st_size, android_mtime(st.st_mtime_ns)
+    if fault == "missing" and "%y" in fmt:
+        return 1
+    if fault == "malformed" or (fault in {"combined", "inconsistent"} and fmt == "%s\n%y"):
+        modified = f"{size}|{modified}"
+        if fault == "inconsistent":
+            size += 1
+    print(fmt.replace("%s", str(size)).replace("%y", modified))
+    return 0
+
+
+def metadata_shell(root, paths, body):
+    # Run the generated command body unchanged against the local fixture tree.
+    # Only map the command's input paths and the canonical output fields.
+    test_adb = shlex.join([sys.executable, __file__])
+    command = (
+        f'stat() {{ {test_adb} --metadata-stat "$2" "$3"; }}; '
+        f'readlink() {{ {test_adb} --metadata-readlink "$2"; }}; '
+        f'root={shlex.quote(str(host_path(root)))}; for p in '
+        + shlex.join(str(host_path(path)) for path in paths) + "; do" + body
+    )
+    shell = os.environ.get("ANDROID_RESCUE_TEST_SHELL", "/bin/sh")
+    proc = subprocess.run([shell, "-c", command], capture_output=True,
+                          env={**os.environ, "TZ": "IST-5:30"})
+    fields = proc.stdout.split(b"\0")
+    base = os.fsencode(ROOT / "sdcard")
+    for i in range(3, len(fields) - 1, 4):
+        if fields[i] == base or fields[i].startswith(base + b"/"):
+            fields[i] = b"/storage/emulated/0" + fields[i][len(base):]
+    sys.stdout.buffer.write(b"\0".join(fields))
+    sys.stderr.buffer.write(proc.stderr)
+    return proc.returncode
+
+
 def shell_once(command: str) -> int:
     if not connected():
         return fail("error: device offline")
     command = command.strip()
-    if command.startswith("root=") and "scope-v1" in command:
-        if delay := state().get("metadata_delay"):
+    if command.startswith("root=") and ("scope-v1" in command or "scope-v2" in command):
+        current = state()
+        if delay := current.get("metadata_delay"):
             time.sleep(delay)
         root_word, words = command.split("; for p in ", 1)
         root = shlex.split(root_word)[0][5:]
-        denied = set(state().get("denied", []))
-        for raw in shlex.split(words.split("; do", 1)[0]):
+        words, body = words.split("; do", 1)
+        paths = shlex.split(words)
+        legacy = "scope-v1" in body
+        if current.get("metadata_shell") and not legacy:
+            return metadata_shell(root, paths, body)
+        denied = set(current.get("denied", []))
+        for raw in paths:
             p = host_path(raw)
             real = ""
             if raw in denied:
@@ -134,18 +189,20 @@ def shell_once(command: str) -> int:
                 real = canonical(raw)
             size = modified = ""
             if kind == "F" and (real == root or real.startswith(root + "/")):
-                size, modified = str(p.stat().st_size), str(p.stat().st_mtime_ns)
-                if raw in state().get("unknown_sizes", []):
-                    size = ""
-            sys.stdout.buffer.write(b"".join(os.fsencode(item) + b"\0"
-                                             for item in ("scope-v1", kind, size, modified, real)))
+                st = p.stat()
+                size = "" if raw in current.get("unknown_sizes", []) else str(st.st_size)
+                modified = android_mtime(st.st_mtime_ns)
+            # The browser qualification can run a pre-#49 checkout.
+            fields = (("scope-v1", kind, size, modified, real) if legacy else
+                      ("scope-v2", kind, f"{size}\n{modified}" if size or modified else "", real))
+            sys.stdout.buffer.write(b"".join(os.fsencode(item) + b"\0" for item in fields))
         return 0
     if command.startswith("p=") and "android_rescue_scope:" in command:
         raw = shlex.split(command.split("; if [", 1)[0])[0][2:]
         p = host_path(raw)
         kind = ("P" if raw in state().get("denied", []) else "L" if p.is_symlink() else
                 "D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M")
-        size, modified = (p.stat().st_size, str(p.stat().st_mtime_ns)) if p.exists() else ("", "")
+        size, modified = (p.stat().st_size, android_mtime(p.stat().st_mtime_ns)) if p.exists() else ("", "")
         print(f"android_rescue_scope:{kind}|{size}|{modified}")
         return 0
     if "echo __android_rescue_ok__" in command:
@@ -207,7 +264,7 @@ def shell_once(command: str) -> int:
         print("D" if p.is_dir() else "F" if p.is_file() else "O" if p.exists() else "M")
         return 0
     if command.startswith("stat -c"):
-        p = host_path(extract_quoted_path(command))
+        p = host_path(shlex.split(command)[3])
         if not p.exists():
             return 1
         if "%s|%y" in command:
@@ -514,6 +571,11 @@ def repl(marker=None) -> int:
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--metadata-stat"]:
+        return metadata_stat(*argv[1:])
+    if argv[:1] == ["--metadata-readlink"]:
+        print(Path(argv[1]).resolve())
+        return 0
     try:
         with (ROOT / "adb-calls.log").open("a", encoding="utf-8") as log:
             log.write(json.dumps(argv) + "\n")

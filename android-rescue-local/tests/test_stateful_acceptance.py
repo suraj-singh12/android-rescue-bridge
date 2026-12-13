@@ -38,6 +38,8 @@ class StatefulAcceptanceHarnessTest(unittest.TestCase):
                 "file-level-resume",
                 "review-integrity",
                 "mac-exact-pull",
+                "android-metadata-copies",
+                "android-metadata-refusals",
                 "mac-isolation",
                 "unsuccessful-workflow",
                 "rescue-history-verification",

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,7 @@ import threading
 import time
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterable, List, Optional
 
@@ -228,7 +230,7 @@ def literal_phone_path(path: str) -> str:
 
 
 def scoped_metadata(adb, engine, path):
-    """Distinguish unreadable entries from missing paths and failed probes."""
+    """Legacy single-path probe for shallow storage browsing."""
     q = engine.shell_quote(path)
     probe = adb.shell(
         f"p={q}; if [ -L \"$p\" ]; then k=L; elif [ -d \"$p\" ]; then "
@@ -244,6 +246,33 @@ def scoped_metadata(adb, engine, path):
         raise RuntimeError("Phone path metadata could not be verified")
     kind, size, modified = probe.stdout.strip().split(":", 1)[1].split("|", 2)
     return kind, int(size) if size.isdecimal() else None, modified
+
+
+SOURCE_MTIME = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}) (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+    r"(?:\.[0-9]{1,9})? [+-](?:[01][0-9]|2[0-3])[0-5][0-9]"
+)
+MAX_SOURCE_SIZE = (1 << 63) - 1
+FRESH_METADATA_REVIEW = (
+    "Reviewed file metadata is invalid or unavailable. Start a fresh review and approve a new copy. "
+    "For Mac ADB, choose a different destination directory."
+)
+
+
+def valid_source_timestamp(value):
+    match = SOURCE_MTIME.fullmatch(value) if isinstance(value, str) else None
+    if match:
+        try:
+            date.fromisoformat(match[1])
+            return True
+        except ValueError:
+            pass
+    return False
+
+
+def valid_reviewed_metadata(item):
+    size = item.get("size")
+    return type(size) is int and 0 <= size <= MAX_SOURCE_SIZE and valid_source_timestamp(item.get("modified"))
 
 
 # Review preflight has a byte budget for retained evidence, independent of the
@@ -265,37 +294,68 @@ def nul_fields(adb, command, cancel, *, timeout=30):
         raise RuntimeError("Device returned an incomplete discovery record")
 
 
-def candidate_metadata(adb, engine, paths, root, cancel):
+def _candidate_metadata(adb, engine, paths, root, cancel, *, separate):
     # Positional result records need no filename escaping. A sentinel preserves
     # paths ending in a newline through shell command substitution.
     words = " ".join(engine.shell_quote(path) for path in paths)
+    # Toybox accepts a literal newline in the format. Keep its output intact
+    # until Python parses it: mksh treats unquoted | in parameter patterns as alternation.
+    stat_command = (
+        's=$(LC_ALL=C stat -c %s "$r" 2>/dev/null) || s=; '
+        'm=$(LC_ALL=C stat -c %y "$r" 2>/dev/null) || m=; v="$s\n$m"; '
+        if separate else
+        'v=$(LC_ALL=C stat -c \'%s\n%y\' "$r" 2>/dev/null) || v=; '
+    )
     command = (
         "root=" + engine.shell_quote(root) + "; for p in " + words + "; do "
-        'r=; s=; m=; if [ -L "$p" ]; then k=L; '
+        'r=; v=; if [ -L "$p" ]; then k=L; '
         'elif [ -d "$p" ]; then if [ -r "$p" ] && [ -x "$p" ]; then k=D; else k=Q; fi; '
         'elif [ -f "$p" ]; then if [ -r "$p" ]; then k=F; else k=P; fi; '
         'elif [ -e "$p" ]; then k=O; else '
         'case "$(LC_ALL=C ls -d -- "$p" 2>&1)" in *"Permission denied"*) k=P;; *) k=M;; esac; fi; '
         'case "$k" in F|D|L) r=$(readlink -f "$p" 2>/dev/null && printf .) || r=; '
         'r=${r%?}; r=${r%?};; esac; '
-        'case "$r" in "$root"|"$root"/*) if [ "$k" = F ]; then '
-        'v=$(stat -c "%s|%y" "$r" 2>/dev/null); case "$v" in *"|"*) s=${v%%|*}; m=${v#*|};; esac; '
-        'case "$s" in ""|*[!0-9]*) s=$(stat -c %s "$r" 2>/dev/null);; esac; '
-        'fi;; esac; printf "scope-v1\\000%s\\000%s\\000%s\\000%s\\000" "$k" "$s" "$m" "$r"; done'
+        'case "$r" in "$root"|"$root"/*) if [ "$k" = F ]; then ' + stat_command +
+        'fi;; esac; printf "scope-v2\\000%s\\000%s\\000%s\\000" "$k" "$v" "$r"; done'
     )
     rows = list(nul_fields(adb, command, cancel))
     if cancel.is_set():
         return []
-    if len(rows) != 5 * len(paths) or any(
-        rows[i] != "scope-v1" or rows[i + 1] not in {"F", "D", "L", "P", "Q", "M", "O"}
-        for i in range(0, len(rows), 5)
+    if len(rows) != 4 * len(paths) or any(
+        rows[i] != "scope-v2" or rows[i + 1] not in {"F", "D", "L", "P", "Q", "M", "O"}
+        for i in range(0, len(rows), 4)
     ):
         raise RuntimeError("Device returned incomplete candidate metadata")
     results = []
-    for index in range(0, len(rows), 5):
-        _, kind, size, modified, real = rows[index:index + 5]
-        results.append((kind, int(size) if size.isdecimal() else None, modified, real))
+    for index in range(0, len(rows), 4):
+        _, kind, metadata, real = rows[index:index + 4]
+        size, _, modified = metadata.partition("\n")
+        size = int(size) if re.fullmatch(r"[0-9]{1,19}", size) else None
+        if size is not None and size > MAX_SOURCE_SIZE:
+            size = None
+        results.append((kind, size, modified if valid_source_timestamp(modified) else "", real))
     return results
+
+
+def candidate_metadata(adb, engine, paths, root, cancel):
+    rows = _candidate_metadata(adb, engine, paths, root, cancel, separate=False)
+    incomplete = [i for i, (kind, size, modified, real) in enumerate(rows)
+                  if kind == "F" and (real == root or real.startswith(root.rstrip("/") + "/"))
+                  and (size is None or not modified)]
+    if incomplete:
+        # One bounded re-probe for the affected rows. Recheck their kind and
+        # path and take both fields from this observation.
+        fallback = _candidate_metadata(adb, engine, [paths[i] for i in incomplete], root, cancel, separate=True)
+        if cancel.is_set():
+            return []
+        for i, (kind, size, modified, real) in zip(incomplete, fallback):
+            _, old_size, old_modified, old_real = rows[i]
+            if (kind == "F" and real == old_real
+                    and ((old_size is not None and size is not None and size != old_size)
+                         or (old_modified and modified and modified != old_modified))):
+                size, modified = None, ""
+            rows[i] = kind, size, modified, real
+    return rows
 
 
 def walk_candidates(adb, engine, root, cancel, *, typed):
@@ -375,19 +435,12 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
         except (RuntimeError, TimeoutError) as exc:
             if cancel.is_set():
                 return
-            if nested:
-                gap(str(PurePosixPath(items[0][0]).parent), "metadata-incomplete", str(exc)[:400])
-                if selected is not None:
-                    for path, _ in items:
-                        exclude(path, "unverified", "Couldn’t check the selected file")
-                return
-            # Compatibility for a limited shell. The same strict checks are
-            # applied; an unverifiable batch of discovered files is reported.
-            rows = []
-            for _, logical in items:
-                kind, size, modified = scoped_metadata(adb, engine, logical)
-                real = adb.canonical_path(logical, strict=True) if kind in {"F", "D", "L"} else ""
-                rows.append((kind, size, modified, real))
+            gap(str(PurePosixPath(items[0][0]).parent) if nested else items[0][0],
+                "metadata-incomplete", str(exc)[:400])
+            if selected is not None:
+                for path, _ in items:
+                    exclude(path, "unverified", "Couldn’t check the selected file")
+            return
         targets = list(dict.fromkeys(real for kind, _, _, real in rows if kind == "L" and not exact and selected is None
                                      and real and within(real, root) and literal_phone_path(real) == real))
         resolved = dict(zip(targets, candidate_metadata(adb, engine, targets, root, cancel))) if targets else {}
@@ -422,6 +475,9 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
             elif kind != "F":
                 exclude(path, "not-regular")
             elif matches(real, filters) and real not in found:
+                if not discover and (size is None or not modified):
+                    exclude(path, "unverified", "Couldn’t verify file size and modification time")
+                    continue
                 if selected is not None:
                     previous = selected[path]
                     if real != path or any(previous[key] not in (None, "") and previous[key] != value
@@ -569,8 +625,9 @@ def transfer_scope(service, paths, categories, *, exact=False, cancel=None, prog
             status["coverage"] += 1
     finally:
         adb.cancel_event = None
-    if discover and any(row["size"] is None for row in found.values()):
-        gaps.append({"path": "", "reason": "metadata-incomplete", "detail": "Some matching files have no readable size"})
+    if discover and any(row["size"] is None or not row["modified"] for row in found.values()):
+        gaps.append({"path": "", "reason": "metadata-incomplete",
+                     "detail": "Some matching files have no verifiable size or modification time"})
         status["coverage"] += 1
     publish("Cancelled" if cancel.is_set() else "Discovery ready" if discover else "Review ready", force=True)
     return {"files": sorted(found.values(), key=lambda row: row["path"]), "exclusions": exclusions,

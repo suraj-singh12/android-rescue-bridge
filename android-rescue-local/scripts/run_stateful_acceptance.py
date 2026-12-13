@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 LOCAL_ROOT = Path(__file__).resolve().parents[1]
@@ -422,6 +423,131 @@ def main() -> int:
         assert actual.read_bytes() == (sim_state.parent / "sdcard/Documents/notes for operator.txt").read_bytes()
         assert sha256(actual) == pulled["files"][0]["result"]["receipt"]["sha256"]
         note("mac-exact-pull", saved_name=actual.name, receipt_sha256=sha256(actual), rejected_host_command=True)
+
+        # Execute the generated metadata shell protocol for the reported size
+        # and Android timestamp through catalog, approval and both copy routes.
+        metadata_dir = phone_files / "Metadata"
+        metadata_dir.mkdir()
+        large, small = metadata_dir / "unchanged.mp4", metadata_dir / "small '|\n.mp4"
+        size, mtime_ns = 23131228, 1797095959775999947
+        stamp = "2026-12-12 22:49:19.775999947 +0530"
+        large.write_bytes((bytes(range(256)) * (size // 256 + 1))[:size])
+        small.write_bytes(b"unchanged source bytes")
+        for src in (large, small):
+            os.utime(src, ns=(mtime_ns, mtime_ns))
+        remote_large = "/sdcard/Metadata/" + large.name
+        transport = json.loads(sim_state.read_text())["transport_id"]
+
+        def metadata_mode(**extra):
+            set_online(sim_state, True, transport_id=transport, metadata_shell=True, **extra)
+
+        def finish_copy(accepted):
+            wait_op(accepted["operation"])
+            return get_job(accepted["id"])
+
+        def check_saved(job, src, comparison):
+            row = next(row for row in job["files"] if row["path"].endswith("/" + src.name))
+            result = row["result"]
+            target = Path(job["scope"]["destination"]) / result["local_rel"]
+            digest = sha256(src)
+            assert target.read_bytes() == src.read_bytes()
+            assert (result["receipt"]["size"], result["receipt"]["sha256"]) == (src.stat().st_size, digest)
+            assert result["comparison"] == comparison and result["local_integrity"] == "verified", result
+            assert result["remote_sha256"] == (digest if comparison == "source-verified" else None)
+            return result
+
+        metadata_mode()
+        catalog = req("POST", "/api/catalog/start", {"generation": generation, "categories": ["videos"]})
+        catalog_url = f'/api/catalog?id={catalog["id"]}&generation={generation}'
+        wait_for(lambda: req("GET", catalog_url), lambda row: row["state"] == "ready", "metadata catalog")
+        selected = req("POST", "/api/catalog/select", {**catalog, "revision": 0, "checked": True,
+                       "folder": "/storage/emulated/0/Metadata"})
+        calls = sim_state.parent / "adb-calls.log"
+        offset = len(calls.read_text().splitlines())
+        scan = req("POST", "/api/preflight/start", {"generation": generation,
+                   "catalog": {**selected, "id": catalog["id"]}})
+        planned = wait_for(lambda: req("GET", f'/api/preflight?id={scan["id"]}&generation={generation}'),
+                           lambda row: row["state"] == "ready", "metadata review")
+        probes = [line for line in calls.read_text().splitlines()[offset:] if "scope-v2" in line]
+        assert len(probes) == 1 and all(name in probes[0] for name in (large.name, "small")), probes
+        assert planned["file_count"] == 2 and not planned["scope"]["partial"], planned
+        assert {(row["size"], row["modified"]) for row in planned["files"]} == {
+            (size, stamp), (small.stat().st_size, stamp)}
+        assert next(row for row in planned["files"] if row["size"] == size)["review_sha256"] is None
+        case_copy = finish_copy(start_reviewed(planned))
+        assert (case_copy["state"], case_copy["unique_saved"]) == ("complete", 2), case_copy
+        large_receipt = check_saved(case_copy, large, "locally-verified")["receipt"]
+        small_result = check_saved(case_copy, small, "source-verified")
+
+        # Model an old failed job containing the recorded malformed value plus
+        # an already saved file. The resume gate must leave its journal intact.
+        store = app.transfers.store
+        legacy_id = "legacy-metadata"
+        legacy_rows = [row["spec"] for row in store.iter_file_rows(case_copy["id"])]
+        legacy_large = next(i for i, row in enumerate(legacy_rows) if row["size"] == size)
+        legacy_rows[legacy_large]["modified"] = f"{size}|{stamp}"
+        scope = store.spec(case_copy["id"])
+        store.start(legacy_id, scope, legacy_rows, generation, lambda _scope: scope["destination_key"])
+        store.outcome(legacy_id, 1, legacy_large, {"status": "failed", "comparison": "source-changed",
+                      "detail": "Size or modification time differs from the reviewed file", "local_integrity": "not-saved"})
+        store.outcome(legacy_id, 1, 1 - legacy_large, small_result)
+        store.set_attempt(legacy_id, 1, "partial")
+        legacy = get_job(legacy_id)
+        refused = req("POST", "/api/transfers/resume", {"id": legacy_id, "generation": generation}, ok=False)
+        assert refused["status"] == 400 and "Start a fresh review" in refused["error"], refused
+        assert legacy == get_job(legacy_id)
+        check_saved(legacy, small, "source-verified")
+
+        # Independently re-probe a rejected combined record and make a fresh,
+        # authorized Mac copy of the same file through inline confirmation.
+        metadata_mode(metadata_faults={large.name: "combined"})
+        mac = req("POST", "/api/mac-adb/command", {"generation": generation, "tab": tab,
+                  "request": str(uuid.uuid4()), "command": f'pull "{remote_large}" "{destination}/"'})
+        assert mac["files"][0]["modified"] == stamp
+        mac_copy = finish_copy(req("POST", "/api/mac-adb/confirm", {"generation": generation, "tab": tab,
+                                  "review": mac["review"], "response": "yes"}))
+        assert (mac_copy["state"], mac_copy["unique_saved"]) == ("complete", 1), mac_copy
+        mac_receipt = check_saved(mac_copy, large, "locally-verified")["receipt"]
+        assert mac_receipt["sha256"] == large_receipt["sha256"]
+        note("android-metadata-copies", size=size, modified=stamp, basic_sha256=large_receipt["sha256"],
+             mac_sha256=mac_receipt["sha256"], small_phone_sha256=small_result["remote_sha256"],
+             selected_metadata_batches=len(probes), legacy_resume_refused_unchanged=True)
+
+        for fault in ("malformed", "missing", "inconsistent"):
+            metadata_mode()
+            planned = review([remote_large])
+            metadata_mode(metadata_faults={large.name: fault})
+            unavailable = finish_copy(start_reviewed(planned))
+            assert unavailable["unique_saved"] == 0
+            assert unavailable["files"][0]["result"]["comparison"] == "source-unavailable", unavailable
+            refused = review([remote_large])
+            assert not refused["files"] and refused["scope"]["exclusions"][0]["reason"] == "unverified", refused
+
+        metadata_mode()
+        planned = review([remote_large])
+        os.utime(large, ns=(mtime_ns, mtime_ns + 1))
+        changed = finish_copy(start_reviewed(planned))
+        assert changed["unique_saved"] == 0 and changed["files"][0]["result"]["comparison"] == "source-changed", changed
+
+        planned = review(["/sdcard/Metadata/" + small.name])
+        small.write_bytes(b"X" + small.read_bytes()[1:])
+        os.utime(small, ns=(mtime_ns, mtime_ns))
+        changed = finish_copy(start_reviewed(planned))
+        assert changed["unique_saved"] == 0 and "SHA-256 differs" in changed["files"][0]["result"]["detail"], changed
+
+        marker = sim_state.parent / "copy-checkpoint.json"
+        marker.unlink(missing_ok=True)
+        metadata_mode(hold_file=large.name)
+        pulling = start_reviewed(review([remote_large]))
+        wait_for(marker.exists, bool, "metadata mutation during pull checkpoint")
+        os.utime(large, ns=(mtime_ns, mtime_ns + 2))
+        metadata_mode()
+        changed = finish_copy(pulling)
+        assert changed["unique_saved"] == 0 and changed["files"][0]["result"]["comparison"] == "source-changed", changed
+        note("android-metadata-refusals", unavailable=["malformed", "missing", "inconsistent"],
+             mutation_rejected=["one nanosecond", "same size and mtime with changed SHA-256", "during pull"])
+        set_online(sim_state, True, transport_id=transport)
+
         # Two active Mac tabs, both pumping partial bytes. Ctrl+C on one tab
         # cannot cancel the other or a queued scan. Both tabs use the same
         # exact phone filename but distinct destination directories.
@@ -429,7 +555,6 @@ def main() -> int:
         one_dir.mkdir(); two_dir.mkdir()
         tab_b = req("POST", "/api/mac-adb/new", {"generation": generation, "authorized": True})["id"]
         tab_c = req("POST", "/api/mac-adb/new", {"generation": generation, "authorized": True})["id"]
-        transport = json.loads(sim_state.read_text())["transport_id"]
         set_online(sim_state, True, transport_id=transport, hold_file="large-video.mp4")
 
         def mac_review(tab_id, directory):

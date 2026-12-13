@@ -64,8 +64,9 @@ async function readyJob(f, id) {
   return until(async () => (await f.request("/api/transfers?id=" + id)).json,
     job => job && ["complete", "failed", "partial", "interrupted", "cancelled"].includes(job.state), "durable outcome");
 }
-async function recentJob(f, type) {
-  return until(async () => (await f.request("/api/transfers?compact=1")).json.transfers.find(job => job.scope.mode === type), Boolean, type + " job");
+async function recentJob(f, type, exclude = null) {
+  return until(async () => (await f.request("/api/transfers?compact=1")).json.transfers.find(job =>
+    job.scope.mode === type), job => job && job.id !== exclude, type + " job");
 }
 async function macLine(p, input, line) {
   const field = p.getByRole("textbox", { name: input, exact: true });
@@ -183,7 +184,7 @@ async function recordWalkthrough(browser, base, current, width) {
     await right.getByRole("searchbox", { name: "Filter this list" }).fill("tape");
     await until(() => right.locator(".catalog-row").count(), count => count === 1, "filtered selected page");
     await text(right, ".catalog-summary", "2 files selected");
-    assert(!current.adbLog().slice(navCalls).some(line => /scope-v1|[" ]find /.test(line)));
+    assert(!current.adbLog().slice(navCalls).some(line => /scope-v[12]|[" ]find /.test(line)));
     await both("Terminal");
     await both("Power");
     await Promise.all([shell(left, true), shell(right, true)]);
@@ -548,7 +549,7 @@ async function validateMac(f) {
   f.set({ metadata_delay: 8 });
   const offset = f.adbLog().length;
   const checking = f.request("/api/mac-adb/command", { generation, tab: tabs[0], request, command: pull });
-  await until(() => f.adbLog().slice(offset).some(line => line.includes("scope-v1")), Boolean, "active Mac metadata probe");
+  await until(() => f.adbLog().slice(offset).some(line => line.includes("scope-v2")), Boolean, "active Mac metadata probe");
   const interrupted = await f.request("/api/mac-adb/interrupt", { generation, tab: tabs[0], request });
   assert.equal(interrupted.json.ok, true);
   assert.equal((await checking).code, 409);
@@ -558,6 +559,54 @@ async function validateMac(f) {
   assert.equal((await f.request("/api/mac-adb/close", { generation, tab: tabs[0] })).code, 200);
   assert.equal((await confirm(0, "y", newReview.review)).code, 409);
   note("Mac confirmation token is consumed once, isolated by tab and rejected by legacy admission");
+}
+
+async function validateMetadataCopy(browser, f) {
+  const page = await openPage(browser, f, 1280, 800);
+  const folder = "Metadata compatibility", name = "unchanged.mp4";
+  const source = show(f, folder + "/" + name);
+  const bytes = Buffer.alloc(23131228, "synthetic metadata fixture\n");
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, bytes);
+  execFileSync("python3", ["-c", "import os,sys; os.utime(sys.argv[1], ns=(0,1797095959775999947))", source]);
+  const stamp = "2026-12-12 22:49:19.775999947 +0530";
+  const [priorCase, priorMac] = await Promise.all([recentJob(f, "case"), recentJob(f, "mac")]);
+  f.set({ metadata_shell: true });
+  function verify(job) {
+    assert.equal(job.state, "complete");
+    assert.equal(job.unique_saved, 1);
+    const [file] = job.files;
+    assert.equal(file.modified, stamp);
+    assert.equal(file.review_sha256, null);
+    assert.equal(file.result.comparison, "locally-verified");
+    assert.equal(file.result.receipt.size, bytes.length);
+    assert.equal(file.result.receipt.sha256, digest(bytes));
+    assert.deepEqual(fs.readFileSync(path.join(job.scope.destination, file.result.local_rel)), bytes);
+  }
+  try {
+    await stepCategories(page, true, /Videos/);
+    await click(page, "Primary storage");
+    await click(page, folder);
+    await ctrl(page, "Select " + name).check();
+    await click(page, "Review selection");
+    await heading(page, "From your phone");
+    await approveCase(page);
+    verify(await readyJob(f, (await recentJob(f, "case", priorCase.id)).id));
+    await heading(page, "Copy complete");
+    await click(page, "Terminal");
+    await click(page, "Power");
+    await openMac(page, true);
+    await macPrompt(page, 'pull "/sdcard/' + folder + '/' + name + '" "' + f.info.mac + '/"');
+    await macAnswer(page, "yes");
+    await transcript(page, "Receipt recorded in Transfers.");
+    verify(await readyJob(f, (await recentJob(f, "mac", priorMac.id)).id));
+    note("Basic and inline Mac ADB saved the unchanged Android metadata fixture", {
+      size: bytes.length, modified: stamp, sha256: digest(bytes),
+    });
+  } finally {
+    f.set({ metadata_shell: false });
+    await page.close();
+  }
 }
 
 async function auditRecovery(browser, base, current) {
@@ -625,6 +674,7 @@ async function auditRecovery(browser, base, current) {
       if (width === 1280) {
         await validateCatalog(current);
         await validateMac(current);
+        await validateMetadataCopy(browser, current);
         await auditRecovery(browser, base, current);
         await auditCompact(browser, base, current);
       }
