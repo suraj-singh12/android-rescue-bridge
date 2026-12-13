@@ -89,9 +89,11 @@ The runner starts the real application with a disposable authorized simulator an
 
 For issue #47, compare the two actual application checkouts with the same stateful fixtures. The issue runner uses the existing PTY timing and screenshot helpers. It requires Node, Playwright, Chromium and FFmpeg for evidence capture. See [the qualification steps](TESTING.md#issue-47-qualification).
 
-From `android-rescue-local`, use an environment with Node, Playwright, Chromium and FFmpeg available separately from the application. Unpack the approved R3.1 archive and run:
+Use the original R3.1 implementation for the approved design-reference walkthrough. Install Node, Playwright, Chromium and FFmpeg separately from the application. Unpack the approved reference archive and run:
 
 ```bash
+git worktree add --detach /tmp/rescue-r31-accepted bb7a8ce39b04741e6a9559e976945b33cdfd1e3b
+cd /tmp/rescue-r31-accepted/android-rescue-local
 node scripts/run_workspace_browser.cjs /path/to/Android-Rescue-Local-R3.1/index.html /tmp/rescue-workspace-review
 ```
 

@@ -20,10 +20,10 @@ async function newest(device, mode, previous = null) {
     .find(row => row.scope.mode === mode), job => job && job.id !== previous, mode + " was admitted");
 }
 
-async function completed(device, id, sources) {
+async function completed(device, id, sources, state = "complete") {
   const job = await until(async () => (await device.request("/api/transfers?id=" + id)).json,
     value => ["complete", "failed", "partial"].includes(value.state), "durable copy result", 30000);
-  assert.equal(job.state, "complete", JSON.stringify(job));
+  assert.equal(job.state, state, JSON.stringify(job));
   assert.equal(job.unique_saved, sources.size);
   for (const row of job.files) {
     const bytes = sources.get(row.path);
@@ -163,6 +163,40 @@ async function checkMac(page, device, large, bytes) {
   await transcript.filter({ hasText: "Receipt recorded in Transfers." }).waitFor();
 }
 
+async function checkPartialCoverage(browser, device, small) {
+  device.set({ extra_storage: ["CAFE-00FF"] });
+  const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+  try {
+    await page.goto(device.info.url + "/?token=" + device.info.token);
+    await click(page, "Rescue");
+    await click(page, "Quick Rescue");
+    await page.getByRole("checkbox", { name: /Audio/ }).check();
+    await click(page, "Discover files");
+    await click(page, "Primary storage");
+    await click(page, "Music");
+    await click(page, "Alpha");
+    await checkbox(page, "Select Track 00.mp3").check();
+    await click(page, "Review selection");
+    await page.getByRole("heading", { name: "From your phone" }).waitFor();
+    assert(await button(page, "Start copy").isDisabled());
+    const start = await page.evaluate(() => ({ review: review.review, generation: review.generation }));
+    assert.equal((await device.request("/api/transfers/start", start)).code, 400);
+    const coverage = page.getByRole("checkbox", { name: /accept the incomplete scan/ });
+    await coverage.check();
+    assert(await button(page, "Start copy").isEnabled());
+    const previous = await newest(device, "case");
+    const request = page.waitForRequest(request => new URL(request.url()).pathname === "/api/transfers/start");
+    await click(page, "Start copy");
+    const payload = (await request).postDataJSON();
+    assert.equal(payload.accept_partial, true);
+    assert(!Object.hasOwn(payload, "acknowledged"));
+    const job = await newest(device, "case", previous.id);
+    await completed(device, job.id, new Map([[canonical(small), Buffer.from("fixture 0")]]), "partial");
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   fs.mkdirSync(output, { recursive: true });
   let device, browser;
@@ -189,6 +223,7 @@ async function checkMac(page, device, large, bytes) {
     await completed(device, (await newest(device, "case")).id,
       new Map([[canonical(large), largeBytes], [canonical(small), Buffer.from("fixture 0")]]));
     await checkMac(page, device, large, largeBytes);
+    await checkPartialCoverage(browser, device, small);
     assert.deepEqual(errors, []);
     const evidence = { chromium: browser.version(), platform: process.platform, arch: process.arch,
       source: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),

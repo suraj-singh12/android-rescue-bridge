@@ -217,7 +217,9 @@ async function recordWalkthrough(browser, base, current, width) {
     assert.equal((await current.request("/api/transfers/start", {
       generation: reviewed.generation, review: reviewed.review, acknowledged: true,
     })).code, 409);
-    assert(await right.getByRole("button", { name: "Start copy", exact: true }).isDisabled());
+    const legacyPermission = right.getByRole("checkbox", { name: /permission to copy these files/ });
+    assert.equal(await right.getByRole("button", { name: "Start copy", exact: true }).isDisabled(),
+      await legacyPermission.isVisible());
     for (const f of [base, current]) f.set({ hold_file: "Tape.OGG" });
     await Promise.all([approveCase(left), approveCase(right)]);
     const [lJob, rJob] = await Promise.all([recentJob(base, "case"), recentJob(current, "case")]);

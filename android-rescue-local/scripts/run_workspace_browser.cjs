@@ -107,8 +107,7 @@ async function command(page, text, kind = "Phone Shell") {
   await prompt(page, kind).press("Enter");
 }
 async function accept(page) {
-  const legacyPermission = page.getByRole("checkbox", { name: /permission to copy these files/ });
-  if (await legacyPermission.isVisible()) await legacyPermission.check();
+  await page.getByRole("checkbox", { name: /permission to copy these files/ }).check();
   await button(page, "Start copy").click();
 }
 async function appReview(page, count) {
@@ -256,8 +255,7 @@ async function runWidth(browser, width) {
     if (width === 1280 && process.env.RECORD_WORKSPACE !== "0") finishRecording = recordComparison(left, app, evidence, width);
     await appReview(app, 2); await referenceReview(left);
     await snapshot("06-review");
-    const legacyPermission = app.getByRole("checkbox", { name: /permission to copy these files/ });
-    if (await legacyPermission.isVisible()) await legacyPermission.check();
+    await app.getByRole("checkbox", { name: /permission to copy these files/ }).check();
     await button(app, "Change destination").click();
     await app.getByLabel("Mac output folder", { exact: true }).fill(path.dirname(cfg.mac) + "/Reviewed to Mac");
     await button(app, "Review new destination").click();
