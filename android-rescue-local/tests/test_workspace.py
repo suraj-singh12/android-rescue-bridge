@@ -3,6 +3,7 @@ import unittest
 
 from rescue_app.storage import StorageService, parent_within
 from rescue_app.web_ui import INDEX_HTML
+from rescue_app.webapp import bind_workspace
 
 
 class FakeAdb:
@@ -26,6 +27,16 @@ class FakeAdb:
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_workspaces_hold_distinct_loopback_ports(self):
+        with bind_workspace() as first, bind_workspace() as second:
+            self.assertEqual(first.server_address[0], "127.0.0.1")
+            self.assertEqual(second.server_address[0], "127.0.0.1")
+            self.assertGreater(first.server_address[1], 0)
+            self.assertGreater(second.server_address[1], 0)
+            self.assertNotEqual(first.server_address[1], second.server_address[1])
+            self.assertEqual(first.socket.getsockname(), first.server_address)
+            self.assertEqual(second.socket.getsockname(), second.server_address)
+
     def service(self, paths):
         svc = object.__new__(StorageService)
         svc.adb = FakeAdb(paths)
