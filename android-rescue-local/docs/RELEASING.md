@@ -13,18 +13,18 @@ Keep release fixes on issue branches through `dev`, review them, then promote th
 
 ## Versions and notes
 
-The product version in `rescue_app/__init__.py` supplies the bundle, artifact names, provenance and expected tag. The first planned version is 3.0.0, the former bundle identifier. There were no Local release tags or GitHub Releases at the consolidation baseline. The compatibility CLI retains its independent `2.1.1` engine identifier for scripts and legacy case metadata. Its compatibility behavior is tested separately from product release versioning.
+The product version in `rescue_app/__init__.py` supplies the bundle, artifact names, provenance and expected tag. The first published Local release is [v3.0.0](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0), from stable commit `e83bd3d15c28876ac147f660d211c7975076b980`. The compatibility CLI retains its independent `2.1.1` engine identifier for scripts and legacy case metadata. Its compatibility behavior is tested separately from product release versioning.
 
 Use [Semantic Versioning](https://semver.org/) for stable product releases. Increment patch for compatible fixes, minor for compatible functionality and major for breaking public behavior or case/API contracts. Keep the numeric components within the macOS bundle fields (four, two, two digits) with no leading zeros. Integrate version changes through `dev` and stable promotion. Maintain `Unreleased` notes during development, then move the release changes into an exact `## X.Y.Z` heading in [CHANGELOG.md](CHANGELOG.md). Describe operator impact and migrations. The build uses that section for release notes and adds the SHA and installation prerequisites.
 
 ## Repository settings for the owner
 
-At the 2026-12-13 audit, GitHub's branch summary reported `dev` and `main` as unprotected. No repository rulesets or deployment environments were visible. The integration credential received HTTP 403 for detailed classic protection settings. Configure these controls in GitHub before promotion/publication and verify them with owner access.
+The owner configured branch and tag rulesets and the protected `production-release` environment before v3.0.0. Verify these controls in GitHub before each promotion and publication.
 
 - Require PR review, resolution of conversations and up-to-date passing checks on `dev`, `main` and applicable `release-*` branches. Require owner approval on stable promotion. Restrict direct writes, deletions and force pushes, including bypass authority. Keep permissions for the owner to create the exact release branch.
 - Require **Android Rescue Local checks**, **Android Rescue Local browser and Android shell**, and **Android Rescue Remote syntax checks** from GitHub Actions. The workflow runs on all changes targeting those refs.
 - Restrict mutation of `v*` tags and release publishing to trusted owner-approved automation. Protect workflow-file changes with the same reviewer gates. Enable GitHub immutable releases if available.
-- Create the `production-release` environment, restrict deployments to `main` and configure required reviewer approval. Set its environment variable `RELEASE_PUBLICATION` to `enabled` once the controls are in place. The workflow also requires the repository owner's GitHub account to dispatch from the exact approved main SHA. Configure a separate designated reviewer if enforcing a self-review ban. No publishing secret is needed. Keep PR credentials read-only.
+- Use the `production-release` environment, restrict deployments to `main` and configure required reviewer approval. Set its environment variable `RELEASE_PUBLICATION` to `enabled` once the controls are in place. The workflow also requires the repository owner's GitHub account to dispatch from the exact approved main SHA. Configure a separate designated reviewer if enforcing a self-review ban. No publishing secret is needed. Keep PR credentials read-only.
 - Confirm intended Local distribution terms before wider publication. Vendored xterm.js MIT notices ship in every distribution. The Local tree has no separate project-wide license declaration. Remote has its own license.
 
 ## Qualify without publishing

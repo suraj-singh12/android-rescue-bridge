@@ -12,3 +12,8 @@
 - Diagnostic export redacts device identifiers and network endpoints; pairing secrets are not stored or exported.
 - scrcpy is interactive control and can change the device. Do not describe a session using it as write-blocked.
 - Local SHA-256 verifies acquired output integrity/resume state; it does not prove a live source file was immutable during copying.
+
+
+## Report a security concern
+
+Use [GitHub’s private vulnerability reporting](https://github.com/suraj-singh12/android-rescue-bridge/security/advisories/new) if the repository has enabled it. If unavailable, ask the maintainer for a private reporting channel without posting vulnerability details. Include the version and a minimal reproduction with synthetic data. Keep tokens, device identifiers, case files and personal paths out of public issues.

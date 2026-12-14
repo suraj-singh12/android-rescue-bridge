@@ -20,7 +20,7 @@ This repository contains two independent authorized-device tools. Keep their res
 
 1. Verify the live refs and branch from current `dev`. Develop on the issue branch.
 2. Use one self-contained issue, one issue branch and one reviewed PR to `dev`.
-3. Run the narrowest meaningful tests for the changed area, then the relevant full suite before integration. Documentation-only changes do not need CI changes; still verify links and examples locally.
+3. Run focused checks and the relevant suite before integration. For documentation changes, verify links, sample commands and rendered pages.
 4. Update user, contributor and validation documentation together when behavior changes. Do not duplicate prose across files; link to the authoritative document.
 5. Keep commands copy-pasteable from the directory named in the text. Prefer standard-library Python and existing project utilities.
 

@@ -10,7 +10,6 @@ import os
 import platform
 import plistlib
 import re
-import select
 import shutil
 import signal
 import stat
@@ -22,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from contextlib import suppress
 from pathlib import Path
 
 LOCAL = Path(__file__).resolve().parents[1]
@@ -167,6 +167,53 @@ def extract_checked(archive_file, directory, expected):
             dest.chmod(stat.S_IMODE(mode))
 
 
+LOOPBACK_READY = re.compile(rb"Android Rescue Local: (http://127\.0\.0\.1:[1-9][0-9]{0,4}/\?token=[A-Za-z0-9_-]+)")
+TOKEN_QUERY = re.compile(rb"(token=)[^\s&\"'<>]+", re.IGNORECASE)
+
+
+def await_loopback(process, stdout, timeout=20):
+    deadline = time.monotonic() + timeout
+    remainder = b""
+    while time.monotonic() < deadline:
+        chunk = stdout.read(4096)
+        if chunk:
+            *lines, remainder = (remainder + chunk).split(b"\n")
+            for line in lines:
+                match = LOOPBACK_READY.fullmatch(line.rstrip(b"\r"))
+                if match:
+                    return match[1].decode("ascii")
+                if line.startswith(b"Android Rescue Local:"):
+                    raise ValueError("Invalid loopback readiness announcement")
+            require(len(remainder) <= 8192, "Launcher emitted an oversized startup line")
+        elif process.poll() is not None:
+            raise ValueError(f"Launcher exited with status {process.returncode} before announcing loopback readiness")
+        else:
+            time.sleep(0.02)
+    raise ValueError("Timed out waiting for a complete loopback readiness announcement")
+
+
+def startup_log(path, token):
+    with path.open("rb") as stream:
+        # Include enough lookbehind to redact a token that crosses the output cutoff.
+        stream.seek(max(0, path.stat().st_size - 4608))
+        data = stream.read(4608)
+    data = TOKEN_QUERY.sub(rb"\1[redacted]", data)
+    if token:
+        data = data.replace(token.encode("ascii"), b"[redacted]")
+    return data[-4096:].decode("utf-8", errors="replace").strip() or "(empty)"
+
+
+def stop_launcher(process):
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGINT)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=5)
+
+
 def smoke_launch(launcher, resources, scratch):
     # Isolate the test launcher from the runner's browser, ADB and case state.
     scratch.mkdir()
@@ -182,18 +229,24 @@ def smoke_launch(launcher, resources, scratch):
         "if cmd == 'adb' else which(cmd, *args, **kwargs)\n",
         encoding="utf-8",
     )
-    env = dict(os.environ, PYTHONPATH=str(scratch), PYTHONDONTWRITEBYTECODE="1",
-               RESCUE_SMOKE_PROFILE=str(scratch / "profile"), RESCUE_SMOKE_ADB=str(adb),
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("PYTHON") and key not in {"__PYVENV_LAUNCHER__", "BASH_ENV"}}
+    profile = scratch / "profile"
+    profile.mkdir()
+    env.update(HOME=str(profile), PYTHONPATH=str(scratch), PYTHONDONTWRITEBYTECODE="1",
+               RESCUE_SMOKE_PROFILE=str(profile), RESCUE_SMOKE_ADB=str(adb),
                ANDROID_RESCUE_SIM_ROOT=str(scratch), ANDROID_RESCUE_SIM_SERIAL="PACKAGE-SMOKE")
-    with (scratch / "launcher.log").open("wb") as errors, subprocess.Popen(
-            [launcher], cwd=scratch, env=env, stdout=subprocess.PIPE, stderr=errors,
-            start_new_session=True) as process:
+    stdout_path, stderr_path = scratch / "stdout.log", scratch / "stderr.log"
+    token = None
+    # Regular files let readiness poll partial output without blocking on a pipe
+    # line or stalling the child when an unread pipe fills.
+    with stdout_path.open("wb") as output, stderr_path.open("wb") as errors, subprocess.Popen(
+            [launcher], cwd=scratch, env=env, stdin=subprocess.DEVNULL,
+            stdout=output, stderr=errors, start_new_session=True) as process:
         try:
-            require(select.select([process.stdout], [], [], 20)[0], "Extracted app start timed out")
-            line = process.stdout.readline().decode()
-            match = re.fullmatch(r"Android Rescue Local: (http://127\.0\.0\.1:[0-9]+/\?token=[\w-]+)\n", line)
-            require(match, "Extracted app did not start on loopback")
-            url = match[1]
+            with stdout_path.open("rb", buffering=0) as stdout:
+                url = await_loopback(process, stdout)
+            token = url.split("token=", 1)[1]
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(url, timeout=15) as response:
                 page = response.read().decode()
@@ -208,13 +261,18 @@ def smoke_launch(launcher, resources, scratch):
                 require(exc.code == 403, "Expected token enforcement on the extracted app")
             else:
                 raise ValueError("Extracted app accepted an unauthenticated API call")
+        except (OSError, ValueError, OverflowError) as exc:
+            # HTTP and launcher errors can include the full readiness URL.
+            detail = TOKEN_QUERY.sub(rb"\1[redacted]", str(exc).encode("utf-8"))
+            if token:
+                detail = detail.replace(token.encode("ascii"), b"[redacted]")
+            raise ValueError(
+                f"{launcher.name}: {detail.decode('utf-8', errors='replace')}\n"
+                f"stdout: {startup_log(stdout_path, token)}\n"
+                f"stderr: {startup_log(stderr_path, token)}"
+            ) from None
         finally:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGINT)
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
+            stop_launcher(process)
 
 
 def verify(args):

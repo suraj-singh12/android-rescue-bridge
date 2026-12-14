@@ -1,6 +1,6 @@
-# Android Rescue Local for macOS
+# Android Rescue Local compatibility CLI
 
-The operator workspace and compatibility acquisition engine are developed together. `android_rescue.py --version` still reports engine compatibility version `2.1.1`; the versioned workspace is the current operator experience. [Version policy](docs/RELEASING.md#versions-and-notes)
+For the current browser workspace, start with the [operator guide](docs/USER_GUIDE.md). This reference primarily covers the compatibility CLI and its case format. `android_rescue.py --version` still reports engine compatibility version `2.1.1`; the versioned workspace is the current operator experience. [Version policy](docs/RELEASING.md#versions-and-notes)
 
 For implementation details and limitations, see [ARCHITECTURE.md](ARCHITECTURE.md). Contributors should read [AGENTS.md](AGENTS.md).
 

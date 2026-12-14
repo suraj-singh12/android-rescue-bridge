@@ -26,6 +26,10 @@ Open **Rescue** in Basic and inspect discovery state.
 
 ## 2. Basic workspace
 
+![Quick Rescue category choices in Android Rescue Local.](images/quick-rescue.webp)
+
+*Quick Rescue category choices in v3.0.0, using synthetic device data.*
+
 Basic has **Rescue**, **Files** and **Transfers**. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
 
 In **Rescue → Quick Rescue**, choose categories and select **Discover files**. Audio includes music and recordings. Downloads includes every file type in the supported download folders. App media includes every file type in Android/media and the supported shared app folders. The live scan shows the location, entries checked, matches and known bytes. Use **Cancel discovery** to stop it.
@@ -60,6 +64,10 @@ Open **Tools → Operations** to monitor independent work.
 - Closing the workspace browser does not by itself prove a subprocess stopped. Use operation state and process cleanup evidence.
 
 ## 6. Terminal
+
+![The Power workspace shows an active Phone Shell and the result of listing the synthetic Documents folder.](images/phone-shell.webp)
+
+*Phone Shell in Power mode, connected to the synthetic ADB fixture.*
 
 Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or down, or press Up/Down while the handle has focus. Power uses the same tabs in a full-window terminal.
 

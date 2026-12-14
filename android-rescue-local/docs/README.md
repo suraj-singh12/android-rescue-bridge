@@ -1,6 +1,12 @@
 # Android Rescue Local documentation
 
-Start with [Installation](INSTALLATION.md), the [Operator guide for Rescue, Files and Transfers](USER_GUIDE.md) and the [Security model](SECURITY.md).
+## Start here
+
+- **Install and use Local.** Choose a release archive in [Installation](INSTALLATION.md), then open the [Operator guide](USER_GUIDE.md).
+- **Understand a recovery result.** Read [Transfer integrity](TRANSFER_INTEGRITY.md) and [Source verification](SOURCE_VERIFICATION.md) for receipt meanings, limits and resume behavior.
+- **Develop or review a change.** Start with [Architecture](../ARCHITECTURE.md), [Development](DEVELOPMENT.md), [Contributing](CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md).
+
+## Reference
 
 | Topic | Authoritative references |
 | --- | --- |
@@ -8,8 +14,13 @@ Start with [Installation](INSTALLATION.md), the [Operator guide for Rescue, File
 | Device and storage | [Connection](CONNECTION.md), [Storage operations](STORAGE_OPERATIONS.md) |
 | Transfers | [Reviewed transfers and recovery](TRANSFER_INTEGRITY.md), [Source verification](SOURCE_VERIFICATION.md) |
 | Terminals and advanced work | [Operations and terminal](OPERATIONS_TERMINAL.md), [xterm.js provenance](TERMINAL_DEPENDENCIES.md), [Advanced operations](ADVANCED_OPERATIONS.md) |
+| Security and privacy | [Security model and reporting](SECURITY.md) |
 | Troubleshooting | [Operator recovery](TROUBLESHOOTING.md) |
-| Engineering | [Development](DEVELOPMENT.md), [Contributing](CONTRIBUTING.md), [Implementation audit](IMPLEMENTATION_AUDIT.md) |
+| Engineering evidence | [Implementation audit](IMPLEMENTATION_AUDIT.md) |
 | Qualification | [Testing](TESTING.md), [Stateful simulation](STATEFUL_SIMULATION.md), [Performance evidence](PERFORMANCE.md) |
 | Release | [Branch and release policy](RELEASING.md), [Changelog](CHANGELOG.md) |
-| Historical audits | [M0 baseline](M0_BASELINE_AUDIT.md), [Documentation audit](DOCUMENTATION_AUDIT.md) |
+
+
+## Historical evidence
+
+The [M0 baseline](M0_BASELINE_AUDIT.md), [documentation audit](DOCUMENTATION_AUDIT.md), and [programme tracker](../../docs/programme/PROGRAMME_TRACKER.md) preserve earlier checkpoints. Consult the [testing guide](TESTING.md) for current evidence and its limits.
