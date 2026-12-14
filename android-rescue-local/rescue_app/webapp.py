@@ -706,23 +706,17 @@ class Handler(BaseHTTPRequestHandler):
             self.error(exc)
 
 
-def find_port(start=8765):
-    import socket
-    for port in range(start, start + 50):
-        with socket.socket() as sock:
-            try:
-                sock.bind(("127.0.0.1", port))
-                return port
-            except OSError:
-                continue
-    raise RuntimeError("No local port available")
+def bind_workspace() -> ThreadingHTTPServer:
+    # Ask the kernel to assign an available port to the socket that serves
+    # requests, so no other process can claim it after a separate probe.
+    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
 
 def main() -> int:
     token = secrets.token_urlsafe(24)
     app = RescueServer()
-    port = find_port()
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = bind_workspace()
+    port = httpd.server_address[1]
     httpd.app = app  # type: ignore[attr-defined]
     httpd.token = token  # type: ignore[attr-defined]
     url = f"http://127.0.0.1:{port}/?token={token}"
