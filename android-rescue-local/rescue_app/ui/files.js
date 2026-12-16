@@ -50,7 +50,7 @@ function filesView() {
     ${button("Go to Rescue", "connect-view", { style: "primary", tail: "arrow" })}</div>`;
   return `<div class="page browse-page">
     <div class="browse-intro">${intro("Files", "Shared storage on your verified phone")}
-      ${actions(button("Go to path", "go-path", { glyph: "search" }),
+      ${actions(button("Send to phone", "send"), button("Go to path", "go-path", { glyph: "search" }),
         button("Copy to Mac", "copy-menu", { glyph: "download", tail: "down" }))}</div>
     ${step === "selected" ? selectedItems(d) : folderBrowser(d)}
   </div>`;

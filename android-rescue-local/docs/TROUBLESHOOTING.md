@@ -15,3 +15,7 @@ For persistent failures, export redacted diagnostics before sharing.
 ## Pairing handshake and discovery
 
 A protocol fault alone does not establish a cause. Open a fresh Android pairing dialog, enter its temporary endpoint and code, then use the main Wireless debugging connection port. After a timeout, confirm the local network and update platform-tools. For permission errors on macOS, check Privacy & Security → Local Network for the launching application. When discovery is unavailable, enter the current connection address manually. Choose a transport explicitly when the same verified phone appears on USB and Wi-Fi.
+
+## Sending or installing
+
+For a destination conflict, choose another existing shared folder. Check phone and Mac free space. If Android denies a write, try Download. For a package conflict, leave the existing app intact. Use a compatible signed APK or a complete matching split set and follow native security prompts. After a timeout inspect the phone before retrying. See [outbound results and limitations](OUTBOUND.md).

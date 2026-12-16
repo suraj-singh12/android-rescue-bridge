@@ -839,3 +839,8 @@ dialog.tools-dialog[open] {
   dialog.wide-dialog { width: calc(100% - 24px); }
   .tools-panel .tools-fields { grid-template-columns: minmax(0, 120px) minmax(0, 1fr); }
 }
+
+#local-paths { width: 100%; padding: 10px; font: inherit; resize: vertical; border: 1px solid var(--line); border-radius: 8px; }
+#phone-folders { max-height: 150px; overflow: auto; }
+#phone-folders .button { justify-content: start; overflow-wrap: anywhere; white-space: normal; }
+.reviewed-scope li { overflow-wrap: anywhere; }

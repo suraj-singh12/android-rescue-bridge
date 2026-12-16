@@ -304,6 +304,7 @@ async function checkPartialCoverage(browser, device, small) {
     await checkMac(page, device, large, largeBytes);
     await checkPartialCoverage(browser, device, small);
     await require("./check_tools.cjs")(browser, output);
+    await require("./check_outbound.cjs")(browser, output);
     assert.deepEqual(errors, []);
     const evidence = { chromium: browser.version(), platform: process.platform, arch: process.arch,
       source: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),

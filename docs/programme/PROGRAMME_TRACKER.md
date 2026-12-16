@@ -75,6 +75,6 @@ Evidence will be organized under `evidence/` in the final delivery archive rathe
 
 Not ready. Programme is at M0.
 
-## Deferred Local milestone after owner acceptance of #63
+## Local workbench follow-up
 
-Send to phone and Install APKs require a separate milestone and owner-approved write workflows.
+The owner authorized corrective integration and stable promotion for #63 through #64, #65 and #66. The separate [Send and Install milestone](../../android-rescue-local/docs/OUTBOUND.md) (#67) targets dev only. Native and physical qualification remains outstanding.

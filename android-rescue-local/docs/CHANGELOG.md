@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added reviewed Send to phone and new-only standalone and split APK installation in the workspace and Mac ADB. Results appear in Activity.
+
 - Added reviewed advanced acquisition, structured Activity results, local case verification and transport-specific Wi-Fi guidance. Removed repeated ownership declarations.
 
 ## 3.0.0

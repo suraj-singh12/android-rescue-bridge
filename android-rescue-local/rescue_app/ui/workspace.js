@@ -226,7 +226,7 @@ function connectionView() {
     status = [model(selectedDevice), selectedDevice.serial, selectedDevice.connection_kind === "wireless" ? "Wi-Fi" : "USB"].join(" · ");
     tone = "green"; art = "ready";
     controls = [button("Quick Rescue", "quick", { style: "primary", tail: "arrow" }),
-      button("Browse files", "navigate", { glyph: "folder", value: "browse" })];
+      button("Browse files", "navigate", { glyph: "folder", value: "browse" }), button("Send to phone", "send")];
     if (usable.length > 1) controls.push(button(usable.some(row => row.related && row.serial !== selectedDevice.serial) ? "Choose a transport" : "Choose another phone", "devices", { style: "text" }));
   } else if (state === "authorization_required") {
     title = "Approve connection on your phone";
@@ -380,6 +380,7 @@ async function pollTransfers() {
   try {
     const { transfers: rows } = await api("/api/transfers?compact=1");
     const signature = JSON.stringify(rows);
+    if ([...tabs.values()].some(tab => tab.outbound)) updateOutboundTabs().catch(fail);
     if (transferSignature === signature) return;
     transferSignature = signature;
     transfers = rows;

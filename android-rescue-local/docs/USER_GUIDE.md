@@ -76,6 +76,8 @@ Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or 
 - An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
 - Choose **New tab → Mac ADB** and type `yes` to open the tab. Try `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. The tab shows the exact source, size and destination filename. At **Proceed with copy? [y/N]**, type `y` or `yes` to copy, or press Enter or type `no` to cancel. Use `help` for the syntax and `exit` to end the session. Ctrl+C stops checking, cancels pending approval or interrupts that tab’s copy. The tab shows the saved path and the available integrity evidence, and the result is recorded in Transfers.
 
+See [Send to phone and Install apps](OUTBOUND.md) for reviewed Mac-to-phone actions and inline Terminal examples.
+
 Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer contract](TRANSFER_INTEGRITY.md).
 
 ## 7. Rescue History

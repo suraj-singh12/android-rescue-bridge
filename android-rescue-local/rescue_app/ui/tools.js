@@ -52,7 +52,7 @@ function panel(title, description, kind, body, footer = "") {
       top: dlg.querySelector(".dialog-body").scrollTop });
   }
   const parent = panelTrail.at(-1);
-  const back = parent ? button(kind === "advanced-review" && parent.kind === "advanced-flow" ?
+  const back = parent ? button(kind === "advanced-review" && ["advanced-flow", "outbound"].includes(parent.kind) ?
     "Edit selection" : parent.title, "panel-back", { glyph: "chevron", style: "text panel-back" }) :
     kind === "activity" ? button("Tools", "tools", { glyph: "chevron", style: "text panel-back" }) :
     kind === "activity-result" ? button("Activity", "operations", { glyph: "chevron", style: "text panel-back" }) : "";
@@ -97,6 +97,7 @@ let caseRows = [], historyPath = "";
 function toolMenu() {
   panel("Tools", "", "tools", `<div class="tools-menu">
     ${[["advanced", "Advanced acquisition", "layers"], ["operations", "Activity", "download"],
+      ["install", "Install apps", "layers"],
       ["cases", "Rescue History", "history"], ["connection-help", "Connection help", "phone"],
       ["diagnostics", "Diagnostics", "file"], ["settings", "Settings", "tools"]]
       .map(([key, title, glyph]) => button(title, key, { glyph, tail: "chevron" })).join("")}</div>`);
@@ -232,6 +233,7 @@ function renderAdvanced() {
 }
 
 function showAdvancedReview(review, retry = false) {
+  if (review.selection) return outboundReview(review);
   const id = review.action;
   const [title, , , label] = advanced[id];
   panel(title, retry ? "Confirm the original scope for another attempt." : "Confirm this operation and its exact destination.",
@@ -249,8 +251,8 @@ function activityProgress(op) {
   const label = op.kind === "scrcpy" ? (op.state === "preparing" ? "Waiting for a video frame" : "Phone screen displayed") :
     phase || (op.kind === "bugreport" ? "Waiting for Android to finish the report" : "Working");
   if (op.kind === "scrcpy" && op.state === "running") return `<p class="dialog-note">${label}</p>`;
-  const aggregate = op.kind === "auto" && op.result?.total_categories ?
-    `${op.result.completed_categories} of ${op.result.total_categories} data categories finished · ` : "";
+  const aggregate = ["auto", "send", "install"].includes(op.kind) && op.result?.total_categories ?
+    `${op.result.completed_categories} of ${op.result.total_categories} items finished · ` : "";
   return `<div class="tools-progress"><span>${aggregate}${escape(label)}${Number.isFinite(percent) ? " · " + number.format(percent) + "%" : ""}</span>
     <progress aria-label="${escape(label)}"${Number.isFinite(percent) ? ` value="${percent}" max="100"` : ""}></progress></div>`;
 }
@@ -310,6 +312,7 @@ function resultBody(op) {
   return `<div class="tools-entry-heading"><h3>${escape(op.description)}</h3>${statePill(op.state)}</div>
     ${information({ ...(op.device ? { Phone: op.device } : {}), ...(op.destination ? { Destination: op.destination } : {}),
       ...(result.artifact_count !== undefined && op.kind !== "hash" ? { "Saved files": String(result.artifact_count) } : {}) })}
+    ${op.phone ? information({ Destination: op.phone }) : ""}
     ${storageNote}${emptyData}
     ${op.error || result.detail ? notice("Activity status", op.error || result.detail, "warning") : ""}
     ${activityProgress(op)}
@@ -317,9 +320,10 @@ function resultBody(op) {
       `<h3>${escape(acquisitionChoices[category])}</h3>` : ""}
       <ul class="tools-list">${rows.filter(row => row.category === category).map(row => resultRow(op, row)).join("")}</ul></section>`).join("")}
     ${!rows.length && !activeStates.has(op.state) && !op.error && op.kind !== "scrcpy" ? '<p class="dialog-note">No structured results are available for this activity.</p>' : ""}
-    ${actions(activeStates.has(op.state) ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id }) : "",
+    <div class="tools-actions">${actions(activeStates.has(op.state) ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id }) : "",
       connection.finder && result.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id }) : "",
-      op.kind === "hash" && rows.length ? button("Download verification report", "download-verification", { value: op.id }) : "")}
+      op.phone && ready() && op.connection_generation === generation() ? button("Open phone folder", "sent-folder", { value: op.phone }) : "",
+      op.kind === "hash" && rows.length ? button("Download verification report", "download-verification", { value: op.id }) : "")}</div>
     <details data-keep-open="technical-output" class="tool-technical"><summary>Technical details</summary>
     <pre class="operation-output">${escape(op.output_tail || "No process output was recorded.")}</pre></details>`;
 }
@@ -495,8 +499,8 @@ $("dialog").addEventListener("change", ({ target }) => {
   } else if (target.name === "case" && modal === "advanced-flow") updateAdvancedReview();
 });
 
-const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions };
-const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms };
+const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions, ...outboundActions };
+const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms, outbound: reviewOutbound };
 function actionFor(action) { return appActions[action]; }
 $("brand-mark").innerHTML = icon("rescue");
 render();
