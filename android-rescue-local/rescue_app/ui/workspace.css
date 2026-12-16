@@ -754,3 +754,84 @@ dialog[data-kind="report"] .dialog-body { min-height: 0; overflow: auto; overscr
   .dock-open .active-strip { min-height: 35px; padding-block: 2px; }
   .dock-open .active-strip .button { min-height: 30px; padding-block: 3px; }
 }
+
+/* Tools panels share the workspace's dialog, form and status controls. */
+dialog[open]:is([data-kind="tools"], [data-kind^="advanced"], [data-kind^="activity"],
+  [data-kind^="wireless"], [data-kind="cases"], [data-kind="case-report"],
+  [data-kind="settings"], [data-kind="diagnostics"], [data-kind="connection-help"]) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 32px);
+}
+dialog:is([data-kind="tools"], [data-kind^="advanced"], [data-kind^="activity"],
+  [data-kind^="wireless"], [data-kind="cases"], [data-kind="case-report"],
+  [data-kind="settings"], [data-kind="diagnostics"], [data-kind="connection-help"]) .dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px;
+}
+.dialog-header { flex: none; }
+.tools-panel, .tools-form, .tools-list, .tools-results { display: grid; gap: 12px; min-width: 0; }
+.tools-panel :is(h3, p), .tool-row :is(strong, small) { margin: 0; }
+.tools-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+.tools-menu > .button { justify-content: start; min-height: 48px; }
+.tools-menu > .button > .icon:last-child { margin-left: auto; }
+.tools-list { padding: 0; margin: 0; list-style: none; }
+.tool-row { padding: 11px 13px; }
+.tool-row small, .tool-choice small, .tool-app-detail { display: block; margin-top: 3px; color: var(--muted); }
+.tools-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.tools-panel select {
+  min-height: 39px;
+  border: 1px solid #c6d5c8;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 6px 9px;
+}
+.tools-selection, .tools-entry-heading, .saved-artifact, .tools-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.tools-selection p, .tools-entry p, .tool-result p, .tools-progress { color: var(--muted); font-size: 13px; }
+.tools-inventory { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; }
+.tools-inventory .tools-list { gap: 0; }
+.tool-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.tool-app:last-child { border-bottom: 0; }
+.tool-app-detail { padding: 0 8px 8px 30px; grid-column: 1 / -1; overflow-wrap: anywhere; }
+.tool-choice { display: flex; align-items: start; gap: 9px; padding: 8px; min-width: 0; overflow-wrap: anywhere; }
+.tool-choice input { flex: none; margin-top: 3px; accent-color: var(--accent); }
+.tool-choices > .tool-choice { border-bottom: 1px solid var(--line); }
+.tools-entry, .tool-result { display: grid; gap: 7px; border-bottom: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+.tools-entry:first-child, .tool-result:first-child { padding-top: 0; }
+.tools-entry:last-child, .tool-result:last-child { border-bottom: 0; }
+.tools-entry-heading h3, .tools-panel h3 { font-size: 15px; }
+.tools-fields { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 7px 14px; margin: 0; font-size: 13px; }
+.tools-fields dt { color: var(--muted); }
+.tools-fields dd { margin: 0; overflow-wrap: anywhere; }
+.tools-progress { display: grid; gap: 4px; }
+.tools-progress progress { width: min(100%, 360px); height: 8px; accent-color: var(--accent); }
+.reviewed-scope ul { max-height: 165px; overflow: auto; overflow-wrap: anywhere; padding-left: 22px; margin: 6px 0; }
+.tools-actions { margin-top: 6px; }
+.tools-panel .operation-output { max-height: 52vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.tools-panel .tool-technical { padding-top: 8px; border-top: 1px solid var(--line); }
+.tools-panel .tool-technical summary { cursor: pointer; margin-bottom: 6px; }
+.saved-path, .saved-artifact code { overflow-wrap: anywhere; min-width: 0; }
+.phone-transports { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.device-options button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (max-height: 680px) {
+  .tools-inventory { max-height: 170px; }
+}
+@media (max-width: 680px) {
+  dialog.wide-dialog { width: calc(100% - 24px); }
+  .tools-panel .tools-fields { grid-template-columns: minmax(0, 120px) minmax(0, 1fr); }
+}

@@ -47,9 +47,9 @@ class WorkspaceTests(unittest.TestCase):
     def test_embedded_workspace_contains_required_operator_surfaces(self):
         for text in ("Basic", "Power", "Quick Rescue", "Files", "Transfers", "Select all visible items",
                      "Advanced acquisition", "Rescue History", "Diagnostics", "Export redacted diagnostics",
-                     "const TOKEN=__RESCUE_TOKEN__", "I own this device or have explicit authorization"):
+                     "const TOKEN=__RESCUE_TOKEN__", "Activity", "/api/advanced/start", "Reviewed scope"):
             self.assertIn(text, INDEX_HTML)
-        for text in ("https://cdn", "Prototype controls", "loadPreset", "simulated destination"):
+        for text in ("I own this device", "I own this phone", "https://cdn", "Prototype controls", "loadPreset", "simulated destination"):
             self.assertNotIn(text, INDEX_HTML)
 
     def test_incremental_scan_reports_batches_and_completion(self):
@@ -158,7 +158,9 @@ class WorkspaceTests(unittest.TestCase):
         source = Path(webapp.__file__).read_text(encoding="utf-8")
         self.assertIn('path == "/api/terminal/search"', source)
         self.assertIn('host_name not in {"127.0.0.1", "localhost", "::1"}', source)
-        self.assertIn('json.loads(line[6:].strip())', source)
+        self.assertNotIn('line.startswith("Case: ")', source)
+        self.assertIn('self.app.activity(', source)
+        self.assertIn('app.advanced.start(data)', source)
 
     def test_operator_errors_are_humanized_and_export_redaction_preserves_time(self):
         from rescue_app.webapp import RescueServer

@@ -116,12 +116,54 @@ class ConnectionTests(unittest.TestCase):
         def pair_success(args, timeout=30, input_text=None):
             calls.append((list(args), input_text))
             if list(args[1:])[:2] == ["pair", "192.0.2.10:37000"]:
-                return cp("Successfully paired\n")
+                return cp("Enter pairing code: Successfully paired to synthetic phone\n")
             return runner(args, timeout=timeout, input_text=input_text)
         manager.runner = pair_success
         self.assertTrue(manager.pair("192.0.2.10:37000", "123456"))
         pair_calls = [c for c in calls if len(c[0]) > 2 and c[0][1] == "pair"]
         self.assertEqual(pair_calls[0][1], "123456\n")
+
+    def test_pair_failure_redacts_and_preserves_active_usb(self):
+        runner = FakeRunner()
+        manager = self.make_manager(runner)
+        self.assertTrue(manager.connect("SERIAL123"))
+        generation = manager.snapshot()["connection_generation"]
+        def fault(args, timeout, input_text):
+            if args[1] == "pair":
+                return cp(stderr="protocol fault " + input_text, rc=1)
+            return runner(args, timeout, input_text)
+        manager.runner = fault
+        code = "234567"
+        self.assertFalse(manager.pair("192.168.1.10:37000", code))
+        self.assertIn("handshake", manager.wireless_detail)
+        self.assertNotIn(code, str(manager.snapshot()) + manager.config_path.read_text())
+        with manager.verified(generation) as binding:
+            self.assertEqual(binding.serial, "SERIAL123")
+        for address in ("", "127.0.0.1:1234", "192.168.1.1:0", "8.8.8.8:4444", "phone.local:65536"):
+            with self.assertRaises(ValueError):
+                manager.connect(endpoint=address)
+
+    def test_verified_transport_grouping_and_connection_failure(self):
+        runner = FakeRunner()
+        runner.rows += "192.168.1.10:37100 device model:Pixel_8 transport_id:2\n"
+        manager = self.make_manager(runner)
+        self.assertTrue(manager.connect("SERIAL123"))
+        self.assertTrue(all(row["related"] for row in manager.snapshot()["devices"]))
+        runner.connect_out = "failed to connect: Connection refused"
+        self.assertFalse(manager.connect(endpoint="192.168.1.10:37100"))
+        self.assertIn("network", manager.wireless_detail)
+        self.assertEqual(manager.selected_serial, "SERIAL123")
+        self.assertEqual(manager.wireless_discovery()["endpoints"], [])
+
+    def test_pair_timeout_keeps_exception_data_private(self):
+        manager = self.make_manager(FakeRunner())
+        manager.start_server()
+        def timeout_runner(args, timeout, input_text):
+            raise subprocess.TimeoutExpired(args, timeout, output=input_text)
+        manager.runner = timeout_runner
+        self.assertFalse(manager.pair("192.168.1.10:37000", "765432"))
+        self.assertIn("time", manager.wireless_detail)
+        self.assertNotIn("765432", manager.wireless_detail)
 
     def test_disappearance_does_not_silently_switch_to_another_device(self):
         runner = FakeRunner()

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 import posixpath
 import signal
 import sys
@@ -31,9 +32,11 @@ NAMED_CATEGORIES = {
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Android Rescue isolated worker")
-    parser.add_argument("--serial", required=True)
+    parser.add_argument("--serial")
+    parser.add_argument("--reviewed", help=argparse.SUPPRESS)
+    parser.add_argument("--result", help=argparse.SUPPRESS)
     parser.add_argument("--authorized", action="store_true", help="Confirm the operator explicitly authorized this selected operation")
-    parser.add_argument("--action", required=True, choices=["auto", "fetch", "apks", "appdata", "providers", "metadata", "bugreport", "hash"] + sorted(CATEGORY_EXTENSIONS) + sorted(NAMED_CATEGORIES))
+    parser.add_argument("--action", choices=["auto", "fetch", "apks", "appdata", "providers", "metadata", "bugreport", "hash"] + sorted(CATEGORY_EXTENSIONS) + sorted(NAMED_CATEGORIES))
     parser.add_argument("--remote", action="append", help="Remote file/folder for fetch; may be repeated")
     parser.add_argument("--remote-list", help="JSON file containing targeted remote paths; removed after reading")
     parser.add_argument("--output", default="~/AndroidRescue")
@@ -46,15 +49,23 @@ def parse_args(argv=None):
     parser.add_argument("--no-providers", action="store_true")
     parser.add_argument("--no-bugreport", action="store_true")
     parser.add_argument("--no-hash", action="store_true")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if not args.reviewed and (not args.serial or not args.action):
+        parser.error("--serial and --action are required for compatibility worker commands")
+    if args.reviewed and (not args.result or args.action):
+        parser.error("A reviewed operation needs a results path")
+    return args
 
 
 def run(args) -> int:
-    if not args.authorized:
-        raise RuntimeError("worker requires --authorized after explicit operator confirmation")
     signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
+    if args.reviewed:
+        from .advanced_worker import execute
+        request = Path(args.reviewed)
+        scope = json.loads(request.read_text(encoding="utf-8"))
+        request.unlink()
+        return execute(scope, args.serial, Path(args.result), args.pull_timeout)
     if args.remote_list:
-        from pathlib import Path
         list_path = Path(args.remote_list)
         try:
             listed = json.loads(list_path.read_text(encoding="utf-8"))

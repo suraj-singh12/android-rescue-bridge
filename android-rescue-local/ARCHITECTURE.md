@@ -105,3 +105,7 @@ Scalability depends on bounded browser rows, incremental scan streaming, batched
 ## Current validation summary
 
 Branch qualification uses macOS and Linux CI, stateful ADB, native shell metadata probes, Chromium workflow regression and extracted distribution startup. The owner reported successful physical copying on the #49-corrected baseline. The remaining hardware checks are recorded separately. [Testing guide](docs/TESTING.md) · [Owner evidence](https://github.com/suraj-singh12/android-rescue-bridge/issues/38#issuecomment-7674623670)
+
+## Reviewed advanced work
+
+The loopback routes delegate inventory, selection, review and start to rescue_app/advanced.py. The server retains bounded, expiring reviews, pins the parent directory identity and issues a unique case path. The scheduler checks the generation before process launch. The worker verifies transport identity again before creating output. Advanced results are written atomically under Application Support and copied to completed collection cases. Activity reads these records separately from bounded console output. Local verification reads recorded baselines without entering acquisition finalization. See [advanced operations](docs/ADVANCED_OPERATIONS.md).

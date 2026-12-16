@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Record changes for the next release here.
+- Added reviewed advanced acquisition, structured Activity results, local case verification and transport-specific Wi-Fi guidance. Removed repeated ownership declarations.
 
 ## 3.0.0
 

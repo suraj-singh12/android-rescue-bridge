@@ -39,6 +39,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import zipfile
 import tempfile
 import textwrap
 import time
@@ -968,26 +969,6 @@ def choose_device(adb_bin: str, requested: Optional[str]) -> str:
             raise RuntimeError(f"Device {serial} failed verification: {manager.detail}")
 
 
-def require_authorization(noninteractive_ok: bool) -> None:
-    if noninteractive_ok:
-        return
-    if not sys.stdin.isatty():
-        raise RuntimeError("Non-interactive use requires --authorized to confirm you have permission to access this device.")
-    print(
-        textwrap.dedent(
-            """
-            AUTHORIZATION CHECK
-            This tool can copy personal files and other sensitive data that Android permits ADB to read.
-            Use it only on a device you own or are explicitly authorized to rescue/inspect.
-            It does not bypass locks, vault passwords, app sandboxing, or secure profiles.
-            """
-        ).strip()
-    )
-    answer = input("Type I HAVE AUTHORIZATION to continue: ").strip()
-    if answer != "I HAVE AUTHORIZATION":
-        raise RuntimeError("Authorization confirmation not provided; exiting without acquisition.")
-
-
 def capture_command(adb: Adb, out: Path, command: str, timeout: int = 120) -> Dict[str, object]:
     p = adb.shell(command, timeout=timeout)
     body = p.stdout or ""
@@ -1046,7 +1027,7 @@ def parse_user_ids(text: str) -> List[int]:
     return sorted(ids)
 
 
-def discover_storage_roots(adb: Adb, case: Path, logger: Logger) -> List[Dict[str, str]]:
+def discover_storage_roots(adb: Adb, case: Optional[Path], logger: Logger) -> List[Dict[str, str]]:
     roots: List[Dict[str, str]] = []
     probes: List[Dict[str, object]] = []
     seen_canonical = set()
@@ -1087,8 +1068,9 @@ def discover_storage_roots(adb: Adb, case: Path, logger: Logger) -> List[Dict[st
         seen_canonical.add(canonical)
         roots.append({"label": "external_" + safe_name(name), "remote": canonical, "kind": "external", "user_id": ""})
 
-    atomic_json(case / "metadata" / "storage_roots.json", roots)
-    atomic_json(case / "metadata" / "storage_root_probe.json", probes)
+    if case is not None:
+        atomic_json(case / "metadata" / "storage_roots.json", roots)
+        atomic_json(case / "metadata" / "storage_root_probe.json", probes)
     if roots:
         for r in roots:
             logger.log(f"Readable storage root: {r['label']} -> {r['remote']}")
@@ -1582,80 +1564,116 @@ def parse_package_names(text: str) -> List[str]:
                 pkg = payload.rsplit("=", 1)[1].split()[0]
             else:
                 pkg = payload.split()[0]
-            if re.fullmatch(r"[A-Za-z0-9_.]+", pkg):
+            if re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*", pkg):
                 packages.append(pkg)
     return sorted(set(packages))
 
 
 def get_packages(adb: Adb, third_party_only: bool) -> List[str]:
     cmd = "pm list packages -3" if third_party_only else "pm list packages"
-    return parse_package_names(adb.shell_text(cmd, timeout=180))
+    result = adb.shell(cmd, timeout=180)
+    if result.returncode:
+        raise RuntimeError("Android package inventory could not be read")
+    return parse_package_names(result.stdout or "")
 
 
-def acquire_apks(adb: Adb, db: StateDB, case: Path, mode: str, timeout: int, logger: Logger) -> None:
+def valid_apk(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return "AndroidManifest.xml" in archive.namelist() and archive.testzip() is None
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError):
+        return False
+
+
+def acquire_apks(adb: Adb, db: StateDB, case: Path, mode: str, timeout: int, logger: Logger,
+                 *, packages: Optional[Sequence[str]] = None) -> Dict[str, Dict[str, object]]:
     if mode == "none":
         logger.log("APK acquisition disabled")
-        return
-    third_party = mode == "third-party"
-    packages = get_packages(adb, third_party)
-    logger.log(f"Discovering APK paths for {len(packages):,} {'third-party' if third_party else 'all'} packages")
-
-    for i, pkg in enumerate(packages, 1):
-        progress_line("APK inventory", i - 1, len(packages), pkg)
-        p = adb.shell(f"pm path {shell_quote(pkg)}", timeout=60)
-        if p.returncode != 0:
-            logger.log(f"APK path discovery failed for {pkg}: {p.stderr or p.stdout}", "ERROR")
-            continue
-        for line in (p.stdout or "").splitlines():
-            line = line.strip()
-            if not line.startswith("package:"):
-                continue
-            remote = line[len("package:") :]
-            base = Path(remote).name or "base.apk"
-            local_rel = str(Path("apps") / "apks" / pkg / base)
-            db.add_artifact("apk", pkg, remote, local_rel)
-        if i % 100 == 0:
-            db.commit()
-        progress_line("APK inventory", i, len(packages), pkg)
-    db.commit()
-    end_progress(f"APK inventory: COMPLETE — {len(packages):,} package(s) inspected")
-
-    rows = list(
-        db.conn.execute(
-            "SELECT package_name,remote_path,local_rel,status FROM app_artifacts WHERE kind='apk' ORDER BY package_name,remote_path"
-        )
-    )
-    done = errors = skipped = 0
-    total_rows = len(rows)
-    processed = 0
-    for pkg, remote, local_rel, status in rows:
-        local = case / local_rel
-        if status == "done" and db.verified_file(local_rel):
-            skipped += 1
-            processed += 1
-            progress_line("APK copy", processed, total_rows, f"skipped {pkg}")
-            continue
-        progress_line("APK copy", processed, total_rows, pkg)
-        if sys.stdout.isatty():
-            end_progress(f"APK copy: {pkg} — {Path(remote).name}")
-            ok, msg = adb.pull_one_live(remote, local, timeout)
-        else:
-            ok, msg = adb.pull_one(remote, local, timeout)
-        if ok:
-            db.set_artifact("apk", pkg, remote, "done", None)
-            done += 1
-        else:
-            db.set_artifact("apk", pkg, remote, "error", msg[-2000:] if msg else "adb pull failed")
-            errors += 1
+        return {}
+    scoped = packages is not None
+    previous = {}
+    if packages is None:
+        packages = get_packages(adb, mode == "third-party")
+        for pkg, remote, local in db.conn.execute(
+            "SELECT package_name,remote_path,local_rel FROM app_artifacts WHERE kind='apk'"
+        ):
+            previous.setdefault(pkg, {})[remote] = local
+        packages = sorted(set(packages) | previous.keys())
+    results = {}
+    for index, pkg in enumerate(packages, 1):
+        progress_line("APK export", index - 1, len(packages), pkg)
+        files, errors = [], []
+        try:
+            result = adb.shell(f"pm path {shell_quote(pkg)}", timeout=60)
+            paths = sorted({line[8:].strip() for line in (result.stdout or "").splitlines()
+                            if line.startswith("package:/") and line.strip().endswith(".apk")})
+            recorded = previous.get(pkg, {})
+            if result.returncode or not paths:
+                if not recorded:
+                    raise RuntimeError("Android did not return installer paths for this app")
+                paths = sorted(recorded)
+            if len(paths) > 1 and not any(Path(remote).name == "base.apk" for remote in paths):
+                errors.append("Android did not identify a base APK in the split set")
+            for remote in paths:
+                name = Path(remote).name
+                local_rel = str(Path("apps") / "apks" / pkg / name)
+                if sum(Path(other).name == name for other in paths) > 1:
+                    suffix = hashlib.sha256(remote.encode()).hexdigest()[:12]
+                    local_rel = str(Path(local_rel).parent / f"{Path(name).stem}-{suffix}.apk")
+                local_rel = recorded.get(remote, local_rel)
+                db.add_artifact("apk", pkg, remote, local_rel)
+                if not scoped and db.verified_file(local_rel):
+                    files.append(local_rel)
+                    continue
+                local = case / local_rel
+                staged = local.with_suffix(".apk.partial")
+                try:
+                    pull = adb.pull_one_live if sys.stdout.isatty() else adb.pull_one
+                    ok, detail = pull(remote, staged, timeout)
+                    if not ok:
+                        raise RuntimeError((detail or "ADB could not read the APK")[-500:])
+                    if not valid_apk(staged):
+                        raise RuntimeError("Saved APK is missing or failed ZIP validation")
+                    staged.replace(local)
+                    db.set_artifact("apk", pkg, remote, "done")
+                    files.append(local_rel)
+                except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    db.set_artifact("apk", pkg, remote, "error", str(exc))
+                    errors.append(f"{name}: {exc}")
+                finally:
+                    staged.unlink(missing_ok=True)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            errors.append(str(exc))
         db.commit()
-        processed += 1
-        progress_line("APK copy", processed, total_rows, f"copied={done:,} failed={errors:,} skipped={skipped:,}")
-    end_progress(f"APK copy: COMPLETE — copied={done:,}, failed={errors:,}, skipped={skipped:,}")
-    logger.log(f"APK acquisition complete: {done:,} copied, {errors:,} failed, {skipped:,} previously complete")
+        if errors:
+            logger.log(f"APK export for {pkg}: {'; '.join(errors)}", "ERROR")
+        results[pkg] = {"status": ("partial" if files else "failed") if errors else "exported",
+                        "artifacts": files, "detail": "; ".join(errors)}
+        progress_line("APK export", index, len(packages), pkg)
+    end_progress(f"APK export: {len(packages):,} package(s) processed")
+    return results
 
 
-def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: Logger) -> None:
-    packages = get_packages(adb, third_party_only=True)
+def probe_app_data(adb: Adb, package: str) -> Dict[str, object]:
+    try:
+        probe = adb.run(["shell", "run-as", package, "pwd"], timeout=20, text=True, capture=True)
+    except (OSError, subprocess.SubprocessError):
+        return {"status": "failed", "detail": "The Android run-as check did not finish"}
+    body = (probe.stderr or probe.stdout or "").strip()
+    if probe.returncode == 0 and re.fullmatch(r"/data/(?:data/|user(?:_de)?/\d+/)" + re.escape(package), body):
+        return {"status": "accessible", "detail": "Android allows run-as for this app"}
+    low = body.lower()
+    if any(word in low for word in ("not debuggable", "permission denied", "not allowed", "is not an application")):
+        return {"status": "restricted", "detail": body[:500]}
+    if any(word in low for word in ("unknown package", "not installed", "not found", "inaccessible")):
+        return {"status": "unavailable", "detail": body[:500]}
+    return {"status": "failed", "detail": body[:500] or "Android did not confirm app data access"}
+
+
+def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: Logger,
+                                    *, packages: Optional[Sequence[str]] = None) -> Dict[str, Dict[str, object]]:
+    if packages is None:
+        packages = get_packages(adb, third_party_only=True)
     out_dir = case / "apps" / "debuggable_private"
     out_dir.mkdir(parents=True, exist_ok=True)
     status: Dict[str, Dict[str, object]] = {}
@@ -1663,9 +1681,9 @@ def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: 
 
     for idx, pkg in enumerate(packages, 1):
         progress_line("App data probe", idx - 1, len(packages), pkg)
-        probe = adb.run(["shell", "run-as", pkg, "pwd"], timeout=20, text=True, capture=True)
-        if probe.returncode != 0:
-            status[pkg] = {"accessible": False, "reason": (probe.stderr or probe.stdout or "run-as denied").strip()[:500]}
+        probe = probe_app_data(adb, pkg)
+        if probe["status"] != "accessible":
+            status[pkg] = {**probe, "accessible": False, "reason": probe["detail"]}
             progress_line("App data probe", idx, len(packages), pkg)
             continue
 
@@ -1698,12 +1716,14 @@ def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: 
         except subprocess.TimeoutExpired:
             rc, err = 124, f"archive timed out after {timeout}s"
         valid = False
+        has_files = False
         if rc == 0 and partial_path.exists() and partial_path.stat().st_size > 0:
             try:
                 # Stream every member and payload; a readable first header is insufficient.
                 with tarfile.open(partial_path, "r|*") as tf:
                     for member in tf:
                         if member.isfile():
+                            has_files = True
                             fp = tf.extractfile(member)
                             if fp is not None:
                                 while fp.read(HASH_CHUNK):
@@ -1711,7 +1731,7 @@ def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: 
                 valid = True
             except Exception as exc:
                 err = f"Archive validation failed: {exc}; {err}".strip()
-        if valid:
+        if valid and has_files:
             partial_path.replace(tar_path)
             atomic_json(receipt, {"size": tar_path.stat().st_size, "sha256": sha256_file(tar_path)})
             status[pkg] = {"accessible": True, "archived": True, "path": str(tar_path.relative_to(case))}
@@ -1720,8 +1740,13 @@ def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: 
                 partial_path.unlink(missing_ok=True)
             except Exception:
                 pass
-            status[pkg] = {"accessible": True, "archived": False, "reason": err or f"tar returned {rc}"}
-            logger.log(f"Private archive failed for {pkg}: {status[pkg]['reason']}", "ERROR")
+            if valid:
+                status[pkg] = {"status": "empty", "accessible": True, "archived": False,
+                               "reason": "The archive contained no regular files"}
+            else:
+                status[pkg] = {"status": "failed", "accessible": True, "archived": False,
+                               "reason": err or f"Android did not produce a readable archive (exit {rc})"}
+                logger.log(f"Private archive failed for {pkg}: {status[pkg]['reason']}", "ERROR")
 
         if idx % 50 == 0:
             atomic_json(out_dir / "status.json", status)
@@ -1733,68 +1758,86 @@ def archive_debuggable_private_data(adb: Adb, case: Path, timeout: int, logger: 
     logger.log(f"Private app-data pass complete: {successful} package(s) archived through run-as; other release apps remain sandboxed")
 
 
-def export_content_providers(adb: Adb, case: Path, logger: Logger) -> Dict[str, Dict[str, object]]:
-    out_dir = case / "providers"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    queries = {
-        "call_log": "content query --uri content://call_log/calls",
-        "sms": "content query --uri content://sms/",
-        "mms": "content query --uri content://mms/",
-        "contacts_phones": "content query --uri content://contacts/phones/",
-        "calendar_events": "content query --uri content://com.android.calendar/events",
-    }
-    status: Dict[str, Dict[str, object]] = {}
-    # A retry must not inherit stale success receipts while it is still partial.
-    atomic_json(out_dir / "status.json", status)
-    logger.log("Attempting read-only content-provider exports allowed to the ADB shell")
-    total = len(queries)
-    for idx, (name, command) in enumerate(queries.items(), 1):
-        progress_line("Providers", idx - 1, total, name)
-        try:
-            p = adb.shell(command, timeout=180)
-            text = p.stdout or ""
-            if p.stderr:
-                text += "\n--- STDERR ---\n" + p.stderr
-            write_text(out_dir / f"{name}.txt", text)
-            denied_hint = any(s in text.lower() for s in ["permission denial", "securityexception", "not allowed", "error while accessing provider", "unknown uri"])
-            ok = p.returncode == 0 and not denied_hint
-            status[name] = {
-                "ok": ok,
-                "returncode": p.returncode,
-                "bytes": len(text.encode("utf-8", "replace")),
-                "note": "Provider may legitimately contain zero rows" if ok and not text.strip() else "",
-            }
-            if not ok:
-                logger.log(f"Provider {name} was not readable on this device (expected on many Android builds)", "ERROR")
-        except Exception as exc:
-            status[name] = {"ok": False, "error": str(exc)}
-            write_text(out_dir / f"{name}.txt", f"ERROR: {exc}\n")
-            logger.log(f"Provider export failed for {name}: {exc}", "ERROR")
-        atomic_json(out_dir / "status.json", status)
-        progress_line("Providers", idx, total, name)
-    atomic_json(out_dir / "status.json", status)
-    readable = sum(1 for info in status.values() if info.get("ok"))
-    end_progress(f"Providers: COMPLETE — {readable}/{total} readable/exported")
     return status
 
 
-def run_bugreport(adb: Adb, case: Path, timeout: int, logger: Logger) -> None:
+PROVIDER_QUERIES = {
+    "call_log": "content query --uri content://call_log/calls",
+    "sms": "content query --uri content://sms/",
+    "mms": "content query --uri content://mms/",
+    "contacts_phones": "content query --uri content://com.android.contacts/data/phones",
+    "calendar_events": "content query --uri content://com.android.calendar/events",
+}
+
+
+def export_content_providers(adb: Adb, case: Path, logger: Logger, *,
+                             categories: Optional[Sequence[str]] = None) -> Dict[str, Dict[str, object]]:
+    out_dir = case / "providers"
+    categories = list(PROVIDER_QUERIES if categories is None else categories)
+    status = {}
+    try:
+        previous = json.loads((out_dir / "status.json").read_text())
+        if isinstance(previous, dict):
+            status = previous
+    except (OSError, ValueError):
+        pass
+    results = {}
+    for idx, name in enumerate(categories, 1):
+        progress_line("Android exports", idx - 1, len(categories), name)
+        try:
+            response = adb.shell(PROVIDER_QUERIES[name], timeout=180)
+            body = (response.stdout or "").strip()
+            error = (response.stderr or "").strip()
+            combined = (body + "\n" + error).lower()
+            if any(marker in combined for marker in ("permission denial", "permission denied", "securityexception", "not allowed")):
+                state, detail = "restricted", "Android denied the shell permission to read this category"
+            elif any(marker in combined for marker in ("unknown uri", "no content provider", "could not find provider", "failed to find provider", "unknown authority")):
+                state, detail = "unavailable", "This Android build did not expose a supported provider"
+            elif response.returncode or error or "exception" in combined or "error while accessing provider" in combined:
+                state, detail = "failed", "The provider query did not finish successfully"
+            elif not body or body.casefold().rstrip(".") == "no result found":
+                state, detail = "empty", "The provider returned no rows"
+            elif re.match(r"^Row: \d+ ", body):
+                state, detail = "exported", ""
+            else:
+                state, detail = "failed", "The provider returned an unrecognized response"
+            result = {"status": state, "detail": detail, "ok": state in {"exported", "empty"},
+                      "returncode": response.returncode}
+            if state == "exported":
+                path = out_dir / f"{name}.txt"
+                write_text(path, body + "\n")
+                result.update(bytes=path.stat().st_size, artifacts=[str(path.relative_to(case))])
+        except (OSError, subprocess.SubprocessError) as exc:
+            result = {"status": "failed", "detail": str(exc), "ok": False}
+        if not result.get("ok"):
+            logger.log(f"Provider {name}: {result['detail']}", "ERROR")
+        results[name] = status[name] = result
+        atomic_json(out_dir / "status.json", status)
+        progress_line("Android exports", idx, len(categories), name)
+    end_progress()
+    return results
+
+
+def run_bugreport(adb: Adb, case: Path, timeout: int, logger: Logger) -> Dict[str, object]:
     dest = case / "bugreport"
     dest.mkdir(parents=True, exist_ok=True)
-    logger.log("Generating optional Android bugreport (can be large and contain sensitive diagnostic data)")
-    print("Bugreport: STARTED — adb will display its own progress where supported")
+    before = {path.name for path in dest.iterdir()}
+    logger.log("Generating Android diagnostics. The report may contain sensitive data")
     try:
         rc = run_cancellable_passthrough(adb.prefix + ["bugreport", str(dest)], timeout=timeout)
-    except subprocess.TimeoutExpired:
-        logger.log(f"Bugreport timed out after {timeout}s", "ERROR")
-        print("Bugreport: FAILED — timed out")
-        return
-    if rc == 0:
-        logger.log("Bugreport completed")
-        print("Bugreport: COMPLETE")
-    else:
-        logger.log(f"Bugreport failed with adb return code {rc}", "ERROR")
-        print(f"Bugreport: FAILED — adb return code {rc}")
+        if rc:
+            raise RuntimeError(f"ADB could not collect a report (exit {rc})")
+        for path in sorted(dest.iterdir()):
+            if path.name in before or not path.is_file() or path.is_symlink() or path.suffix.lower() != ".zip":
+                continue
+            with zipfile.ZipFile(path) as report:
+                if any(Path(name).name.startswith("bugreport") and name.endswith(".txt")
+                       and report.getinfo(name).file_size > 0 for name in report.namelist()) and report.testzip() is None:
+                    return {"status": "exported", "artifacts": [str(path.relative_to(case))]}
+        raise RuntimeError("Android did not save a readable ZIP containing a bug report")
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        logger.log(f"Bug report failed: {exc}", "ERROR")
+        return {"status": "failed", "detail": str(exc)}
 
 
 def launch_scrcpy(serial: str, case: Path, logger: Logger) -> Optional[subprocess.Popen]:
@@ -2382,7 +2425,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--case-name", help="Optional name for a new acquisition directory")
     p.add_argument("--resume", type=Path, help="Resume/re-scan an existing acquisition directory")
     p.add_argument("--force-resume", action="store_true", help="Resume even if stored device identity does not match")
-    p.add_argument("--authorized", action="store_true", help="Confirm non-interactively that you own/have explicit authorization for the device")
+    p.add_argument("--authorized", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--scrcpy", action="store_true", help="Launch scrcpy while the acquisition runs")
     p.add_argument("--apk-mode", choices=["none", "third-party", "all"], default="all", help="APK preservation mode (default: all)")
     p.add_argument("--no-debuggable-data", action="store_true", help="Do not attempt run-as archives for debuggable third-party apps")
@@ -2404,7 +2447,6 @@ def main() -> int:
     started = now_iso()
     if args.bugreport and args.no_bugreport:
         raise RuntimeError("Use either --bugreport or --no-bugreport, not both.")
-    require_authorization(args.authorized)
 
     adb_bin = require_program("adb")
     adb_global(adb_bin, ["start-server"], timeout=30)
