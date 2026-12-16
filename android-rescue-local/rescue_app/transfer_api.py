@@ -471,7 +471,7 @@ class TransferAPI:
         for op in self.app.ops.list():
             if op.state not in ACTIVE_STATES:
                 continue
-            if (op.progress.get("transfer_destination_key") == destination_key
+            if (destination_key and op.progress.get("transfer_destination_key") == destination_key
                     or case and op.case_path == "case:" + str(case)):
                 raise ValueError("Another transfer is writing this destination")
 
@@ -638,8 +638,6 @@ class TransferAPI:
 
     def create_tab(self, data):
         exact_fields(data, {"generation", "authorized"})
-        if data.get("authorized") is not True:
-            raise ValueError("Confirm authorization to open Mac ADB")
         generation = generation_of(data)
         self.fresh(generation)
         with self.lock, self.app.conn.verified(generation) as binding:

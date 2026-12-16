@@ -72,6 +72,8 @@ def host_path(remote: str) -> Path:
 
 
 def canonical(remote: str) -> str:
+    if remote.startswith("/data/app/"):
+        return remote
     if remote in ("/sdcard", "/storage/self/primary", "/storage/emulated/0"):
         normalized = "/storage/emulated/0"
     else:
@@ -288,9 +290,31 @@ def shell_once(command: str) -> int:
     if command.startswith("ls -1A /storage"):
         print("\n".join(["emulated", "self", *state().get("extra_storage", [])]))
         return 0
-    if command.startswith("pm list packages") or command.startswith("pm path"):
+    if command.startswith("pm list packages"):
+        for package in state().get("packages", {}):
+            if "-3" not in command or package != "org.test.system":
+                print("package:" + package)
+        return 0
+    if command.startswith("pm path"):
+        package = shlex.split(command)[-1]
+        for name in state()["packages"][package]:
+            print(f"package:/data/app/{package}/{name}")
+        return 0
+    if command.startswith("run-as "):
+        package = command.split()[1]
+        if package != "org.test.notes":
+            return fail("run-as: package not debuggable")
+        print("/data/user/0/" + package)
         return 0
     if command.startswith("content query"):
+        if "call_log" in command:
+            return fail("Permission denial")
+        if "mms" in command:
+            print("No result found.")
+        elif "calendar" in command:
+            return fail("Unknown URI")
+        else:
+            print("Row: 0 body=synthetic message")
         return 0
     if command.startswith("settings list"):
         return 0
@@ -623,12 +647,21 @@ def main(argv: list[str]) -> int:
             marker = re.search(r"'(android_rescue_[0-9a-f]+)'; exec /system/bin/sh -i$", argv[2])
             return repl(marker.group(1)) if marker else fail("Unexpected synthetic PTY bootstrap")
         return shell_once(" ".join(argv[1:]))
+    if argv[:3] == ["exec-out", "run-as", "org.test.notes"]:
+        import tarfile
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+            archive.add(ROOT / "note.txt", arcname="files/note.txt")
+        return 0
     if argv[0] == "exec-out":
         return exec_out(argv[1:])
     if argv[0] == "pull":
         return pull(argv[1:])
     if argv[0] == "bugreport":
-        print("BUGREPORT: stateful simulation placeholder")
+        import zipfile
+        time.sleep(current.get("report_delay", 0))
+        if not current.get("missing_report"):
+            with zipfile.ZipFile(Path(argv[1]) / "report.zip", "w") as report:
+                report.writestr("bugreport-test.txt", "synthetic diagnostics")
         return 0
     return 0
 

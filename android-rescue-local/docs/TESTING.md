@@ -214,3 +214,7 @@ The standalone and desktop browser checks exercise the same size and nanosecond 
 The owner reported successful copying after #49. Complete the remaining physical gates before release. [Issue #49](https://github.com/suraj-singh12/android-rescue-bridge/issues/49)
 
 Record any unreproduced symptom as “Not reproduced in this environment.” Keep [issue #38](https://github.com/suraj-singh12/android-rescue-bridge/issues/38) open until the owner completes physical acceptance.
+
+## Issue 63 qualification
+
+The existing npm browser command also runs scripts/check_tools.cjs against the real server and disposable stateful ADB. It checks the advanced routes and worker files, mismatch detection, settings, diagnostics, review rejection and responsive screenshots. The simulated scrcpy helper tests process supervision only. See the [matrix and physical checklist](ACCEPTANCE_63.md).

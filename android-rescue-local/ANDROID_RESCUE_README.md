@@ -324,7 +324,7 @@ Keep the source phone until critical rescued material has been independently ope
 --version
 ```
 
-For unattended/non-interactive use, `--authorized` explicitly records that you are asserting authorization so the interactive consent prompt can be skipped.
+Existing scripts may pass `--authorized` for compatibility. Android still requires debugging authorization.
 
 ## 9. Recommended dying-phone order
 

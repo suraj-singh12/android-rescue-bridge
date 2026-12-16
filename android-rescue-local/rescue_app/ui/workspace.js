@@ -227,7 +227,7 @@ function connectionView() {
     tone = "green"; art = "ready";
     controls = [button("Quick Rescue", "quick", { style: "primary", tail: "arrow" }),
       button("Browse files", "navigate", { glyph: "folder", value: "browse" })];
-    if (usable.length > 1) controls.push(button("Choose another phone", "devices", { style: "text" }));
+    if (usable.length > 1) controls.push(button(usable.some(row => row.related && row.serial !== selectedDevice.serial) ? "Choose a transport" : "Choose another phone", "devices", { style: "text" }));
   } else if (state === "authorization_required") {
     title = "Approve connection on your phone";
     description = "Unlock your phone. When Android asks to allow USB debugging, tap Allow.";
@@ -267,9 +267,20 @@ function connectionView() {
 }
 
 function deviceOptions(rows) {
-  return `<div class="device-options">${rows.map(row => button(model(row) + " · " + row.serial, "connect", {
-    glyph: "phone", value: row.serial, key: "device-" + row.serial
-  })).join("")}</div>`;
+  const related = rows.filter(row => row.related);
+  const other = related.length > 1 ? rows.filter(row => !row.related) : rows;
+  const draw = (row, samePhone = false) => {
+    const kind = row.connection_kind === "wireless" ? "Wi-Fi" : "USB";
+    const current = ready() && row.serial === selectedDevice.serial;
+    return button((samePhone ? kind : model(row)) + " · " + row.serial + (current ? " · Current" : ""), "connect", {
+      glyph: samePhone ? (kind === "Wi-Fi" ? "wifi" : "usb") : "phone",
+      value: row.serial, key: "device-" + row.serial, disabled: current,
+    });
+  };
+  return `<div class="device-options">${related.length > 1 ?
+    `<div class="phone-transports"><strong>${escape(model(selectedDevice) + " · Same verified phone")}</strong>
+      <div class="device-options">${related.map(row => draw(row, true)).join("")}</div></div>` : ""}
+    ${other.map(row => draw(row)).join("")}</div>`;
 }
 
 function navigate(next, nextStep = "connect") {
@@ -299,19 +310,20 @@ const submit = label => `<button type="submit" class="button primary" data-key="
 const form = (name, fields, label) => `<form data-form="${name}">${fields}<p class="form-error" id="form-error" role="alert" hidden></p>
   <div class="dialog-actions">${button("Cancel", "close-dialog", { style: "text", key: "cancel-dialog" })}${submit(label)}</div></form>`;
 
-function showModal(title, description, body, kind = "", wide = false, footer = "") {
+function showModal(title, description, body, kind = "", wide = false, footer = "", back = "") {
   const dlg = $("dialog");
   if (!dlg.open) modalReturn = document.activeElement;
   modal = kind;
   dlg.dataset.kind = kind;
   dlg.className = wide ? "wide-dialog" : "";
-  dlg.innerHTML = `<div class="dialog-header"><div><h2 id="dialog-title" tabindex="-1">${escape(title)}</h2>
+  dlg.innerHTML = `<div class="dialog-header"><div>${back}<h2 id="dialog-title" tabindex="-1">${escape(title)}</h2>
     ${description ? `<p>${escape(description)}</p>` : ""}</div>${iconButton("Close dialog", "close-dialog", "close")}</div><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ""}`;
   if (!dlg.open) dlg.showModal();
-  (dlg.querySelector("input:not([type=checkbox])") || $("dialog-title")).focus();
+  (dlg.querySelector("input:not([type=checkbox]):not([type=hidden])") || $("dialog-title")).focus();
 }
 
 function dismissModal(restore = true) {
+  panelTrail.length = 0;
   modal = null;
   $("dialog").close();
   if (!restore) return;
@@ -412,25 +424,55 @@ const workspaceActions = {
   quick: () => navigate("rescue", "choose"),
   "connect-view": () => navigate("rescue"),
   "close-dialog": () => dismissModal(),
-  "connection-help": () => showModal("Connection help", "Authorize this Mac on your unlocked phone.",
-    notice("Use a USB data cable", "Check Developer options → USB debugging, then tap Allow when Android asks. The app can’t approve on your phone.") +
-    actions(button("Check connection", "refresh-connection"), button("Wi-Fi setup", "wifi", { glyph: "wifi" }))),
-  devices: () => showModal("Choose your Android phone", "The phone you choose will be verified before use.",
-    deviceOptions(connection.devices.filter(row => row.adb_state === "device"))),
+  "connection-help": () => panel("Connection help", "Check Android authorization and the selected transport.", "connection-help",
+    notice("USB debugging", "Use a USB data cable, unlock the phone and tap Allow when Android asks. Check Developer options if the prompt is missing.") +
+    notice("Wireless debugging", "Keep both devices on the same local network. Pair once using Android’s pairing dialog, then use the separate connection port.") +
+    notice("If Wi-Fi discovery is unavailable", "Enter the connection endpoint manually. On macOS, check Privacy & Security → Local Network if ADB reports a permission issue or the app cannot discover other local devices.") +
+    actions(button("Check connection", "refresh-connection"), button("Wi-Fi setup", "wifi", { glyph: "wifi" }),
+      button("Diagnostics", "diagnostics")) + '<p id="connection-help-state" role="status" class="dialog-note"></p>'),
+  devices: async () => {
+    await api("/api/scan_devices", {});
+    await tick();
+    showModal("Choose your Android transport", "The selected transport is verified before use. Switching ends work bound to the previous connection.",
+      deviceOptions(connection.devices.filter(row => row.adb_state === "device")));
+  },
   connect: async serial => { await api("/api/connect", { serial }); dismissModal(); await tick(); },
-  "refresh-connection": async () => { await api("/api/scan_devices", {}); await tick(); },
-  wifi: () => showModal("Connect over Wi-Fi", "On the same local network, open Wireless debugging on your phone.",
-    notice("Pair this Mac the first time", "On Android, choose Pair device with pairing code. Use the pairing address and code shown there.") +
+  "refresh-connection": async () => {
+    await api("/api/scan_devices", {});
+    await tick();
+    if ($("connection-help-state")) $("connection-help-state").textContent = connection.detail;
+  },
+  wifi: () => panel("Connect over Wi-Fi", "Open Wireless debugging on your phone while both devices are on the same local network.", "wireless-pair",
+    notice("Pair this Mac the first time", "Choose Pair device with pairing code on Android. Enter the address, temporary pairing port and six-digit code from that dialog.") +
     form("wifi-pair", formField("Pairing address and port", "endpoint", "", "192.168.1.10:37123") +
-      formField("Pairing code", "code", "", "Six digits", "password"), "Pair this Mac") +
+      '<label class="form-field"><span>Pairing code</span><input name="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></label>', "Pair this Mac"),
     actions(button("Already paired", "wifi-connect", { style: "text", tail: "chevron" }))),
   "wifi-connect": () => wifiConnect(),
+  "wireless-discovery": async () => {
+    const results = $("wireless-discovery-results");
+    results.textContent = "Looking for paired Wi-Fi transports…";
+    try {
+      const data = await api("/api/wireless/discovery");
+      if (!results.isConnected) return;
+      results.innerHTML = data.endpoints.length ? data.endpoints.map(value =>
+        button(value, "use-wireless-endpoint", { value, key: "endpoint-" + value })).join("") :
+        `<p>${escape(data.detail)}</p>`;
+    } catch (error) { if (results.isConnected) results.textContent = error.message; }
+  },
+  "use-wireless-endpoint": address => {
+    const field = $("dialog").querySelector('[name="endpoint"]');
+    if (field) { field.value = address; field.focus(); }
+  },
 };
-function wifiConnect() {
-  showModal("Connect your paired phone", "Use the connection address and port shown on the main Wireless debugging screen.",
-    form("wifi-connect", formField("Connection address and port", "endpoint", "", "192.168.1.10:39411"), "Connect"));
+function wifiConnect(paired = false) {
+  panel("Connect your paired phone", "Enter the address and connection port on the main Wireless debugging screen.", "wireless-connect",
+    (paired ? notice("Paired with Android", "Connect below to verify the transport before starting work.") : "") +
+    form("wifi-connect", formField("Connection address and port", "endpoint", "", "192.168.1.10:39411"), "Connect and verify") +
+    actions(button("Find paired transports", "wireless-discovery", { style: "text", glyph: "wifi" })) +
+    '<div id="wireless-discovery-results" class="actions dialog-note" aria-live="polite"></div>');
 }
+
 const connectionForms = {
-  "wifi-pair": async values => { await api("/api/pair", values); wifiConnect(); },
+  "wifi-pair": async values => { await api("/api/pair", values); if (modal === "wireless-pair") wifiConnect(true); },
   "wifi-connect": async ({ endpoint }) => { await api("/api/connect", { endpoint }); dismissModal(); await tick(); },
 };

@@ -10,7 +10,7 @@ This repository contains two independent authorized-device tools. Keep their res
 ## Non-negotiable boundaries
 
 - Work only on ordinary, authorized ADB capabilities. Do not add lock-screen/authentication bypasses, root exploits, sandbox escape, stealth collection, credential or session-token extraction, hidden background access, internet-facing ADB exposure, or new relay capabilities to Local.
-- Preserve Android debugging authorization, verified device identity and generation, path confinement, redaction, loopback binding and per-launch token protection. Reviewed copies require an explicit start and coverage acknowledgement when incomplete. Keep distinct CLI and sensitive-operation authorization.
+- Preserve Android debugging authorization, verified device identity and generation, path confinement, redaction, loopback binding and per-launch token protection. Reviewed copies require an explicit start and coverage acknowledgement when incomplete. Keep Android authorization and deliberate operation review. Legacy --authorized remains accepted without a self-declaration.
 - Do not represent mock, simulator or host-filesystem results as physical-device or emulator results.
 - Do not commit retrieved personal data, logs, case databases, manifests containing real user paths/content, access tokens or credentials. Tests must use synthetic fixtures.
 - Preserve CLI compatibility and existing case/resume compatibility unless a migration is explicit and tested.

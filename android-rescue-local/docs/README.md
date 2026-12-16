@@ -24,3 +24,5 @@
 ## Historical evidence
 
 The [M0 baseline](M0_BASELINE_AUDIT.md), [documentation audit](DOCUMENTATION_AUDIT.md), and [programme tracker](../../docs/programme/PROGRAMME_TRACKER.md) preserve earlier checkpoints. Consult the [testing guide](TESTING.md) for current evidence and its limits.
+
+[Issue 63 qualification and owner checklist](ACCEPTANCE_63.md)

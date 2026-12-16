@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('rescue', Path(__file__).parents[1] / 'android_rescue.py')
@@ -45,6 +46,9 @@ class FakeAdb:
         local.write_bytes(self.files[remote])
         self.copies += 1
         return True, ''
+
+    def shell(self, command, **kwargs):
+        return subprocess.CompletedProcess([], 0, self.shell_text(command), '')
 
     def shell_text(self, *args, **kwargs):
         return 'package:com.test.debug'
@@ -149,7 +153,11 @@ class RescueTests(unittest.TestCase):
         self.assertTrue(self.log.issues)
 
     def test_apk_resume_detects_corruption(self):
-        remote = '/sdcard/A.jpg'
+        remote = '/data/app/com.test/base.apk'
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as apk:
+            apk.writestr('AndroidManifest.xml', b'synthetic manifest')
+        self.adb.files[remote] = archive.getvalue()
         rel = 'apps/apks/com.test/base.apk'
         self.db.add_artifact('apk', 'com.test', remote, rel)
         local = self.case / rel
