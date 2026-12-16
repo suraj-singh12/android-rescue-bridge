@@ -23,13 +23,13 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import APP_VERSION
+from .advanced import ACTIONS, AdvancedAPI, read_case_file
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
 from .terminal import SESSION_LIMIT, TerminalManager, TerminalState
 from .storage import StorageService, literal_phone_path
 from .transfer_api import TransferAPI
-from .transfers import directory_path, open_dir
-from .worker import CATEGORY_EXTENSIONS, NAMED_CATEGORIES
+from .transfers import directory_identity, directory_path, open_dir
 from .web_ui import INDEX_HTML
 
 LOCAL_ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +66,7 @@ class RescueServer:
         self.scan_generation = None
         self.storage_error = ""
         self.transfers = TransferAPI(self, SETTINGS_PATH.parent / "transfers.sqlite3")
+        self.advanced = AdvancedAPI(self, SETTINGS_PATH.parent / "advanced-results")
         orphaned = SETTINGS_PATH.parent / "transfer-requests"
         if orphaned.is_dir():
             cutoff = time.time() - 24 * 3600
@@ -84,64 +85,128 @@ class RescueServer:
             self.transfers.cancel_scope(event.retired_generation, detail="Phone connection changed during the scan")
             self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
 
-    def _refresh_worker_case_paths(self) -> None:
-        for op in self.ops.list():
-            if op.case_path.startswith("case:") or op.kind in {"storage-scan", "scrcpy"}:
-                continue
-            for line in op.output_tail.splitlines():
-                if line.startswith("Case: "):
-                    op.case_path = "case:" + json.loads(line[6:].strip())
-                    break
-
     def state(self, *, compact=False) -> Dict[str, Any]:
         if compact:
             return {
                 **self.conn.snapshot(),
                 "settings": self.settings,
+                "finder": sys.platform == "darwin",
                 "operations": [{"id": op.id, "state": op.state.value, "connection_generation": op.connection_generation}
                                for op in self.ops.list() if op.kind == "reviewed-transfer"],
             }
-        self._refresh_worker_case_paths()
         return {
             **self.conn.snapshot(),
             "guidance": self.conn.first_time_guidance(),
             "active_case": self.settings.get("active_case", ""),
             "settings": self.settings,
-            "operations": [op.public_dict() for op in self.ops.list()],
+            "operations": self.activity(),
             "cases": self.cases(),
         }
 
-    def cases(self):
-        root = Path(os.path.expanduser(str(self.settings.get("output_dir") or "~/AndroidRescue")))
+    def activity(self, op_id=None):
         rows = []
-        try:
-            for meta in sorted(root.glob("*/metadata/acquisition.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:50]:
-                case = meta.parent.parent
-                item = {"path": str(case), "device": "", "status": "unknown", "failures": 0}
-                try:
-                    data = json.loads(meta.read_text(encoding="utf-8"))
-                    ident = data.get("device_identity") or {}
-                    item["device"] = data.get("device") or ident.get("model") or ident.get("ro.product.model", "")
-                    item["status"] = data.get("status", item["status"])
-                    item["failures"] = int(data.get("failure_count") or 0)
-                    item["pending"] = int(data.get("pending_count") or 0)
-                    item["operation"] = data.get("operation", "")
-                    item["completed"] = data.get("completed", "")
-                    item["resumable"] = bool(item["pending"] or item["failures"] or data.get("status") in {"interrupted", "failed", "complete_with_errors", "selective_complete_with_open_items"})
-                    manifest = case / "manifests" / "SHA256SUMS.txt"
-                    item["verification"] = "not-run"
-                    if manifest.exists():
-                        # Metadata is rewritten when a worker finalizes new work; using it
-                        # keeps Rescue History O(1) instead of walking large acquired trees.
-                        item["verification"] = "stale-hash-manifest" if meta.stat().st_mtime > manifest.stat().st_mtime else "hash-manifest"
-                    item["source_verification"] = data.get("source_verification") or {}
-                    item["reports"] = sorted(p.name for p in (case / "reports").glob("*")) if (case / "reports").is_dir() else []
-                except Exception:
-                    pass
-                rows.append(item)
-        except Exception:
-            pass
+        for op in self.ops.list():
+            if op_id and op.id != op_id:
+                continue
+            row = op.public_dict()
+            scope = op.progress.get("advanced_scope") or {}
+            row["description"] = ACTIONS.get(op.kind, op.description)
+            row["scope"] = scope.get("labels", [])
+            row["device"] = scope.get("device", {}).get("Model") or op.device_serial
+            row["reviewed"] = bool(scope)
+            row["destination"] = op.case_path[5:] if op.case_path.startswith("case:") else ""
+            if scope:
+                row["result"] = self.advanced.results(op)
+                if not op_id:
+                    row["result"] = {key: row["result"][key] for key in
+                                     ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories") if key in row["result"]}
+            if op.kind == "reviewed-transfer" and op.progress.get("transfer_id"):
+                row["transfer"] = op.progress["transfer_id"]
+            row["progress"] = {key: value for key, value in row["progress"].items()
+                               if key not in {"command", "advanced_scope", "advanced_result", "env_overlay"}}
+            if not op_id:
+                row.pop("output_tail", None)
+            rows.append(row)
         return rows
+
+    def case_metadata(self, case):
+        metadata = read_case_file(case, "metadata/acquisition.json", 2 * 1024 * 1024)
+        value = json.loads(metadata)
+        if not isinstance(value, dict):
+            raise ValueError("Invalid acquisition metadata")
+        return value
+
+    def case_reports(self, case):
+        try:
+            with open_dir(case / "reports") as fd:
+                return sorted(name for name in os.listdir(fd) if not name.startswith(".")
+                              and Path(name).suffix in {".json", ".csv", ".txt", ".md"}
+                              and stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode))
+        except FileNotFoundError:
+            return []
+
+    def registered_activity_paths(self):
+        return {Path(op.case_path[5:]) for op in self.ops.list() if op.case_path.startswith("case:")}
+
+    def cases(self):
+        root = directory_path(str(self.settings.get("output_dir") or "~/AndroidRescue"))
+        paths = self.registered_activity_paths() | set(root.glob("*/metadata/acquisition.json"))
+        paths = {path.parent.parent if path.name == "acquisition.json" else path for path in paths}
+        if self.settings.get("active_case"):
+            paths.add(directory_path(self.settings["active_case"]))
+        rows = []
+        for case in paths:
+            try:
+                data = self.case_metadata(case)
+                ident = data.get("device_identity") or {}
+                rows.append({
+                    "path": str(case), "device": ident.get("model") or data.get("device", ""),
+                    "status": data.get("status", "unknown"), "failures": data.get("failure_count", 0),
+                    "pending": data.get("pending_count", 0), "operation": data.get("operation", ""),
+                    "completed": data.get("completed", data.get("last_run_started", "")),
+                    "source_verification": data.get("source_verification") or {},
+                    "reports": self.case_reports(case),
+                })
+            except (OSError, ValueError):
+                continue
+        return sorted(rows, key=lambda row: (row["completed"], row["path"]), reverse=True)[:50]
+
+    def update_settings(self, data):
+        allowed = {"output_dir", "case_name", "max_workers", "active_case"}
+        if set(data) - allowed:
+            raise ValueError("Unknown workspace setting")
+        with self.transfers.lock:
+            previous = self.transfers.settings_key()
+            candidate = {**self.settings, **data}
+            output = directory_path(candidate["output_dir"])
+            workers = candidate["max_workers"]
+            name = candidate.get("case_name", "")
+            active = candidate.get("active_case", "")
+            if type(workers) is not int or not 1 <= workers <= 12:
+                raise ValueError("Choose a worker limit from 1 to 12")
+            if not isinstance(name, str) or len(name) > 100 or any(c in name for c in "/\x00\r\n"):
+                raise ValueError("Use a case name of up to 100 characters without path separators")
+            if active:
+                case = directory_path(active)
+                self.case_metadata(case)
+                candidate["active_case"] = str(case)
+            elif active != "":
+                raise ValueError("Choose an existing case or leave the case field empty")
+            directory_identity(output, create=True)
+            candidate["output_dir"] = str(output)
+            save_json(SETTINGS_PATH, candidate)
+            self.settings = candidate
+            if previous != self.transfers.settings_key():
+                self.transfers.cancel_scope(detail="Destination changed during the scan")
+
+    @staticmethod
+    def finder(path, reveal=False):
+        if sys.platform != "darwin" or not Path("/usr/bin/open").is_file():
+            raise ValueError("Finder is available when Android Rescue Local runs on macOS")
+        args = ["/usr/bin/open", *(["-R"] if reveal else []), str(path)]
+        result = subprocess.run(args, capture_output=True, timeout=10)
+        if result.returncode:
+            raise ValueError("macOS could not reveal the saved item in Finder")
 
     def storage(self, binding=None) -> StorageService:
         if binding is not None:
@@ -158,59 +223,6 @@ class RescueServer:
             "ANDROID_RESCUE_EXPECTED_MODEL": binding.identity["ro.product.model"],
             "ANDROID_RESCUE_EXPECTED_TRANSPORT_ID": binding.transport_id,
         }
-
-    def worker_command(self, serial, action: str, extra=None):
-        cmd = [sys.executable, "-m", "rescue_app.worker", "--serial", serial, "--authorized", "--action", action]
-        out = os.path.expanduser(str(self.settings.get("output_dir") or "~/AndroidRescue"))
-        cmd += ["--output", out]
-        case_name = str(self.settings.get("case_name") or "").strip()
-        if case_name:
-            cmd += ["--case-name", case_name]
-        active_case = str(self.settings.get("active_case") or "").strip()
-        if active_case:
-            cmd += ["--resume", active_case]
-        elif not case_name:
-            cmd += ["--case-name", "operator-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)]
-        cmd += list(extra or [])
-        return cmd
-
-    def submit_worker(self, action: str, extra=None):
-        if action in {"fetch"} | CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys():
-            raise ValueError("Preflight and confirm a reviewed transfer for selected storage")
-        with self.transfers.lock, self.conn.verified() as binding:
-            return self._submit_worker(binding, action, extra)
-
-    def _submit_worker(self, binding, action: str, extra=None):
-        serial = binding.serial
-        extra = list(extra or [])
-        if "--remote-list" in extra:
-            raise ValueError("Remote-list manifests are generated by the server, not accepted from clients")
-        flag_options = {"--no-hash", "--no-debuggable-data", "--no-providers", "--no-bugreport"}
-        value_options = {"--apk-mode": {"none", "third-party", "all"}}
-        i = 0
-        while i < len(extra):
-            item = str(extra[i])
-            if item in flag_options:
-                i += 1
-                continue
-            if item in value_options and i + 1 < len(extra) and str(extra[i + 1]) in value_options[item]:
-                i += 2
-                continue
-            raise ValueError(f"Unsupported worker option from client: {item}")
-        active_case = str(self.settings.get("active_case") or "").strip()
-        case_name = str(self.settings.get("case_name") or "").strip()
-        if action == "hash" and not active_case:
-            raise ValueError("Hash manifest requires an explicit active case; open or resume the intended case first")
-        requested_case = "case:" + str(Path(active_case).expanduser().resolve()) if active_case else ("name:" + case_name if case_name else "")
-        self._refresh_worker_case_paths()
-        active_writes = [op for op in self.ops.list() if op.state in ACTIVE_STATES and op.kind not in {"storage-scan", "scrcpy"} and requested_case and op.case_path == requested_case]
-        if active_writes:
-            raise ValueError("Another acquisition is already writing this case; wait for it or cancel it first")
-        cmd = self.worker_command(serial, action, extra)
-        op = self.ops.submit_process(action, serial, action.replace("-", " ").title(), cmd,
-                                     case_path=requested_case, env=self.worker_environment(binding),
-                                     connection_generation=binding.generation)
-        return {"id": op.id, "state": op.state.value}
 
     def start_scan(self, remote: str):
         with self.conn.verified() as binding:
@@ -287,39 +299,6 @@ class RescueServer:
     def terminal_payload(self, *, transcript=True):
         return {"sessions": [session.snapshot(transcript=transcript) for session in self.terms.list()]}
 
-    def retry_operation(self, op_id):
-        with self.transfers.lock, self.conn.verified() as binding:
-            op = self.ops.get(op_id)
-            if op and op.kind in {"reviewed-transfer", "fetch"} | CATEGORY_EXTENSIONS.keys() | NAMED_CATEGORIES.keys():
-                raise ValueError("Use Resume copy for a reviewed transfer. Older selections require fresh review")
-            if not op or op.state in ACTIVE_STATES or op.device_serial != binding.serial:
-                raise StaleConnection("Retry requires the original verified device and an ended operation")
-            env = self.worker_environment(binding)
-            old_env = op.env_overlay or {}
-            fields = {
-                "ANDROID_RESCUE_EXPECTED_FINGERPRINT": "build_fingerprint",
-                "ANDROID_RESCUE_EXPECTED_SERIALNO": "ro_serialno",
-                "ANDROID_RESCUE_EXPECTED_MODEL": "model",
-            }
-            if not old_env and op.case_path.startswith("case:"):
-                identity = load_json(Path(op.case_path[5:]) / "metadata" / "acquisition.json", {}).get("device_identity") or {}
-                old_env = {key: identity.get(field) for key, field in fields.items()}
-            if any(old_env.get(key) != env[key] for key in fields):
-                raise StaleConnection("Retry identity could not be verified against the original operation")
-            cmd = list(op.progress.get("command") or [])
-            if op.case_path.startswith("case:"):
-                resume_path = op.case_path[5:]
-                while "--case-name" in cmd:
-                    index = cmd.index("--case-name")
-                    del cmd[index:index + 2]
-                if "--resume" not in cmd:
-                    cmd += ["--resume", resume_path]
-                if any(other.id != op.id and other.state in ACTIVE_STATES and other.case_path == op.case_path
-                       for other in self.ops.list()):
-                    return False
-            op.progress["command"] = cmd
-            return self.ops.retry(op_id, connection_generation=binding.generation, env=env)
-
     def diagnostics(self) -> str:
         lines = [
             "Android Rescue Local diagnostics",
@@ -330,10 +309,10 @@ class RescueServer:
             "",
             json.dumps(self.conn.diagnostics(), indent=2),
             "",
-            "Operations:",
+            "Activity:",
         ]
         for op in self.ops.list():
-            lines.append(f"- {op.id} {op.kind} {op.state.value}: {op.error or op.description}")
+            lines.append(f"- {ACTIONS.get(op.kind, op.description)} ({op.state.value}): {op.error or op.description}")
         detail = "\n".join(lines).lower()
         guidance = []
         if "unauthorized" in detail:
@@ -349,6 +328,17 @@ class RescueServer:
         if guidance:
             lines.extend(["", "Operator guidance:"] + ["- " + x for x in guidance])
         return "\n".join(lines)
+
+    def export_diagnostics(self):
+        snapshot = self.conn.snapshot()
+        lines = ["Android Rescue Local diagnostics", f"Python {sys.version.split()[0]}",
+                 f"Connection {snapshot['state']}", f"ADB available: {bool(shutil.which('adb'))}",
+                 f"Screen control available: {bool(shutil.which('scrcpy'))}"]
+        for row in snapshot["devices"]:
+            lines.append(f"{row['connection_kind']} transport: {row['adb_state']}")
+        for op in self.ops.list():
+            lines.append(f"{ACTIONS.get(op.kind, 'File operation')}: {op.state.value}")
+        return self.redact_diagnostics("\n".join(lines))
 
     @staticmethod
     def redact_diagnostics(text: str) -> str:
@@ -370,12 +360,9 @@ class RescueServer:
     def registered_case(self, path):
         base = directory_path(str(self.settings.get("output_dir") or "~/AndroidRescue"))
         active = str(self.settings.get("active_case") or "")
-        if path.parent != base and (not active or directory_path(active) != path):
+        if path.parent != base and path not in self.registered_activity_paths() and (not active or directory_path(active) != path):
             raise ValueError("Select a registered case from Rescue History")
-        with open_dir(path / "metadata") as fd:
-            meta = os.stat("acquisition.json", dir_fd=fd, follow_symlinks=False)
-            if not stat.S_ISREG(meta.st_mode):
-                raise ValueError("The selected case has no regular acquisition metadata")
+        self.case_metadata(path)
         return path
 
 
@@ -449,10 +436,21 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/state":
                 self.json(self.app.state(compact=qs.get("compact") == ["1"]))
             elif path == "/api/operations":
-                self.app._refresh_worker_case_paths()
-                self.json({"operations": [op.public_dict() for op in self.app.ops.list()]})
+                self.json({"operations": self.app.activity(qs.get("id", [None])[0])})
             elif path == "/api/cases":
                 self.json({"cases": self.app.cases()})
+            elif path == "/api/case/report":
+                app = self.app
+                case = app.registered_case(directory_path(qs.get("case", [None])[0]))
+                report = qs.get("report", [""])[0]
+                if report not in app.case_reports(case):
+                    raise ValueError("Choose a report from the selected case")
+                content = read_case_file(case, "reports/" + report, 256 * 1024 + 1)
+                truncated = len(content) > 256 * 1024
+                self.json({"report": report, "content": content[:256 * 1024].decode("utf-8", errors="replace"),
+                           "truncated": truncated})
+            elif path == "/api/wireless/discovery":
+                self.json(self.app.conn.wireless_discovery())
             elif path == "/api/storage/folder":
                 generation = int(qs.get("generation", [""])[0])
                 with self.app.conn.verified(generation) as binding:
@@ -534,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/diagnostics":
                 self.send(self.app.diagnostics().encode())
             elif path == "/api/diagnostics/export":
-                self.send(self.app.redact_diagnostics(self.app.diagnostics()).encode())
+                self.send(self.app.export_diagnostics().encode())
             else:
                 self.send(b"Not found", 404)
         except StaleConnection as exc:
@@ -559,10 +557,10 @@ class Handler(BaseHTTPRequestHandler):
                 endpoint = str(data.get("endpoint") or "").strip() or None
                 serial = str(data.get("serial") or "").strip() or None
                 ok = app.conn.connect(serial, endpoint=endpoint)
-                self.json({"ok": ok, "detail": app.conn.detail}, 200 if ok else 400)
+                self.json({"ok": ok, "detail": app.conn.wireless_detail if endpoint else app.conn.detail}, 200 if ok else 400)
             elif path == "/api/pair":
                 ok = app.conn.pair(str(data.get("endpoint") or ""), str(data.get("code") or ""))
-                self.json({"ok": ok, "detail": app.conn.detail}, 200 if ok else 400)
+                self.json({"ok": ok, "detail": app.conn.wireless_detail}, 200 if ok else 400)
             elif path == "/api/disconnect":
                 app.conn.disconnect()
                 self.json({"ok": True})
@@ -595,8 +593,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.confirm_mac(data))
             elif path == "/api/mac-adb/close":
                 self.json(app.transfers.close_mac(data))
-            elif path == "/api/worker":
-                self.json(app.submit_worker(str(data.get("action")), data.get("extra") or []))
+            elif path == "/api/advanced/inventory":
+                self.json(app.advanced.inventory(data))
+            elif path == "/api/advanced/review":
+                self.json(app.advanced.review(data))
+            elif path == "/api/advanced/start":
+                self.json(app.advanced.start(data), 202)
+            elif path == "/api/advanced/retry":
+                self.json(app.advanced.retry(data))
+            elif path == "/api/advanced/reveal":
+                app.finder(*app.advanced.artifact(data))
+                self.json({"ok": True})
             elif path == "/api/scan/start":
                 remote = str(data.get("path") or "/sdcard")
                 if "generation" in data:
@@ -610,21 +617,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(result)
             elif path == "/api/scan/cancel":
                 app.cancel_scan(data.get("id")); self.json({"ok": True})
-            elif path in ("/api/operation/cancel", "/api/operation/pause", "/api/operation/resume", "/api/operation/retry"):
+            elif path in ("/api/operation/cancel", "/api/operation/resume"):
                 opid = str(data.get("id") or "")
                 if path.endswith("cancel"):
                     ok = app.ops.cancel(opid)
-                elif path.endswith("pause"):
-                    ok = app.ops.pause(opid)
-                elif path.endswith("resume"):
+                else:
                     op = app.ops.get(opid)
-                    if not op or op.connection_generation is None:
+                    if not op or op.kind != "reviewed-transfer" or op.connection_generation is None:
                         raise StaleConnection("No running process on a verified connection to resume")
                     with app.conn.verified(op.connection_generation):
                         ok = app.ops.resume(opid)
+                if ok:
+                    self.json({"ok": True})
                 else:
-                    ok = app.retry_operation(opid)
-                self.json({"ok": ok}, 200 if ok else 400)
+                    self.json({"error": "This activity has already ended or changed"}, 409)
             elif path == "/api/terminal/output":
                 cursors = data.get("cursors")
                 if not isinstance(cursors, list) or not 0 < len(cursors) <= SESSION_LIMIT or any(
@@ -675,27 +681,17 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/terminal/clear_history":
                 ok = app.terms.clear_history(str(data.get("id") or "")); self.json({"ok": ok}, 200 if ok else 400)
             elif path == "/api/settings":
-                with app.transfers.lock:
-                    previous = app.transfers.settings_key()
-                    app.settings.update({k: v for k, v in data.items() if k in {"output_dir", "case_name", "max_workers", "active_case"}})
-                    if previous != app.transfers.settings_key():
-                        app.transfers.cancel_scope(detail="Destination changed during the scan")
-                    save_json(SETTINGS_PATH, app.settings)
+                app.update_settings(data)
                 self.json({"ok": True})
             elif path == "/api/open_case":
                 destination = app.registered_case(directory_path(data.get("path")))
-                subprocess.Popen(["/usr/bin/open", str(destination)])
+                report = data.get("report")
+                if report:
+                    if report not in app.case_reports(destination):
+                        raise ValueError("Choose a report from the selected case")
+                    destination = destination / "reports" / report
+                app.finder(destination, reveal=bool(report))
                 self.json({"ok": True})
-            elif path == "/api/scrcpy":
-                exe = shutil.which("scrcpy")
-                if not exe:
-                    raise ValueError("scrcpy is not installed")
-                with app.conn.verified() as binding:
-                    op = app.ops.submit_process("scrcpy", binding.serial, "Screen control (scrcpy)",
-                                                [exe, "-s", binding.serial],
-                                                connection_generation=binding.generation,
-                                                env=app.worker_environment(binding))
-                self.json({"id": op.id})
             else:
                 self.send(b"Not found", 404)
         except StaleConnection as exc:

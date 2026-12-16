@@ -10,7 +10,7 @@
 ## Boundaries and code standards
 
 - Local is the authorized macOS ADB workspace and compatibility CLI. Keep Remote's relay and agent separate.
-- Preserve Android debugging authorization, device identity and generation, exact canonical paths and immutable scope, one-use inline approval, no-overwrite publication and receipt verification. Ordinary reviewed copies use an explicit Start copy or affirmative Mac ADB action. Keep a separate acknowledgement for incomplete coverage, CLI authorization and sensitive advanced operations.
+- Preserve Android debugging authorization, device identity and generation, exact canonical paths and immutable scope, one-use inline approval, no-overwrite publication and receipt verification. Ordinary reviewed copies use an explicit Start copy or affirmative Mac ADB action. Keep the separate acknowledgement for incomplete coverage. Advanced starts require a single-use server review. Preserve legacy CLI arguments without ownership prompts.
 - Use the standard-library acquisition engine `Adb` and `StateDB` via existing adapters. Preserve case schema and CLI compatibility. Keep scheduler, connection, terminal and transfer lifecycle ownership in their respective modules.
 - Follow the current R3.1 design and reuse controls. Keep xterm.js bundled offline. Avoid unrelated refactoring and new runtime dependencies.
 - Preserve filename bytes, bounded waits and exact process-group cancellation. Distinguish complete, partial, unavailable, failed and interrupted states.

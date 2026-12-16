@@ -74,3 +74,7 @@ Evidence will be organized under `evidence/` in the final delivery archive rathe
 ## Acceptance readiness
 
 Not ready. Programme is at M0.
+
+## Deferred Local milestone after owner acceptance of #63
+
+Send to phone and Install APKs require a separate milestone and owner-approved write workflows.

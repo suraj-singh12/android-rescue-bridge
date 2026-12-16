@@ -21,20 +21,7 @@ def load_engine():
     return module
 
 
-def prepare_context(
-    serial: str,
-    *,
-    output: str = "~/AndroidRescue",
-    case_name: Optional[str] = None,
-    resume: Optional[str] = None,
-    force_resume: bool = False,
-):
-    """Create/open a case and return `(engine, adb, db, case, logger, identity)`.
-
-    The worker subprocess owns the returned SQLite/logger handles and must close
-    them. This mirrors the compatibility CLI's case identity protections.
-    """
-    engine = load_engine()
+def probe_identity(engine, serial):
     adb_bin = shutil.which("adb")
     if not adb_bin:
         raise RuntimeError("Required program not found: adb")
@@ -60,7 +47,35 @@ def prepare_context(
         temp_logger.close()
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    if resume:
+    return adb_bin, identity
+
+
+def prepare_context(
+    serial: str,
+    *,
+    output: str = "~/AndroidRescue",
+    case_name: Optional[str] = None,
+    resume: Optional[str] = None,
+    force_resume: bool = False,
+    reviewed_case: Optional[Path] = None,
+    parent_identity: Optional[list] = None,
+):
+    """Create/open a case and return `(engine, adb, db, case, logger, identity)`.
+
+    The worker subprocess owns the returned SQLite/logger handles and must close
+    them. This mirrors the compatibility CLI's case identity protections.
+    """
+    engine = load_engine()
+    adb_bin, identity = probe_identity(engine, serial)
+    transport_id = os.environ.get("ANDROID_RESCUE_EXPECTED_TRANSPORT_ID") or None
+    if reviewed_case is not None:
+        from .transfers import inode, open_dir
+        case = reviewed_case
+        with open_dir(case.parent) as fd:
+            if inode(os.fstat(fd)) != parent_identity:
+                raise RuntimeError("The reviewed output folder moved before operation start")
+            os.mkdir(case.name, mode=0o700, dir_fd=fd)
+    elif resume:
         case = Path(resume).expanduser().resolve()
         if not case.is_dir():
             raise RuntimeError(f"Resume directory does not exist: {case}")

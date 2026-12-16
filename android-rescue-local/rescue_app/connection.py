@@ -6,10 +6,12 @@ there is no authorization bypass, hidden access or internet-facing exposure.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -89,6 +91,45 @@ def default_runner(args: Sequence[str], timeout: int = 30, input_text: Optional[
     )
 
 
+def wireless_endpoint(value: str, *, pairing=False) -> str:
+    purpose = "pairing dialog" if pairing else "main Wireless debugging screen"
+    endpoint = value.strip()
+    match = re.fullmatch(r"(\[[A-Za-z0-9_.:%-]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})", endpoint)
+    if match and 1 <= int(match[2]) <= 65535:
+        host = match[1].strip("[]")
+        if re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+local", host, re.I):
+            return endpoint
+        try:
+            address = ipaddress.ip_address(host)
+            if (address.is_private and not (address.is_unspecified or address.is_loopback or address.is_multicast)
+                    and (address.version == 6) == match[1].startswith("[")):
+                return endpoint
+        except ValueError:
+            pass
+    raise ValueError(f"Enter the local address and port shown in Android’s {purpose}, such as 192.168.1.10:37123")
+
+
+def wireless_guidance(detail: str, *, pairing=False) -> str:
+    text = detail.casefold()
+    purpose = "pairing dialog" if pairing else "main Wireless debugging screen"
+    if "not found" in text and ("adb" in text or "no such file" in text):
+        return "ADB is unavailable. Install or update Android platform-tools, then try again."
+    if pairing and any(hint in text for hint in ("protocol fault", "read status", "wrong code", "incorrect", "expired", "authentication", "password")):
+        return "ADB could not complete the pairing handshake. Open a fresh pairing dialog on the phone and use its new address, port and code. Update Android platform-tools if it repeats."
+    if "timeout" in text or "timed out" in text:
+        return f"ADB did not respond in time. Keep Wireless debugging open and retry with the address and port from the {purpose}."
+    if "permission denied" in text or "operation not permitted" in text:
+        base = "ADB reported a network permission error. Check that the Mac and phone can reach each other on the same network."
+        if sys.platform == "darwin":
+            return base + " Check System Settings → Privacy & Security → Local Network for the app or terminal that launched ADB."
+        return base
+    if any(hint in text for hint in ("refused", "unreachable", "no route", "cannot", "failed", "unable")):
+        return f"ADB could not reach the phone. Check the local network and the address and port in the {purpose}."
+    if pairing:
+        return "ADB did not confirm pairing. Open a fresh pairing dialog and use its current address, port and six-digit code."
+    return "ADB did not confirm the Wi-Fi connection. Enter the connection address and port from the main Wireless debugging screen."
+
+
 def parse_devices(output: str) -> List[DeviceInfo]:
     """Parse `adb devices -l` output without treating unauthorized rows as usable."""
     devices: List[DeviceInfo] = []
@@ -105,7 +146,7 @@ def parse_devices(output: str) -> List[DeviceInfo]:
             if ":" in token:
                 key, value = token.split(":", 1)
                 attrs[key] = value
-        kind = "wireless" if re.match(r"^\d+\.\d+\.\d+\.\d+:\d+$", serial) or serial.startswith("adb-") else "usb"
+        kind = "wireless" if re.search(r":\d+$", serial) or serial.startswith("adb-") else "usb"
         devices.append(
             DeviceInfo(
                 serial=serial,
@@ -163,6 +204,8 @@ class ConnectionManager:
         self.selected_serial: Optional[str] = None
         self.active_identity: Dict[str, str] = {}
         self.last_error = ""
+        self.wireless_detail = ""
+        self._related = {}
         self._lock = threading.RLock()
         self._probe_lock = threading.Lock()
         self._epoch = 0
@@ -233,7 +276,11 @@ class ConnectionManager:
             return {
                 "state": self.state.value,
                 "detail": self.detail,
-                "devices": [dict(vars(row), identity=dict(row.identity)) for row in self.devices.values()],
+                "devices": [dict(vars(row), identity=dict(row.identity),
+                                 related=bool(self._binding and (row.serial == self._binding.serial or
+                                              self._related.get((row.serial, row.transport_id), (0, False))[1])))
+                            for row in self.devices.values()],
+                "wireless_detail": self.wireless_detail,
                 "selected_serial": self.selected_serial,
                 "connection_generation": self._generation,
                 "device_label": active.get("ro.product.model") or self.selected_serial,
@@ -277,6 +324,7 @@ class ConnectionManager:
                 self._publish(epoch, ConnectionState.CONNECTION_FAILED, f"ADB discovery failed: {exc}", rows={})
                 return []
             self._apply_discovery(epoch, rows, force=verify_active)
+            self._group_transports(epoch, rows)
             return list(rows.values())
 
     def _apply_discovery(self, epoch, rows, *, force=False):
@@ -358,6 +406,7 @@ class ConnectionManager:
             previous = self.selected_serial
             self.selected_serial = target
             self.active_identity = {}
+            self._related.clear()
             self._reconnect_count = 0
             self._next_reconnect_at = 0
             retired = self._binding.generation if self._binding else None
@@ -370,7 +419,27 @@ class ConnectionManager:
 
     def connect(self, serial: Optional[str] = None, *, endpoint: Optional[str] = None) -> bool:
         """Explicit selection may establish a new identity; polling never does."""
-        serial = serial or endpoint
+        if endpoint is not None:
+            endpoint = wireless_endpoint(endpoint)
+            if serial and serial != endpoint:
+                raise ValueError("Choose a listed transport or enter a connection endpoint")
+            with self._probe_lock:
+                with self._lock:
+                    intent = self._epoch
+                try:
+                    if not self.start_server():
+                        raise RuntimeError(self.last_error)
+                    result = self._run(["connect", endpoint], timeout=12)
+                    detail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+                    if result.returncode or not re.search(r"(?im)^(?:already )?connected(?: to |$)", detail):
+                        raise RuntimeError(detail)
+                except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                    self.wireless_detail = wireless_guidance(str(exc))
+                    return False
+                with self._lock:
+                    if self._epoch != intent:
+                        return False
+            serial = endpoint
         epoch, _ = self._new_intent(ConnectionState.CONNECTING, "Starting ADB and verifying device access", target=serial)
         with self._probe_lock:
             with self._lock:
@@ -379,14 +448,9 @@ class ConnectionManager:
             try:
                 if not self.start_server():
                     raise RuntimeError(self.last_error or "ADB server could not be started")
-                if endpoint:
-                    result = self._run(["connect", endpoint], timeout=12)
-                    detail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
-                    if result.returncode or any(word in detail.lower() for word in ("failed", "cannot", "unable")):
-                        raise RuntimeError(detail or "Wireless connection failed")
                 rows = self._discover()
-            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
-                self._publish(epoch, ConnectionState.CONNECTION_FAILED, str(exc))
+            except (OSError, subprocess.SubprocessError, RuntimeError):
+                self._publish(epoch, ConnectionState.CONNECTION_FAILED, "ADB could not discover the phone. Check Android platform-tools and refresh.")
                 return False
             if serial is None:
                 candidates = [row.serial for row in rows.values() if row.adb_state == "device"]
@@ -396,26 +460,57 @@ class ConnectionManager:
                     if epoch != self._epoch:
                         return False
                     self.selected_serial = candidates[0]
-            return self._apply_discovery(epoch, rows, force=True)
+            verified = self._apply_discovery(epoch, rows, force=True)
+            if endpoint:
+                self.wireless_detail = ("Wi-Fi transport verified and ready" if verified else
+                                        "ADB connected to the endpoint. Android still needs to verify the selected transport. " + self.detail)
+            self._group_transports(epoch, rows)
+            return verified
 
     def pair(self, endpoint: str, pairing_code: str) -> bool:
-        epoch, _ = self._new_intent(ConnectionState.PAIRING_REQUIRED, "Pairing requires approval on the phone")
-        if not endpoint or not pairing_code:
-            self._publish(epoch, ConnectionState.PAIRING_REQUIRED, "Pairing endpoint and code are both required")
-            return False
+        endpoint = wireless_endpoint(endpoint, pairing=True)
+        code = pairing_code.strip()
+        if not re.fullmatch(r"[0-9]{6}", code):
+            raise ValueError("Enter the six-digit code currently displayed in Android’s pairing dialog")
         with self._probe_lock:
-            with self._lock:
-                if epoch != self._epoch:
-                    return False
             try:
-                result = self._run(["pair", endpoint], timeout=45, input_text=pairing_code.strip() + "\n")
-            except (OSError, subprocess.SubprocessError) as exc:
-                self._publish(epoch, ConnectionState.CONNECTION_FAILED, f"Pairing command failed: {exc}")
-                return False
-            output = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-            success = not result.returncode and ("successfully paired" in output or "paired to" in output)
-            detail = "Pairing succeeded; connect to the wireless debugging endpoint" if success else "Pairing failed; check the endpoint and code"
-            return self._publish(epoch, ConnectionState.PAIRING_REQUIRED, detail) and success
+                if not self.start_server():
+                    raise RuntimeError(self.last_error)
+                result = self._run(["pair", endpoint], timeout=25, input_text=code + "\n")
+                output = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+                success = not result.returncode and bool(re.match(r"(?im)^(?:enter pairing code:\s*)?successfully paired\b", output))
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                output, success = str(exc), False
+            detail = ("Paired. Connect using the separate port on the main Wireless debugging screen."
+                      if success else wireless_guidance(output, pairing=True))
+            with self._lock:
+                self.wireless_detail = detail
+            return success
+
+    def _group_transports(self, epoch, rows):
+        """Probe a few other transport rows without selecting or binding any of them."""
+        with self._lock:
+            binding = self._binding
+            if epoch != self._epoch or not binding or binding.serial not in rows:
+                return
+            kind = rows[binding.serial].connection_kind
+            now = time.monotonic()
+            previous = self._related
+            self._related = {}
+            candidates = [(row.serial, row.transport_id) for row in rows.values()
+                          if row.adb_state == "device" and row.connection_kind != kind
+                          and row.transport_id.isascii() and row.transport_id.isdecimal()][:4]
+        observed = {}
+        for key in candidates:
+            checked, matched = previous.get(key, (0, False))
+            if now - checked >= self.health_interval or not checked:
+                identity = self._probe_identity(key[1])
+                checked = now
+                matched = bool(identity and all(identity.get(prop) == binding.identity[prop] for prop in self.MATCH_PROPS))
+            observed[key] = checked, matched
+        with self._lock:
+            if self._binding is binding:
+                self._related = observed
 
     MATCH_PROPS = ("ro.serialno", "ro.build.fingerprint", "ro.product.model")
 
@@ -503,6 +598,25 @@ class ConnectionManager:
         if result.returncode != 0:
             return []
         return [line.strip() for line in (result.stdout or "").splitlines() if line.strip() and not line.startswith("List of")]
+
+    def wireless_discovery(self):
+        try:
+            result = self._run(["mdns", "services"], timeout=6)
+            if result.returncode:
+                raise RuntimeError("ADB mDNS command failed")
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            return {"endpoints": [], "detail": "Discovery is unavailable. Enter the address and connection port manually."}
+        endpoints = []
+        for row in (result.stdout or "").splitlines():
+            parts = row.split()
+            if len(parts) < 3 or parts[-2].rstrip(".") != "_adb-tls-connect._tcp":
+                continue
+            try:
+                endpoints.append(wireless_endpoint(parts[-1]))
+            except ValueError:
+                continue
+        return {"endpoints": sorted(set(endpoints)), "detail": "" if endpoints else
+                "No paired Wi-Fi transports were discovered. Enter the connection address and port manually."}
 
     def redact_identifier(self, value: str) -> str:
         if len(value) <= 4:

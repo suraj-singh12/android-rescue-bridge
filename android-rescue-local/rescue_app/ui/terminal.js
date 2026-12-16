@@ -436,7 +436,7 @@ async function interruptTab(tab) {
   } else if (tab.authorize) {
     tab.authorize = false;
     tab.state = "closed";
-    appendMac(tab, "^C · Tab authorization cancelled.");
+    appendMac(tab, "^C · Opening Mac ADB cancelled.");
   } else if (tab.task || tab.activeJob) {
     const task = tab.task;
     appendMac(tab, task ? "^C · Stopping this request…" : "^C · Stopping this tab’s copy…");
@@ -452,16 +452,16 @@ async function interruptTab(tab) {
 }
 async function authorizeMacTab(tab, answer) {
   if (!["y", "yes", "n", "no", ""].includes(answer)) {
-    appendMac(tab, "Type y or yes to authorize this tab, or press Enter to cancel.");
+    appendMac(tab, "Type y or yes to open this tab, or press Enter to cancel.");
     return;
   }
   if (answer === "" || answer.startsWith("n")) {
     tab.authorize = false;
     tab.state = "closed";
-    appendMac(tab, "Tab authorization cancelled.");
+    appendMac(tab, "Opening Mac ADB cancelled.");
     return;
   }
-  const response = await api("/api/mac-adb/new", { generation: tab.generation, authorized: true });
+  const response = await api("/api/mac-adb/new", { generation: tab.generation });
   if (!tabReady(tab) || !tab.authorize || !tabs.has(tab.id)) {
     await api("/api/mac-adb/close", { generation: tab.generation, tab: response.id }).catch(() => {});
     return;
@@ -620,7 +620,7 @@ function newMacTab() {
     device: model(selectedDevice), serial: selectedDevice.serial, generation: generation(),
     identity: identityKey(selectedDevice.identity), state: "ready", authorize: true,
   });
-  appendMac(tab, "Open Mac ADB for " + tab.device + "?\nI own this phone or have permission to use it. [y/N]");
+  appendMac(tab, "Open Mac ADB for " + tab.device + "? [y/N]");
   selectTab(tab.id);
 }
 async function retainedText(tab) {

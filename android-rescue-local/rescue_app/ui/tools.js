@@ -4,118 +4,443 @@ function download(name, content) {
   anchor.href = url; anchor.download = name; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const advanced = [
-  ["apks", "App installers", "Export APKs the phone allows you to read.", "layers"],
-  ["appdata", "App data", "Export data from apps that allow Android’s run-as access.", "folder"],
-  ["providers", "Android exports", "Ask Android to export supported data permitted on this phone.", "folder"],
-  ["metadata", "Device information", "Save phone and connection information to a case.", "phone"],
-  ["bugreport", "Android bug report", "Generate a diagnostic report that may include sensitive information.", "file"],
-  ["hash", "Verification report", "Generate a local hash manifest for the active case.", "check"],
-  ["auto", "Comprehensive acquisition", "Run the advanced acquisition workflow with explicit export choices.", "layers"],
-  ["scrcpy", "Screen control", "Use optional scrcpy to interact with the authorized phone.", "mac"],
-];
-function toolMenu() {
-  showModal("Tools", "Advanced rescue options and workspace settings.", `<div class="tool-grid">
-    ${[["advanced","Advanced acquisition","layers"], ["operations","Operations","download"], ["cases","Rescue History","history"],
-      ["connection-help","Connection help","phone"], ["diagnostics","Diagnostics","file"], ["settings","Settings","tools"]]
-      .map(([key, title, glyph]) => button(title, key, { glyph, style: "secondary" })).join("")}</div>`, "tools");
-}
-function advancedMenu() {
-  showModal("Advanced acquisition", "Choose only operations suitable for the phone and its owner.",
-    `<div class="tool-grid">${advanced.map(([id, label, detail, glyph]) => `<div class="tool-row">${entryIcon(glyph)}
-      <div><strong>${label}</strong><p>${detail}</p></div>${button("Review", "advanced-review", { value: id, key: "tool-" + id })}</div>`).join("")}</div>`, "advanced", true);
-}
-function reviewAdvanced(id) {
-  const item = advanced.find(row => row[0] === id);
-  if (!item) return;
-  const options = id === "auto" ? '<div class="category-list">' +
-    [["hash", "Hash manifest"], ["apks", "App installers"], ["appdata", "Run-as app data"], ["providers", "Android exports"], ["bugreport", "Bug report"]]
-      .map(([key, label]) => `<label class="category-row"><input type="checkbox" name="${key}"${key === "hash" || key === "apks" ? " checked" : ""}><span>${label}</span></label>`).join("") + "</div>" :
-    id === "apks" ? '<label class="form-field"><span>Apps</span><select name="apk-mode"><option value="all">All apps</option><option value="third-party">Third-party apps</option></select></label>' : "";
-  showModal(item[1], item[2], (ready() ? "" : notice("Verify the phone first", "Connect your Android phone before starting an advanced operation.", "warning")) +
-    form("advanced", `<input type="hidden" name="action" value="${id}"><input type="hidden" name="generation" value="${generation()}">${options}
-      <label class="ack"><input type="checkbox" name="authorize" required><span>I own this device or have explicit authorization for this operation.</span></label>`, "Start"));
+const advanced = {
+  apks: ["App installers", "Save base and split APKs for the apps you choose.", "layers", "Export installers"],
+  appdata: ["App data", "Save private files only when Android grants run-as access to the app.", "folder", "Export app data"],
+  providers: ["Android exports", "Choose which Android data providers to query.", "folder", "Export selected categories"],
+  metadata: ["Device information", "Review the information reported by the verified phone.", "phone", "Save device report"],
+  bugreport: ["Android bug report", "Collect a diagnostic ZIP from Android.", "file", "Collect bug report"],
+  hash: ["Verification report", "Compare saved files with a case’s recorded SHA-256 values.", "check", "Verify saved files"],
+  auto: ["Comprehensive acquisition", "Choose entire acquisition categories and review the scope.", "layers", "Start acquisition"],
+  scrcpy: ["Screen control", "Open the verified phone in the optional scrcpy app.", "mac", "Launch screen control"],
+};
+const providerChoices = {
+  call_log: "Call history", sms: "SMS messages", mms: "MMS messages",
+  contacts_phones: "Contact phone numbers", calendar_events: "Calendar events",
+};
+const acquisitionChoices = {
+  storage: "Shared storage", apks: "App installers", appdata: "App data",
+  providers: "Android exports", metadata: "Device information", bugreport: "Android bug report", hash: "Local SHA-256 manifest",
+};
+const activityStates = {
+  preparing: "Starting", queued: "Queued", running: "Active", paused: "Paused", verifying: "Verifying",
+  completed: "Completed", partial: "Partially completed", unavailable: "Unavailable",
+  failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted", ended: "Ended",
+  exported: "Saved", empty: "Empty", restricted: "Android restricted", accessible: "Accessible",
+  changed: "Changed", missing: "Missing", unreadable: "Unreadable", matched: "Matched",
+  complete: "Completed", complete_with_errors: "Partially completed", selective_complete_with_open_items: "Partially completed",
+};
+const activeStates = new Set(["queued", "preparing", "running", "paused", "verifying", "retrying"]);
+const retryableStates = new Set(["partial", "unavailable", "failed", "cancelled", "interrupted"]);
+
+const finderNotice = () => connection.finder ? "" : '<p class="dialog-note">Finder actions are available on macOS.</p>';
+const toolsError = () => '<p id="form-error" class="form-error" role="alert" hidden></p>';
+const panelTrail = [];
+function panel(title, description, kind, body, footer = "") {
+  const dlg = $("dialog");
+  const started = modal === "advanced-review" && kind === "activity-result";
+  const loading = modal === "advanced-loading" || (kind === "advanced-loading" && modal === "advanced-flow");
+  if (!dlg.open || kind === "tools" || started || (kind === "activity" && modal === "activity-result")) {
+    panelTrail.length = 0;
+  } else if (modal !== kind && !loading) {
+    const secret = dlg.querySelector('input[type="password"]');
+    if (secret) secret.value = "";
+    const submitter = dlg.querySelector('button[type="submit"]:disabled');
+    if (submitter && kind === "advanced-review") submitter.disabled = false;
+    panelTrail.push({ title: $("dialog-title").textContent, kind: modal, width: dlg.className,
+      nodes: [...dlg.children], focus: kind === "advanced-review" && submitter || document.activeElement,
+      top: dlg.querySelector(".dialog-body").scrollTop });
+  }
+  const parent = panelTrail.at(-1);
+  const back = parent ? button(kind === "advanced-review" && parent.kind === "advanced-flow" ?
+    "Edit selection" : parent.title, "panel-back", { glyph: "chevron", style: "text panel-back" }) :
+    kind === "activity" ? button("Tools", "tools", { glyph: "chevron", style: "text panel-back" }) :
+    kind === "activity-result" ? button("Activity", "operations", { glyph: "chevron", style: "text panel-back" }) : "";
+  const inventory = kind === "advanced-flow" && ["apks", "appdata"].includes(advancedDraft?.id);
+  const wide = inventory || ["activity-result", "case-report", "diagnostics"].includes(kind);
+  showModal(title, description, `<div class="tools-panel">${body}</div>`, kind, wide, footer, back);
+  dlg.classList.add("tools-dialog");
 }
 
-async function operationsView() {
-  const { operations: ops } = await api("/api/operations");
-  const content = `<div class="transfer-list">${ops.map(op => {
-    const live = ["queued", "preparing", "running", "paused", "verifying"].includes(op.state);
-    return `<div class="operation-row"><strong>${escape(op.description)}</strong> ${pill(op.state)}
-    ${op.error ? '<small>' + escape(op.error) + '</small>' : ""}
-    ${actions(live ? button("Cancel", "op-cancel", { value: op.id, key: op.id + "cancel" }) : "",
-      ["paused", "running"].includes(op.state) ? button(op.state === "paused" ? "Unpause process" : "Pause process", op.state === "paused" ? "op-resume" : "op-pause", { value: op.id, key: op.id + "pause" }) : "",
-      !live && op.kind !== "reviewed-transfer" && op.progress.command && ["failed", "cancelled", "interrupted"].includes(op.state) ?
-      button("Retry", "op-retry", { value: op.id, key: op.id + "retry" }) : "",
-      button("Output", "op-output", { value: op.id, key: op.id + "output", style: "text" }))}</div>`;
-  }).join("") || "<p>No operations yet.</p>"}</div>`;
-  showModal("Operations", "Pause, cancel or inspect an independent operation.",
-    actions(button("Refresh status", "refresh-operations", { style: "text" })) + content, "operations", true);
+function previousPanel() {
+  const parent = panelTrail.pop();
+  if (!parent) return;
+  advancedNonce++;
+  const dlg = $("dialog");
+  dlg.replaceChildren(...parent.nodes);
+  modal = dlg.dataset.kind = parent.kind;
+  dlg.className = parent.width;
+  dlg.querySelector(".dialog-body").scrollTop = parent.top;
+  const target = parent.focus;
+  if (dlg.contains(target) && !target.disabled) target.focus({ preventScroll: true });
+  else $("dialog-title").focus();
+  if (modal === "activity") {
+    openActivity = "";
+    activityRevision++;
+    current.delete("activity-content");
+    refreshActivity();
+  }
+}
+
+const readableState = state => activityStates[state] || state.replaceAll("_", " ");
+const statePill = state => pill(readableState(state), ["failed", "partial", "restricted", "changed", "missing"].includes(state) ? "amber" : "");
+const caseLabel = item => basename(item.path) + (item.device ? " · " + item.device : "");
+const information = values => `<dl class="tools-fields">${Object.entries(values).map(([label, value]) =>
+  `<dt>${escape(label)}</dt><dd>${escape(value || "Unavailable")}</dd>`).join("")}</dl>`;
+const checkedList = (rows, selected, name, details = {}) => `<div class="tool-choices">${Object.entries(rows).map(([id, label]) =>
+  `<label class="tool-choice"><input type="checkbox" name="${name}" value="${escape(id)}"${selected.has(id) ? " checked" : ""}>
+    <span><strong>${escape(label)}</strong>${details[id] ? `<small>${escape(details[id])}</small>` : ""}</span></label>`).join("")}</div>`;
+
+let advancedDraft, advancedNonce = 0, openActivity = "", activityPolling = false, activityRevision = 0;
+let caseRows = [], historyPath = "";
+
+function toolMenu() {
+  panel("Tools", "", "tools", `<div class="tools-menu">
+    ${[["advanced", "Advanced acquisition", "layers"], ["operations", "Activity", "download"],
+      ["cases", "Rescue History", "history"], ["connection-help", "Connection help", "phone"],
+      ["diagnostics", "Diagnostics", "file"], ["settings", "Settings", "tools"]]
+      .map(([key, title, glyph]) => button(title, key, { glyph, tail: "chevron" })).join("")}</div>`);
+}
+
+function advancedMenu() {
+  advancedNonce++;
+  panel("Advanced acquisition", "Review the data and destination before starting.", "advanced",
+    `<div class="tools-list">${Object.entries(advanced).map(([id, [label, detail, glyph]]) =>
+      `<button class="tool-row" type="button" data-act="advanced-select" data-value="${id}" data-key="tool-${id}">
+        ${entryIcon(glyph)}<span><strong>${label}</strong><small>${detail}</small></span>${icon("chevron")}</button>`).join("")}</div>`);
+}
+
+async function loadAdvanced(id) {
+  if (!advanced[id]) return;
+  const nonce = ++advancedNonce;
+  const [title, description] = advanced[id];
+  advancedDraft = { id, selected: new Set(), filter: "all", query: "", destination: connection.settings?.output_dir || "~/AndroidRescue" };
+  if (id !== "hash" && !ready()) {
+    panel(title, description, "advanced-flow", notice("Verify the phone first", "Connect and select your Android phone to use this tool.", "warning"),
+      actions(button("Connection help", "connection-help")));
+    return;
+  }
+  panel(title, description, "advanced-loading", '<p role="status">Loading…</p>');
+  try {
+    const data = id === "hash" ? await api("/api/cases") :
+      await api("/api/advanced/inventory", { action: id, generation: generation() });
+    if (nonce !== advancedNonce || modal !== "advanced-loading") return;
+    advancedDraft.data = data;
+    renderAdvanced();
+  } catch (error) {
+    if (nonce !== advancedNonce || modal !== "advanced-loading") return;
+    panel(title, description, "advanced-flow", notice("Couldn’t load this workflow", error.message, "warning"),
+      actions(button("Try again", "advanced-select", { value: id })));
+  }
+}
+
+function visibleApps(draft) {
+  const query = draft.query.toLocaleLowerCase();
+  return draft.data.apps.filter(row => row.id.toLocaleLowerCase().includes(query) &&
+    (draft.filter === "all" || (draft.filter === "third-party" ? row.third_party : !row.third_party)));
+}
+
+function renderApps() {
+  const draft = advancedDraft;
+  const rows = visibleApps(draft);
+  const selectable = rows.filter(row => draft.id === "apks" || row.status === "accessible");
+  const selected = selectable.filter(row => draft.selected.has(row.id)).length;
+  replace("advanced-apps", rows.length ? `<ul class="tools-list">${rows.map(row => `<li class="tool-app">
+    <label class="tool-choice"><input type="checkbox" data-app="${escape(row.id)}" data-key="app-${escape(row.id)}"
+      ${draft.selected.has(row.id) ? "checked" : ""} ${draft.id === "appdata" && row.status !== "accessible" ? "disabled" : ""}>
+      <span><strong>${escape(row.id)}</strong><small>${row.third_party ? "Third-party app" : "System app"}</small></span>
+    </label>${row.status ? statePill(row.status) : ""}${row.detail && row.status !== "accessible" ?
+      `<small class="tool-app-detail">${escape(row.detail)}</small>` : ""}</li>`).join("")}</ul>` : '<p class="dialog-note">No applications match this view.</p>');
+  const selectAll = $("advanced-all");
+  selectAll.disabled = !selectable.length;
+  selectAll.checked = selectable.length > 0 && selected === selectable.length;
+  selectAll.indeterminate = selected > 0 && selected < selectable.length;
+  $("advanced-count").textContent = `${draft.selected.size} selected · ${rows.length} shown`;
+  updateAdvancedReview();
+}
+
+function updateAdvancedReview() {
+  const formNode = $("dialog").querySelector('form[data-form="advanced-review"]');
+  if (!formNode) return;
+  const id = advancedDraft.id;
+  const blocked = ["apks", "appdata", "providers", "auto"].includes(id) && !advancedDraft.selected.size ||
+    id === "hash" && !formNode.elements.case?.value;
+  const review = formNode.querySelector('button[type="submit"]');
+  if (review) review.disabled = blocked;
+}
+
+function renderAdvanced() {
+  const draft = advancedDraft;
+  const { id, data } = draft;
+  const [title, description, , startLabel] = advanced[id];
+  let body = "";
+  if (id === "apks" || id === "appdata") {
+    body = `<div class="tools-filters">
+      <label class="form-field"><span>Search packages</span><input id="advanced-query" type="search" value="${escape(draft.query)}" autocomplete="off"></label>
+      <label class="form-field"><span>Show</span><select id="advanced-filter">
+        ${[["all", "All apps"], ["third-party", "Third-party apps"], ["system", "System apps"]]
+          .map(([value, text]) => `<option value="${value}"${draft.filter === value ? " selected" : ""}>${text}</option>`).join("")}
+      </select></label></div>
+      <div class="tools-selection"><label class="ack"><input type="checkbox" id="advanced-all"><span>Select All shown</span></label>
+      <p id="advanced-count" role="status"></p></div>
+      <div id="advanced-apps" class="tools-inventory" tabindex="0" aria-label="Installed apps"></div>
+      ${id === "appdata" && !data.apps.some(row => row.status === "accessible") ?
+        notice("No accessible app data", "Android did not grant run-as access to any installed application.", "warning") : ""}`;
+  } else if (id === "providers") {
+    body = checkedList(providerChoices, draft.selected, "scope") +
+      '<p class="dialog-note">Android permissions and available providers determine which categories can be saved.</p>';
+  } else if (id === "hash") {
+    body = data.cases.length ? `<label class="form-field"><span>Existing case</span><select name="case" required>
+      <option value="">Choose a case</option>${data.cases.map(row =>
+        `<option value="${escape(row.path)}"${draft.casePath === row.path ? " selected" : ""}>${escape(caseLabel(row))}</option>`).join("")}</select></label>
+      ${notice("Local SHA-256 check", "Compare files with their saved manifests or receipts. This works without a phone. Any source comparisons shown are from the original copy.")}` :
+      notice("No cases available", "Use Rescue History or Settings to select a previously saved case.");
+  } else if (id === "auto") {
+    body = checkedList(acquisitionChoices, draft.selected, "scope", {
+      storage: data.roots.length ? data.roots.map(root => root.remote).join(" · ") :
+        "No readable roots found. This category will report unavailable.",
+      apks: `All ${data.apps.length} installed packages shown by Android, including system apps.`,
+      appdata: "Check all installed apps and archive only those that permit run-as. Android may restrict every app.",
+      providers: Object.values(providerChoices).join(", "),
+      metadata: "Device, Android version, security patch and build information.",
+      bugreport: "Android diagnostics can contain sensitive information.",
+      hash: "Record local hashes for this new acquisition after collection.",
+    });
+  } else if (id === "metadata") {
+    body = information(data.device);
+  } else if (id === "bugreport") {
+    body = notice("Contains sensitive diagnostics", "The report can include device identifiers, app and system logs, and recent activity. Keep the saved ZIP private.") +
+      '<p class="dialog-note">Collection may take several minutes. You can check status or cancel in Activity.</p>';
+  } else if (!data.available) {
+    panel(title, description, "advanced-flow", notice("scrcpy is unavailable",
+      "Install scrcpy with Homebrew (brew install scrcpy), then reopen this tool. The phone must be verified before a session can start.", "warning"),
+      actions(button("Check again", "advanced-select", { value: id })));
+    return;
+  } else {
+    body = notice("Interactive session", "Screen control opens a separate app. Your interactions can change the phone. Use Stop in Activity to end the session.");
+  }
+  const destination = ["hash", "scrcpy"].includes(id) ? "" : formField("Save new case in", "destination", draft.destination);
+  const canAdvance = id !== "hash" || data.cases.length;
+  const reviewLabel = ["metadata", "bugreport", "hash", "scrcpy"].includes(id) ? "Review " + startLabel.toLowerCase().replace(/^(save|collect|verify|launch) /, "") : "Review selection";
+  panel(title, description, "advanced-flow",
+    `<form data-form="advanced-review" class="tools-form">${data.device ? `<p class="dialog-note">Verified phone · ${escape(data.device.Model)}</p>` : ""}
+      ${body}${destination}${toolsError()}<div class="tools-actions">
+      ${canAdvance ? submit(reviewLabel) : ""}</div></form>`);
+  current.delete("advanced-apps");
+  if (id === "apks" || id === "appdata") renderApps();
+  updateAdvancedReview();
+}
+
+function showAdvancedReview(review, retry = false) {
+  const id = review.action;
+  const [title, , , label] = advanced[id];
+  panel(title, retry ? "Confirm the original scope for another attempt." : "Confirm this operation and its exact destination.",
+    "advanced-review", form("advanced-start", `<input type="hidden" name="review" value="${escape(review.review)}">
+    ${information({ Phone: review.device?.Model || "Local case", ...(review.destination ? { Destination: review.destination } : {}) })}
+    <section class="reviewed-scope"><h3>Reviewed scope</h3><ul>${review.labels.map(value => `<li>${escape(value)}</li>`).join("")}</ul></section>
+    ${retry && review.destination && id !== "hash" ? '<p class="dialog-note">A new case preserves the files and results from the previous attempt.</p>' : ""}
+    ${id === "bugreport" || (id === "auto" && review.labels.includes("Android bug report")) ?
+      notice("Sensitive diagnostic content", "Keep the report private and review it before sharing.") : ""}`, label));
+}
+
+function activityProgress(op) {
+  if (!activeStates.has(op.state) || op.state === "queued") return "";
+  const { percent, phase } = op.progress;
+  const label = op.kind === "scrcpy" ? (op.state === "preparing" ? "Waiting for a video frame" : "Phone screen displayed") :
+    phase || (op.kind === "bugreport" ? "Waiting for Android to finish the report" : "Working");
+  if (op.kind === "scrcpy" && op.state === "running") return `<p class="dialog-note">${label}</p>`;
+  const aggregate = op.kind === "auto" && op.result?.total_categories ?
+    `${op.result.completed_categories} of ${op.result.total_categories} data categories finished · ` : "";
+  return `<div class="tools-progress"><span>${aggregate}${escape(label)}${Number.isFinite(percent) ? " · " + number.format(percent) + "%" : ""}</span>
+    <progress aria-label="${escape(label)}"${Number.isFinite(percent) ? ` value="${percent}" max="100"` : ""}></progress></div>`;
+}
+
+function activityRow(op) {
+  const live = activeStates.has(op.state);
+  const transfer = op.transfer && transfers.find(item => item.id === op.transfer);
+  const count = op.kind === "hash" ? undefined : op.result?.artifact_count ?? transfer?.unique_saved;
+  const subtitle = [op.device, op.scope.length ? (op.scope.length > 4 ? op.scope.slice(0, 3).join(", ") +
+    ` and ${op.scope.length - 3} more` : op.scope.join(", ")) : "", count !== undefined && countText(count) + " saved"].filter(Boolean).join(" · ");
+  return `<article class="tools-entry"><div class="tools-entry-heading"><h3>${escape(op.description)}</h3>${statePill(op.state)}</div>
+    ${subtitle ? `<p>${escape(subtitle)}</p>` : ""}${op.destination ? `<p class="saved-path">${escape(op.destination)}</p>` : ""}
+    ${op.error ? `<p>${escape(op.error)}</p>` : ""}${activityProgress(op)}
+    ${actions(live ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id, key: "cancel-" + op.id }) : "",
+      connection.finder && op.result?.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id, key: "finder-" + op.id }) : "",
+      op.transfer ? button("View transfer report", "report", { value: op.transfer, key: "transfer-" + op.id }) :
+        button("View results", "activity-results", { value: op.id, key: "result-" + op.id }),
+      !live && op.reviewed && retryableStates.has(op.state) ?
+        button("Retry", "activity-retry", { value: op.id, key: "retry-" + op.id }) : "")}</article>`;
+}
+
+function operationsView() {
+  openActivity = "";
+  activityRevision++;
+  current.delete("activity-content");
+  panel("Activity", "Follow live work and open its saved results.", "activity",
+    '<div id="activity-content"><p role="status">Loading activity…</p></div>');
+  return refreshActivity();
+}
+
+function showActivityResults(id) {
+  openActivity = id;
+  activityRevision++;
+  current.delete("activity-content");
+  panel("Activity results", "", "activity-result", '<div id="activity-content"><p role="status">Loading results…</p></div>');
+  return refreshActivity();
+}
+
+function resultRow(op, row) {
+  return `<li class="tool-result"><div class="tools-entry-heading"><strong>${escape(row.label)}</strong>${statePill(row.status)}</div>
+    ${row.detail ? `<p>${escape(row.detail)}</p>` : ""}${row.count !== undefined ? `<p>${escape(countText(row.count))}</p>` : ""}
+    ${row.information ? information(row.information) : ""}
+    ${[...(row.artifacts || []), ...(row.examples || [])].map(path =>
+      `<div class="saved-artifact"><code>${escape(path)}</code>${connection.finder && row.artifacts.includes(path) ?
+        button("Show in Finder", "activity-artifact", { value: JSON.stringify([op.id, path]), key: "artifact-" + path, style: "text" }) : ""}</div>`).join("")}</li>`;
+}
+
+function resultBody(op) {
+  const result = op.result || {};
+  const rows = result.items || [];
+  const categories = [...new Set(rows.map(row => row.category))];
+  const storageNote = op.kind === "hash" ? notice("Local verification", "Results compare the saved files with recorded hashes. Source comparisons refer to the original acquisition.") : "";
+  const appDataRows = rows.filter(row => row.category === "appdata");
+  const emptyData = (op.kind === "appdata" || appDataRows.length) && !activeStates.has(op.state) &&
+    !appDataRows.some(row => row.artifacts.length) ?
+    notice("No app data was recovered", "Review each selected app for its Android access or archive result.", "warning") : "";
+  return `<div class="tools-entry-heading"><h3>${escape(op.description)}</h3>${statePill(op.state)}</div>
+    ${information({ ...(op.device ? { Phone: op.device } : {}), ...(op.destination ? { Destination: op.destination } : {}),
+      ...(result.artifact_count !== undefined && op.kind !== "hash" ? { "Saved files": String(result.artifact_count) } : {}) })}
+    ${storageNote}${emptyData}
+    ${op.error || result.detail ? notice("Activity status", op.error || result.detail, "warning") : ""}
+    ${activityProgress(op)}
+    ${categories.map(category => `<section class="tools-results">${op.kind === "auto" ?
+      `<h3>${escape(acquisitionChoices[category])}</h3>` : ""}
+      <ul class="tools-list">${rows.filter(row => row.category === category).map(row => resultRow(op, row)).join("")}</ul></section>`).join("")}
+    ${!rows.length && !activeStates.has(op.state) && !op.error && op.kind !== "scrcpy" ? '<p class="dialog-note">No structured results are available for this activity.</p>' : ""}
+    ${actions(activeStates.has(op.state) ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id }) : "",
+      connection.finder && result.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id }) : "",
+      op.kind === "hash" && rows.length ? button("Download verification report", "download-verification", { value: op.id }) : "")}
+    <details data-keep-open="technical-output" class="tool-technical"><summary>Technical details</summary>
+    <pre class="operation-output">${escape(op.output_tail || "No process output was recorded.")}</pre></details>`;
+}
+
+async function refreshActivity() {
+  if (!["activity", "activity-result"].includes(modal) || activityPolling) return;
+  activityPolling = true;
+  const revision = activityRevision;
+  const kind = modal;
+  try {
+    const { operations } = await api("/api/operations" + (openActivity ? "?" + new URLSearchParams({ id: openActivity }) : ""));
+    if (activityRevision !== revision || modal !== kind) return;
+    const body = kind === "activity-result" ?
+      (operations[0] ? resultBody(operations[0]) : "<p>This activity is no longer available.</p>") :
+      (operations.length ? operations.map(activityRow).join("") : '<p>No activity has been recorded yet.</p>');
+    replace("activity-content", body);
+  } catch (error) {
+    if (activityRevision === revision && modal === kind) replace("activity-content", notice("Couldn’t load activity", error.message, "warning"));
+  } finally { activityPolling = false; }
 }
 
 async function casesView() {
   const { cases } = await api("/api/cases");
-  showModal("Rescue History", "Browse existing cases and their reports.", cases.map(item =>
-    `<div class="operation-row"><strong>${escape(basename(item.path))}</strong> ${pill(item.status)}
-      <small>${escape(item.path)} · ${item.failures} failures · ${escape(item.verification || "")}</small>
-      ${actions(button("Open in Finder", "open-case", { value: item.path, key: "finder-" + item.path }),
-        button("Use this case", "use-case", { value: item.path, key: "case-" + item.path }))}</div>`).join("") || "<p>No cases found in the selected destination.</p>", "cases", true);
+  caseRows = cases;
+  if (!cases.some(item => item.path === historyPath)) historyPath = connection.settings?.active_case || "";
+  panel("Rescue History", "Select a case to inspect its saved reports or use it for future reviewed copies.", "cases",
+    (cases.length ? `<label class="form-field"><span>Existing case</span><select id="history-case">
+      <option value="">Choose a case</option>${cases.map(item =>
+        `<option value="${escape(item.path)}"${historyPath === item.path ? " selected" : ""}>${escape(caseLabel(item))}</option>`).join("")}
+      </select></label><div id="case-content"></div>` :
+      '<p>No saved cases were found in the current output folder or Activity.</p>') + toolsError());
+  current.delete("case-content");
+  if (cases.length) renderCase();
+}
+
+function renderCase() {
+  const item = caseRows.find(row => row.path === historyPath);
+  replace("case-content", item ? `<article class="tools-entry">${statePill(item.status)}
+      ${information({ Phone: item.device, Folder: item.path, Failures: String(item.failures), Pending: String(item.pending) })}
+      ${actions(connection.finder ? button("Open in Finder", "open-case", { value: item.path }) : "",
+        button("Use this case", "use-case", { value: item.path }),
+        button("Verify saved files", "history-verify", { value: item.path }))}
+      ${item.reports.length ? `<h3>Saved reports</h3><div class="tools-list">${item.reports.map(report => button(report.replace(/\.(json|csv|txt|md)$/, "").replaceAll("-", " "),
+        "case-report", { value: report, key: "report-" + report, glyph: "file", tail: "chevron", style: "text" })).join("")}</div>` :
+        '<p class="dialog-note">This case has no saved reports yet.</p>'}
+      ${finderNotice()}</article>` : "");
 }
 
 function settingsView() {
   const settings = connection.settings || {};
-  showModal("Settings", "Set the default output and worker limit for future copies.",
+  panel("Settings", "Set the default output and how many workers can run after relaunch.", "settings",
     form("settings", formField("Mac output folder", "output_dir", settings.output_dir || "~/AndroidRescue") +
       formField("Case name (optional)", "case_name", settings.case_name || "").replace(" required", "") +
-      formField("Worker limit after relaunch", "max_workers", settings.max_workers || 3, "", "number") +
+      formField("Worker limit (1–12)", "max_workers", settings.max_workers || 3, "", "number") +
       formField("Existing case path (optional)", "active_case", settings.active_case || "").replace(" required", "") +
-      (settings.active_case ? notice("Active case", settings.active_case) : "") +
-      actions(button("Use a new case", "new-case"), button("Disconnect phone", "disconnect")), "Save settings"), "settings");
+      (settings.active_case ? notice("Case selected for new copies", settings.active_case) : "") +
+      actions(settings.active_case ? button("Use a new case", "new-case") : "",
+        ready() ? button("Disconnect phone", "disconnect") : ""), "Save settings"));
 }
 
 const toolsActions = {
-  tools: toolMenu,
-  advanced: advancedMenu,
-  "advanced-review": reviewAdvanced,
-  operations: operationsView,
-  "refresh-operations": operationsView,
-  cases: casesView,
-  settings: settingsView,
-  "op-output": async id => {
-    const { operations } = await api("/api/operations");
-    const op = operations.find(item => item.id === id);
-    showModal("Operation output", op.description, `<pre class="operation-output">${escape(op.output_tail || "No output yet.")}</pre>`, "output", true);
+  tools: toolMenu, advanced: advancedMenu, "advanced-select": loadAdvanced,
+  "panel-back": previousPanel, operations: operationsView, cases: casesView, settings: settingsView,
+  "activity-results": showActivityResults,
+  "activity-cancel": async id => { await api("/api/operation/cancel", { id }); await refreshActivity(); },
+  "activity-retry": async id => showAdvancedReview(await api("/api/advanced/retry", { id, generation: generation() }), true),
+  "activity-reveal": id => api("/api/advanced/reveal", { id }),
+  "activity-artifact": value => { const [id, path] = JSON.parse(value); return api("/api/advanced/reveal", { id, path }); },
+  "download-verification": async id => {
+    const { operations: [op] } = await api("/api/operations?" + new URLSearchParams({ id }));
+    download("android-rescue-verification.txt", ["Android Rescue Local verification", op.destination,
+      "Method: local SHA-256 comparison with recorded baselines.", ...op.result.items.flatMap(row =>
+        [`${row.label} · ${readableState(row.status)} · ${row.count ?? ""} ${row.detail || ""}`, ...(row.examples || [])])].join("\n"));
   },
-  "op-pause": id => changeOperation("pause", id),
-  "op-resume": id => changeOperation("resume", id),
-  "op-cancel": id => changeOperation("cancel", id),
-  "op-retry": id => changeOperation("retry", id),
   "open-case": path => api("/api/open_case", { path }),
-  "use-case": async path => { cancelReview(); await api("/api/settings", { active_case: path }); dismissModal(); await tick(); announce("Case selected for future reviews."); },
-  "new-case": async () => { cancelReview(); await api("/api/settings", { active_case: "" }); await tick(); settingsView(); },
+  "use-case": async path => {
+    await api("/api/settings", { active_case: path }); cancelReview(); await tick(); announce("Case selected for future copies.");
+  },
+  "new-case": async () => { await api("/api/settings", { active_case: "" }); cancelReview(); await tick(); settingsView(); },
+  "history-verify": async path => {
+    await loadAdvanced("hash");
+    if (modal === "advanced-flow" && advancedDraft?.id === "hash") { advancedDraft.casePath = path; renderAdvanced(); }
+  },
+  "case-report": async report => {
+    const path = historyPath;
+    const result = await api("/api/case/report?" + new URLSearchParams({ case: path, report }));
+    const text = report.endsWith(".json") && !result.truncated ? JSON.stringify(JSON.parse(result.content), null, 2) : result.content;
+    panel("Saved report", report, "case-report",
+      (result.truncated ? notice("Preview shortened", "Open the saved file to read the full report.") : "") +
+      `<pre class="operation-output">${escape(text)}</pre>` + finderNotice() + toolsError(),
+      actions(connection.finder ? button("Show in Finder", "case-report-finder", { value: report }) : ""));
+  },
+  "case-report-finder": report => api("/api/open_case", { path: historyPath, report }),
   disconnect: async () => { await api("/api/disconnect", {}); dismissModal(); await tick(); },
   diagnostics: async () => {
-    const diagnostics = await api("/api/diagnostics", undefined, true);
-    showModal("Diagnostics", "Review local connection and operation details.",
-      actions(button("Export redacted diagnostics", "export-diagnostics")) + `<pre class="operation-output">${escape(diagnostics)}</pre>`, "diagnostics", true);
+    panel("Diagnostics", "Check ADB, the selected transport and recorded activity.", "diagnostics", '<p role="status">Collecting local diagnostics…</p>');
+    try {
+      const diagnostics = await api("/api/diagnostics", undefined, true);
+      if (modal !== "diagnostics") return;
+      panel("Diagnostics", "Check ADB, the selected transport and recorded activity.", "diagnostics",
+        `<pre class="operation-output">${escape(diagnostics)}</pre>` + toolsError(),
+        actions(button("Export redacted diagnostics", "export-diagnostics")));
+    } catch (error) {
+      if (modal === "diagnostics") panel("Diagnostics", "", "diagnostics", notice("Couldn’t collect diagnostics", error.message, "warning"),
+        actions(button("Try again", "diagnostics")));
+    }
   },
   "export-diagnostics": async () => download("android-rescue-diagnostics.txt", await api("/api/diagnostics/export", undefined, true)),
   destination: () => showModal("Change destination", "Choose a Mac folder for the reviewed copy.",
     form("destination", formField("Mac output folder", "output_dir", draft().destination || connection.settings?.output_dir || "~/AndroidRescue"), "Review new destination")),
 };
-async function changeOperation(action, id) {
-  await api("/api/operation/" + action, { id });
-  await tick();
-  await operationsView();
-}
+
 const toolForms = {
   settings: async values => {
     const maxWorkers = Number(values.max_workers);
-    if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw new Error("Choose a positive worker limit.");
-    cancelReview();
+    if (!Number.isInteger(maxWorkers) || maxWorkers < 1 || maxWorkers > 12) throw new Error("Choose a worker limit from 1 to 12.");
     await api("/api/settings", { ...values, max_workers: maxWorkers });
+    cancelReview();
     dismissModal();
     await tick();
+    announce("Settings saved.");
   },
   destination: async ({ output_dir }) => {
     const input = reviewInput;
@@ -124,24 +449,51 @@ const toolForms = {
     dismissModal();
     await beginReview(input, reviewBack);
   },
-  advanced: async values => {
-    if (values.authorize !== "on" || !ready() || Number(values.generation) !== generation()) throw new Error("Verify and authorize the intended phone again.");
-    const action = values.action, extra = [];
-    if (action === "auto") {
-      if (!values.hash) extra.push("--no-hash");
-      if (!values.apks) extra.push("--apk-mode", "none");
-      if (!values.appdata) extra.push("--no-debuggable-data");
-      if (!values.providers) extra.push("--no-providers");
-      if (!values.bugreport) extra.push("--no-bugreport");
-    }
-    if (action === "apks" && values["apk-mode"]) extra.push("--apk-mode", values["apk-mode"]);
-    if (action === "scrcpy") await api("/api/scrcpy", {});
-    else await api("/api/worker", { action, extra });
-    dismissModal();
-    await tick();
-    await operationsView();
+  "advanced-review": async values => {
+    const state = advancedDraft;
+    state.destination = values.destination || state.destination;
+    state.casePath = values.case;
+    const payload = state.id === "hash" ? { action: state.id, case: state.casePath } :
+      { action: state.id, inventory: state.data.inventory, generation: state.data.generation,
+        destination: state.destination, selected: [...state.selected] };
+    const review = await api("/api/advanced/review", payload);
+    if (modal === "advanced-flow" && advancedDraft === state) showAdvancedReview(review);
+  },
+  "advanced-start": async ({ review }) => {
+    const { id } = await api("/api/advanced/start", { review });
+    if (modal === "advanced-review") await showActivityResults(id);
   },
 };
+
+$("dialog").addEventListener("input", ({ target }) => {
+  if (target.id !== "advanced-query" || !advancedDraft) return;
+  advancedDraft.query = target.value;
+  renderApps();
+});
+$("dialog").addEventListener("change", ({ target }) => {
+  if (target.id === "history-case") {
+    historyPath = target.value;
+    renderCase();
+  } else if (target.id === "advanced-filter") {
+    advancedDraft.filter = target.value;
+    renderApps();
+  } else if (target.id === "advanced-all") {
+    for (const row of visibleApps(advancedDraft)) {
+      if (advancedDraft.id === "appdata" && row.status !== "accessible") continue;
+      if (target.checked) advancedDraft.selected.add(row.id);
+      else advancedDraft.selected.delete(row.id);
+    }
+    renderApps();
+  } else if (target.dataset.app) {
+    if (target.checked) advancedDraft.selected.add(target.dataset.app);
+    else advancedDraft.selected.delete(target.dataset.app);
+    renderApps();
+  } else if (target.name === "scope" && modal === "advanced-flow") {
+    if (target.checked) advancedDraft.selected.add(target.value);
+    else advancedDraft.selected.delete(target.value);
+    updateAdvancedReview();
+  } else if (target.name === "case" && modal === "advanced-flow") updateAdvancedReview();
+});
 
 const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions };
 const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms };
@@ -152,3 +504,4 @@ tick();
 setInterval(tick, 750);
 pollTransfers();
 setInterval(pollTransfers, 750);
+setInterval(refreshActivity, 1000);

@@ -593,8 +593,10 @@ def main() -> int:
         req("POST", "/api/settings", {"output_dir": str(work / "cases"), "active_case": str(case)})
 
         # Hash/verification report and Rescue History inspection.
-        hashop = req("POST", "/api/worker", {"action": "hash", "extra": []})
+        verification = req("POST", "/api/advanced/review", {"action": "hash", "case": str(case)})
+        hashop = req("POST", "/api/advanced/start", {"review": verification["review"]})
         hash_op = wait_op(hashop["id"])
+        assert hash_op["state"] in {"completed", "partial"}, hash_op
         final_cases = state()["cases"]
         reports = final_cases[0].get("reports", []) if final_cases else []
         manifest = case / "manifests" / "SHA256SUMS.txt"

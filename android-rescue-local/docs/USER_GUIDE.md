@@ -10,7 +10,7 @@ This guide describes the browser workspace. For installation see `INSTALLATION.m
 4. Approve Android's authorization prompt on the device. The product cannot and must not bypass it.
 5. Start the workspace with `./android-rescue.command`. Use the browser page opened by the launcher; it contains the per-launch token.
 
-The workspace is local-only. The token protects the loopback control API during that launch. Closing a browser tab does not necessarily stop an already running worker; use **Operations** for authoritative state.
+The workspace is local-only. The token protects the loopback control API during that launch. Closing a browser tab does not necessarily stop an already running worker; use **Activity** for authoritative state.
 
 ## 1. Connection
 
@@ -53,13 +53,13 @@ Use **Browse files** when you already know the path. **Tools → Rescue History*
 
 Use **Transfers** to see what saved, failed, remains pending or was excluded. Open a file row in **Transfer report** for exact paths, a local SHA-256 receipt and the phone comparison status. **Attempt history** includes copy and reuse totals and recorded evidence from past attempts. **Open in Finder** reveals the registered output. After the original phone is verified again, **Resume copy** checks saved receipts and restarts incomplete files from the beginning.
 
-## 5. Operations
+## 5. Activity
 
-Open **Tools → Operations** to monitor independent work.
+Open **Tools → Activity** to monitor independent work.
 
-- Operations can run concurrently within the configured worker bound.
+- Independent jobs can run concurrently within the configured worker bound.
 - Pause/resume is available only where the operation type supports it. Cancellation terminates the selected operation's process group, not unrelated jobs or terminals.
-- Use **Resume copy** in Transfers after an interrupted reviewed copy. Advanced worker operations retain their existing retry control in Operations.
+- Use **Resume copy** in Transfers after an interrupted reviewed copy. Advanced worker operations retain their existing retry control in Activity.
 - Output is bounded in the UI; consult reports/logs for complete evidence.
 - Closing the workspace browser does not by itself prove a subprocess stopped. Use operation state and process cleanup evidence.
 
@@ -74,7 +74,7 @@ Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or 
 - Choose **New tab → Phone Shell** after verifying the phone. Type at the Android prompt. Use arrows, Backspace, Delete, Up/Down history and Tab completion as supported by the shell. Typed text stays in the active shell across Basic and Power.
 - Ctrl+C affects the focused tab’s foreground command. Command+C copies selection and Command+V pastes. F6 or Shift+Tab moves focus to the tabs. **Terminal options** opens a menu with search, a second-transcript preview, recorded input history clearing and output export. Use arrows to move through the menu and Escape to return to its button. Android’s own shell history stays on the phone when you clear the app’s recorded input history.
 - An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
-- Choose **New tab → Mac ADB** and type `yes` to authorize the tab. Try `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. The tab shows the exact source, size and destination filename. At **Proceed with copy? [y/N]**, type `y` or `yes` to copy, or press Enter or type `no` to cancel. Use `help` for the syntax and `exit` to end the session. Ctrl+C stops checking, cancels pending approval or interrupts that tab’s copy. The tab shows the saved path and the available integrity evidence, and the result is recorded in Transfers.
+- Choose **New tab → Mac ADB** and type `yes` to open the tab. Try `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. The tab shows the exact source, size and destination filename. At **Proceed with copy? [y/N]**, type `y` or `yes` to copy, or press Enter or type `no` to cancel. Use `help` for the syntax and `exit` to end the session. Ctrl+C stops checking, cancels pending approval or interrupts that tab’s copy. The tab shows the saved path and the available integrity evidence, and the result is recorded in Transfers.
 
 Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer contract](TRANSFER_INTEGRITY.md).
 
@@ -82,23 +82,11 @@ Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer co
 
 Open **Tools → Rescue History** to inspect previous cases.
 
-The table shows case path, device association, operation type, status, failure count, pending count and verification summary. Source verification counts are shown separately because local hashing and source-side comparison are different evidence classes.
+Choose a case to inspect counts and saved reports. **Use this case** selects it for future reviewed copies. Open the folder with Finder on macOS.
 
-Use **Open in Finder** to reveal a case or **Use this case** to choose it for future work. The workspace checks case identity before reviewed copies. Existing compatibility CLI case options remain available.
+## 8. Advanced acquisition
 
-## 8. Advanced operations
-
-Open **Tools → Advanced acquisition** for bounded Android-permitted operations:
-
-- APK/split APK export;
-- run-as app data only where Android permits it;
-- provider exports (permission-dependent and sensitive);
-- device/package/user/settings metadata;
-- bugreport;
-- local hash manifest;
-- optional scrcpy screen control.
-
-These operations do not bypass Android permissions. Inaccessible providers or apps are explicit failures or unavailable results, not hidden omissions. scrcpy interaction can change device state.
+Follow the [workflow and results guide](ADVANCED_OPERATIONS.md) to select apps, provider categories or shared storage, collect reports, verify a saved case offline and control the phone with scrcpy.
 
 ## 9. Diagnostics
 
@@ -112,9 +100,9 @@ Open **Tools → Diagnostics** for connection and operation troubleshooting.
 
 If an operation is interrupted or fails:
 
-1. Read the failure reason in Operations and reports.
+1. Read the failure reason in Activity and reports.
 2. Correct the cause: reconnect/authorize the device, free disk space, narrow the selection or resolve a permission issue.
-3. Resume the reviewed copy in Transfers or retry an eligible advanced operation in Operations.
+3. Resume the reviewed copy in Transfers or retry an eligible advanced operation in Activity.
 4. Android Rescue skips only files whose local size and SHA-256 match the recorded integrity state. Missing, modified, corrupt or unverified files are copied again.
 5. Treat `verification-failed` files as untrusted until recopied and verified.
 

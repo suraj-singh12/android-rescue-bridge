@@ -31,11 +31,13 @@ class OperationState(str, Enum):
     RETRYING = "retrying"
     FAILED = "failed"
     PARTIAL = "partial"
+    UNAVAILABLE = "unavailable"
+    ENDED = "ended"
     CANCELLED = "cancelled"
 
 
 ACTIVE_STATES = {OperationState.QUEUED, OperationState.PREPARING, OperationState.RUNNING, OperationState.PAUSED, OperationState.RETRYING, OperationState.VERIFYING}
-TERMINAL_STATES = {OperationState.COMPLETED, OperationState.FAILED, OperationState.PARTIAL, OperationState.CANCELLED, OperationState.INTERRUPTED}
+TERMINAL_STATES = {OperationState.COMPLETED, OperationState.FAILED, OperationState.PARTIAL, OperationState.CANCELLED, OperationState.INTERRUPTED, OperationState.UNAVAILABLE, OperationState.ENDED}
 
 
 @dataclass
@@ -271,6 +273,12 @@ class OperationManager:
             op.process = None
             op.pid = None
             op.cancel_event.clear()
+            op.cancel_state = OperationState.CANCELLED
+            op.output_tail = ""
+            op.output_truncated = False
+            op.output_escape_pending = ""
+            for key in ("exit_code", "phase", "percent", "files_completed", "files_total", "detail", "output_bytes_observed"):
+                op.progress.pop(key, None)
             if connection_generation is not None:
                 op.connection_generation = connection_generation
                 op.env_overlay = dict(env or {})
@@ -388,15 +396,17 @@ class OperationManager:
             )
             op.process = proc
             op.pid = proc.pid
-            op.state = OperationState.RUNNING
+            op.state = OperationState.PREPARING if op.kind == "scrcpy" else OperationState.RUNNING
             op.attempt += 1
         self._emit(op)
         self._persist(op)
         pump = threading.Thread(target=self._pump_output, args=(op, proc), name=f"rescue-output-{op.id}", daemon=True)
         pump.start()
         sigterm_at: Optional[float] = None
+        startup_deadline = time.monotonic() + 30
         while proc.poll() is None:
-            if op.cancel_event.is_set() and sigterm_at is None:
+            screen_timeout = op.kind == "scrcpy" and op.state == OperationState.PREPARING and time.monotonic() > startup_deadline
+            if (op.cancel_event.is_set() or screen_timeout) and sigterm_at is None:
                 sigterm_at = time.time()
                 try:
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -410,10 +420,36 @@ class OperationManager:
             time.sleep(0.05)
         pump.join(timeout=1)
         rc = proc.returncode
+        outcome = {}
+        if op.progress.get("advanced_result"):
+            try:
+                outcome = json.loads(Path(op.progress["advanced_result"]).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
         with self._lock:
             if op.cancel_event.is_set():
                 op.state = op.cancel_state
                 op.error = op.error or "Cancelled by operator"
+            elif op.kind == "scrcpy":
+                if rc == 0 and op.progress.get("screen_ready"):
+                    op.state = OperationState.ENDED
+                elif rc == 3 and outcome.get("state") == "unavailable":
+                    op.state = OperationState.UNAVAILABLE
+                    op.error = outcome.get("detail", "scrcpy is unavailable")
+                else:
+                    op.state = OperationState.FAILED
+                    op.error = outcome.get("detail") or ("The screen control session ended with an error"
+                                                         if op.progress.get("screen_ready") else
+                                                         "scrcpy did not display the phone screen. Check scrcpy, the phone and the selected transport")
+            elif op.progress.get("advanced_result"):
+                expected = {0: OperationState.COMPLETED, 1: OperationState.FAILED,
+                            2: OperationState.PARTIAL, 3: OperationState.UNAVAILABLE}.get(rc)
+                if expected and outcome.get("state") == expected.value:
+                    op.state = expected
+                    op.error = outcome.get("detail", "")
+                else:
+                    op.state = OperationState.FAILED
+                    op.error = "The worker stopped before recording a verified result"
             elif rc == 0:
                 op.state = OperationState.COMPLETED
             elif rc == 2 and op.kind == "reviewed-transfer":
@@ -490,6 +526,9 @@ class OperationManager:
                 op.output_truncated = True
             else:
                 op.output_tail = combined
+            if op.kind == "scrcpy" and op.state == OperationState.PREPARING and re.search(r"(?m)^INFO: Texture: \d+x\d+", chunk):
+                op.progress["screen_ready"] = True
+                op.state = OperationState.RUNNING
             matches = re.findall(r"([A-Za-z0-9 _-]+): \[#+-*\]\s+([0-9.]+)%\s+([0-9,]+)/([0-9,]+)(?:\s{2}([^\r\n]+))?", chunk)
             if matches:
                 label, pct, done, total, detail = matches[-1]
@@ -501,7 +540,7 @@ class OperationManager:
                     "detail": (detail or "").strip()[:160],
                 })
                 low = chunk.lower()
-                if "hash" in low or "verifying" in low or "verification" in low:
+                if op.state == OperationState.RUNNING and ("hash" in low or "verifying" in low or "verification" in low):
                     op.state = OperationState.VERIFYING
             op.progress["output_bytes_observed"] = int(op.progress.get("output_bytes_observed", 0)) + len(chunk.encode("utf-8", "replace"))
         self._emit(op)

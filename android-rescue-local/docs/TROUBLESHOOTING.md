@@ -11,3 +11,7 @@
 - **Workspace does not open**: run `./android-rescue.command` from Terminal and copy the loopback URL printed there.
 
 For persistent failures, export redacted diagnostics before sharing.
+
+## Pairing handshake and discovery
+
+A protocol fault alone does not establish a cause. Open a fresh Android pairing dialog, enter its temporary endpoint and code, then use the main Wireless debugging connection port. After a timeout, confirm the local network and update platform-tools. For permission errors on macOS, check Privacy & Security → Local Network for the launching application. When discovery is unavailable, enter the current connection address manually. Choose a transport explicitly when the same verified phone appears on USB and Wi-Fi.
