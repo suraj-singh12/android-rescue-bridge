@@ -4,7 +4,15 @@
 
 The PR identifies the exact candidate and CI run. The audit started from dev e6bdb4fe5c8433424b5cc57817fdd29e86a46ee3. The published v3.0.0 tag points to e83bd3d15c28876ac147f660d211c7975076b980. The owner previously accepted core recovery and later reported working Wi-Fi. The original wireless fault and physical exit-code causes remain unresolved.
 
-## Synthetic screenshots
+## Owner follow-up
+
+The owner authorized the corrective PR into dev and a separate promotion to main after qualification. This authorization covers the dialog corrections and existing #63 work. Physical checks below remain distinct. The [PR acceptance record](https://github.com/suraj-singh12/android-rescue-bridge/pull/64) identifies the final SHA and CI links.
+
+Tools uses a compact 450 px menu. Forms and information use up to 560 px. Inventories, detailed results and technical reports can use 760 px. Header navigation restores the parent panel, retained draft, scroll position and focus. The browser regression checks desktop and compact sizes, including an open Terminal drawer and a repeat review with the original app selection.
+
+[Corrected Tools](images/issue63-tools.png) · [Compact advanced menu](images/issue63-compact.png) · [Updated results](images/issue63-results.png)
+
+## Original synthetic screenshots
 
 [App selection](images/issue63-app-selection.png) · [Provider results](images/issue63-provider-results.png) · [Verification](images/issue63-verification.png) · [Activity](images/issue63-activity.png)
 

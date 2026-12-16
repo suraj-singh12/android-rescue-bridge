@@ -310,19 +310,20 @@ const submit = label => `<button type="submit" class="button primary" data-key="
 const form = (name, fields, label) => `<form data-form="${name}">${fields}<p class="form-error" id="form-error" role="alert" hidden></p>
   <div class="dialog-actions">${button("Cancel", "close-dialog", { style: "text", key: "cancel-dialog" })}${submit(label)}</div></form>`;
 
-function showModal(title, description, body, kind = "", wide = false, footer = "") {
+function showModal(title, description, body, kind = "", wide = false, footer = "", back = "") {
   const dlg = $("dialog");
   if (!dlg.open) modalReturn = document.activeElement;
   modal = kind;
   dlg.dataset.kind = kind;
   dlg.className = wide ? "wide-dialog" : "";
-  dlg.innerHTML = `<div class="dialog-header"><div><h2 id="dialog-title" tabindex="-1">${escape(title)}</h2>
+  dlg.innerHTML = `<div class="dialog-header"><div>${back}<h2 id="dialog-title" tabindex="-1">${escape(title)}</h2>
     ${description ? `<p>${escape(description)}</p>` : ""}</div>${iconButton("Close dialog", "close-dialog", "close")}</div><div class="dialog-body">${body}</div>${footer ? `<footer class="dialog-footer">${footer}</footer>` : ""}`;
   if (!dlg.open) dlg.showModal();
   (dlg.querySelector("input:not([type=checkbox]):not([type=hidden])") || $("dialog-title")).focus();
 }
 
 function dismissModal(restore = true) {
+  panelTrail.length = 0;
   modal = null;
   $("dialog").close();
   if (!restore) return;
@@ -428,8 +429,7 @@ const workspaceActions = {
     notice("Wireless debugging", "Keep both devices on the same local network. Pair once using Android’s pairing dialog, then use the separate connection port.") +
     notice("If Wi-Fi discovery is unavailable", "Enter the connection endpoint manually. On macOS, check Privacy & Security → Local Network if ADB reports a permission issue or the app cannot discover other local devices.") +
     actions(button("Check connection", "refresh-connection"), button("Wi-Fi setup", "wifi", { glyph: "wifi" }),
-      button("Diagnostics", "diagnostics")) + '<p id="connection-help-state" role="status" class="dialog-note"></p>',
-    actions(backTo("Tools", "tools"))),
+      button("Diagnostics", "diagnostics")) + '<p id="connection-help-state" role="status" class="dialog-note"></p>'),
   devices: async () => {
     await api("/api/scan_devices", {});
     await tick();
@@ -469,8 +469,7 @@ function wifiConnect(paired = false) {
     (paired ? notice("Paired with Android", "Connect below to verify the transport before starting work.") : "") +
     form("wifi-connect", formField("Connection address and port", "endpoint", "", "192.168.1.10:39411"), "Connect and verify") +
     actions(button("Find paired transports", "wireless-discovery", { style: "text", glyph: "wifi" })) +
-    '<div id="wireless-discovery-results" class="actions dialog-note" aria-live="polite"></div>',
-    actions(backTo("Pair this Mac", "wifi")));
+    '<div id="wireless-discovery-results" class="actions dialog-note" aria-live="polite"></div>');
 }
 
 const connectionForms = {

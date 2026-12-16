@@ -756,22 +756,26 @@ dialog[data-kind="report"] .dialog-body { min-height: 0; overflow: auto; overscr
 }
 
 /* Tools panels share the workspace's dialog, form and status controls. */
-dialog[open]:is([data-kind="tools"], [data-kind^="advanced"], [data-kind^="activity"],
-  [data-kind^="wireless"], [data-kind="cases"], [data-kind="case-report"],
-  [data-kind="settings"], [data-kind="diagnostics"], [data-kind="connection-help"]) {
+dialog.tools-dialog[open] {
   display: flex;
   flex-direction: column;
+  width: min(var(--panel-width, 560px), calc(100% - 28px));
   max-height: calc(100% - 32px);
 }
-dialog:is([data-kind="tools"], [data-kind^="advanced"], [data-kind^="activity"],
-  [data-kind^="wireless"], [data-kind="cases"], [data-kind="case-report"],
-  [data-kind="settings"], [data-kind="diagnostics"], [data-kind="connection-help"]) .dialog-body {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 18px 20px;
-}
-.dialog-header { flex: none; }
+.tools-dialog:is([data-kind="tools"], [data-kind="advanced-loading"], [data-kind^="wireless"]) { --panel-width: 450px; }
+.tools-dialog.wide-dialog { --panel-width: 760px; }
+.tools-dialog .dialog-header { flex: none; padding: 16px 20px 14px; }
+.tools-dialog .dialog-header h2 { font-size: 22px; }
+.tools-dialog .dialog-header p { line-height: 1.45; }
+.tools-dialog .dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 20px; }
+.tools-dialog .panel-back { padding: 0 4px 0 0; min-height: 28px; gap: 3px; margin: -4px 0 5px; font-size: 13px; }
+.tools-dialog .panel-back .icon { transform: rotate(180deg); width: 14px; }
+.tools-dialog .tools-actions { justify-content: flex-end; }
+.tools-dialog .tools-menu { grid-template-columns: 1fr; gap: 6px; }
+.tools-dialog .tools-menu > .button { min-height: 40px; }
+.tools-dialog .tools-panel form { display: grid; gap: 12px; min-width: 0; }
+.tools-dialog .tools-panel select { min-width: 0; }
+.tools-dialog .tool-row { line-height: 1.4; }
 .tools-panel, .tools-form, .tools-list, .tools-results { display: grid; gap: 12px; min-width: 0; }
 .tools-panel :is(h3, p), .tool-row :is(strong, small) { margin: 0; }
 .tools-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }

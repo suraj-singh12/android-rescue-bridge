@@ -59,13 +59,21 @@ for name in ("base.apk", "split.apk"):
     await page.getByText("Quick Rescue", { exact: true }).first().waitFor();
     for (const [width, height] of [[1280, 800], [800, 800], [660, 600]]) {
       await page.setViewportSize({ width, height });
+      if (width === 660) await click("Terminal");
       await click("Tools");
+      assert((await dialog.boundingBox()).width <= 450);
       await capture("tools-" + width);
       await click("Advanced acquisition");
+      assert((await dialog.boundingBox()).width <= 560);
+      assert.equal(await dialog.locator(".dialog-header .panel-back").innerText(), "Tools");
+      assert.equal(await dialog.locator("footer .panel-back").count(), 0);
       await capture("advanced-" + width);
+      await dialog.locator(".panel-back").click();
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.act), "advanced");
       await close();
       assert.equal(await page.evaluate(() => document.activeElement.dataset.act), "tools");
     }
+    await click("Terminal");
     const generation = (await device.state()).connection_generation;
     const inventory = (await device.request("/api/advanced/inventory", { generation, action: "apks" })).json;
     const scope = { generation, action: "apks", inventory: inventory.inventory, destination: device.info.mac };
@@ -81,6 +89,10 @@ for name in ("base.apk", "split.apk"):
     await page.locator("#advanced-filter").selectOption("third-party");
     await page.locator("#advanced-all").check();
     await capture("app-selection");
+    await dialog.locator('button[type="submit"]').click();
+    await click("Edit selection");
+    assert.equal(await page.locator("#advanced-query").inputValue(), "notes");
+    assert(await page.locator("#advanced-all").isChecked());
     const apk = await start("apks");
     assert.equal(apk.result.artifact_count, 2);
     for (const name of ["base.apk", "split.apk"]) {

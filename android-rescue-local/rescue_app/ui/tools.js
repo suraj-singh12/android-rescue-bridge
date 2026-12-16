@@ -32,11 +32,56 @@ const activityStates = {
 };
 const activeStates = new Set(["queued", "preparing", "running", "paused", "verifying", "retrying"]);
 const retryableStates = new Set(["partial", "unavailable", "failed", "cancelled", "interrupted"]);
-const backTo = (label, action) => button(label, action, { glyph: "back", style: "text" });
+
 const finderNotice = () => connection.finder ? "" : '<p class="dialog-note">Finder actions are available on macOS.</p>';
 const toolsError = () => '<p id="form-error" class="form-error" role="alert" hidden></p>';
-const panel = (title, description, kind, body, footer = "") =>
-  showModal(title, description, `<div class="tools-panel">${body}</div>`, kind, true, footer);
+const panelTrail = [];
+function panel(title, description, kind, body, footer = "") {
+  const dlg = $("dialog");
+  const started = modal === "advanced-review" && kind === "activity-result";
+  const loading = modal === "advanced-loading" || (kind === "advanced-loading" && modal === "advanced-flow");
+  if (!dlg.open || kind === "tools" || started || (kind === "activity" && modal === "activity-result")) {
+    panelTrail.length = 0;
+  } else if (modal !== kind && !loading) {
+    const secret = dlg.querySelector('input[type="password"]');
+    if (secret) secret.value = "";
+    const submitter = dlg.querySelector('button[type="submit"]:disabled');
+    if (submitter && kind === "advanced-review") submitter.disabled = false;
+    panelTrail.push({ title: $("dialog-title").textContent, kind: modal, width: dlg.className,
+      nodes: [...dlg.children], focus: kind === "advanced-review" && submitter || document.activeElement,
+      top: dlg.querySelector(".dialog-body").scrollTop });
+  }
+  const parent = panelTrail.at(-1);
+  const back = parent ? button(kind === "advanced-review" && parent.kind === "advanced-flow" ?
+    "Edit selection" : parent.title, "panel-back", { glyph: "chevron", style: "text panel-back" }) :
+    kind === "activity" ? button("Tools", "tools", { glyph: "chevron", style: "text panel-back" }) :
+    kind === "activity-result" ? button("Activity", "operations", { glyph: "chevron", style: "text panel-back" }) : "";
+  const inventory = kind === "advanced-flow" && ["apks", "appdata"].includes(advancedDraft?.id);
+  const wide = inventory || ["activity-result", "case-report", "diagnostics"].includes(kind);
+  showModal(title, description, `<div class="tools-panel">${body}</div>`, kind, wide, footer, back);
+  dlg.classList.add("tools-dialog");
+}
+
+function previousPanel() {
+  const parent = panelTrail.pop();
+  if (!parent) return;
+  advancedNonce++;
+  const dlg = $("dialog");
+  dlg.replaceChildren(...parent.nodes);
+  modal = dlg.dataset.kind = parent.kind;
+  dlg.className = parent.width;
+  dlg.querySelector(".dialog-body").scrollTop = parent.top;
+  const target = parent.focus;
+  if (dlg.contains(target) && !target.disabled) target.focus({ preventScroll: true });
+  else $("dialog-title").focus();
+  if (modal === "activity") {
+    openActivity = "";
+    activityRevision++;
+    current.delete("activity-content");
+    refreshActivity();
+  }
+}
+
 const readableState = state => activityStates[state] || state.replaceAll("_", " ");
 const statePill = state => pill(readableState(state), ["failed", "partial", "restricted", "changed", "missing"].includes(state) ? "amber" : "");
 const caseLabel = item => basename(item.path) + (item.device ? " · " + item.device : "");
@@ -62,8 +107,7 @@ function advancedMenu() {
   panel("Advanced acquisition", "Review the data and destination before starting.", "advanced",
     `<div class="tools-list">${Object.entries(advanced).map(([id, [label, detail, glyph]]) =>
       `<button class="tool-row" type="button" data-act="advanced-select" data-value="${id}" data-key="tool-${id}">
-        ${entryIcon(glyph)}<span><strong>${label}</strong><small>${detail}</small></span>${icon("chevron")}</button>`).join("")}</div>`,
-    actions(backTo("Tools", "tools")));
+        ${entryIcon(glyph)}<span><strong>${label}</strong><small>${detail}</small></span>${icon("chevron")}</button>`).join("")}</div>`);
 }
 
 async function loadAdvanced(id) {
@@ -73,10 +117,10 @@ async function loadAdvanced(id) {
   advancedDraft = { id, selected: new Set(), filter: "all", query: "", destination: connection.settings?.output_dir || "~/AndroidRescue" };
   if (id !== "hash" && !ready()) {
     panel(title, description, "advanced-flow", notice("Verify the phone first", "Connect and select your Android phone to use this tool.", "warning"),
-      actions(backTo("Advanced acquisition", "advanced"), button("Connection help", "connection-help")));
+      actions(button("Connection help", "connection-help")));
     return;
   }
-  panel(title, description, "advanced-loading", '<p role="status">Loading…</p>', actions(backTo("Advanced acquisition", "advanced")));
+  panel(title, description, "advanced-loading", '<p role="status">Loading…</p>');
   try {
     const data = id === "hash" ? await api("/api/cases") :
       await api("/api/advanced/inventory", { action: id, generation: generation() });
@@ -86,7 +130,7 @@ async function loadAdvanced(id) {
   } catch (error) {
     if (nonce !== advancedNonce || modal !== "advanced-loading") return;
     panel(title, description, "advanced-flow", notice("Couldn’t load this workflow", error.message, "warning"),
-      actions(backTo("Advanced acquisition", "advanced"), button("Try again", "advanced-select", { value: id })));
+      actions(button("Try again", "advanced-select", { value: id })));
   }
 }
 
@@ -170,7 +214,7 @@ function renderAdvanced() {
   } else if (!data.available) {
     panel(title, description, "advanced-flow", notice("scrcpy is unavailable",
       "Install scrcpy with Homebrew (brew install scrcpy), then reopen this tool. The phone must be verified before a session can start.", "warning"),
-      actions(backTo("Advanced acquisition", "advanced"), button("Check again", "advanced-select", { value: id })));
+      actions(button("Check again", "advanced-select", { value: id })));
     return;
   } else {
     body = notice("Interactive session", "Screen control opens a separate app. Your interactions can change the phone. Use Stop in Activity to end the session.");
@@ -181,7 +225,7 @@ function renderAdvanced() {
   panel(title, description, "advanced-flow",
     `<form data-form="advanced-review" class="tools-form">${data.device ? `<p class="dialog-note">Verified phone · ${escape(data.device.Model)}</p>` : ""}
       ${body}${destination}${toolsError()}<div class="tools-actions">
-      ${backTo("Advanced acquisition", "advanced")}${canAdvance ? submit(reviewLabel) : ""}</div></form>`);
+      ${canAdvance ? submit(reviewLabel) : ""}</div></form>`);
   current.delete("advanced-apps");
   if (id === "apks" || id === "appdata") renderApps();
   updateAdvancedReview();
@@ -196,8 +240,7 @@ function showAdvancedReview(review, retry = false) {
     <section class="reviewed-scope"><h3>Reviewed scope</h3><ul>${review.labels.map(value => `<li>${escape(value)}</li>`).join("")}</ul></section>
     ${retry && review.destination && id !== "hash" ? '<p class="dialog-note">A new case preserves the files and results from the previous attempt.</p>' : ""}
     ${id === "bugreport" || (id === "auto" && review.labels.includes("Android bug report")) ?
-      notice("Sensitive diagnostic content", "Keep the report private and review it before sharing.") : ""}`, label),
-    actions(backTo(retry ? "Activity" : "Edit selection", retry ? "operations" : "edit-advanced")));
+      notice("Sensitive diagnostic content", "Keep the report private and review it before sharing.") : ""}`, label));
 }
 
 function activityProgress(op) {
@@ -234,7 +277,7 @@ function operationsView() {
   activityRevision++;
   current.delete("activity-content");
   panel("Activity", "Follow live work and open its saved results.", "activity",
-    '<div id="activity-content"><p role="status">Loading activity…</p></div>', actions(backTo("Tools", "tools")));
+    '<div id="activity-content"><p role="status">Loading activity…</p></div>');
   return refreshActivity();
 }
 
@@ -242,8 +285,7 @@ function showActivityResults(id) {
   openActivity = id;
   activityRevision++;
   current.delete("activity-content");
-  panel("Activity results", "", "activity-result", '<div id="activity-content"><p role="status">Loading results…</p></div>',
-    actions(backTo("Activity", "operations")));
+  panel("Activity results", "", "activity-result", '<div id="activity-content"><p role="status">Loading results…</p></div>');
   return refreshActivity();
 }
 
@@ -308,7 +350,7 @@ async function casesView() {
       <option value="">Choose a case</option>${cases.map(item =>
         `<option value="${escape(item.path)}"${historyPath === item.path ? " selected" : ""}>${escape(caseLabel(item))}</option>`).join("")}
       </select></label><div id="case-content"></div>` :
-      '<p>No saved cases were found in the current output folder or Activity.</p>') + toolsError(), actions(backTo("Tools", "tools")));
+      '<p>No saved cases were found in the current output folder or Activity.</p>') + toolsError());
   current.delete("case-content");
   if (cases.length) renderCase();
 }
@@ -335,12 +377,12 @@ function settingsView() {
       formField("Existing case path (optional)", "active_case", settings.active_case || "").replace(" required", "") +
       (settings.active_case ? notice("Case selected for new copies", settings.active_case) : "") +
       actions(settings.active_case ? button("Use a new case", "new-case") : "",
-        ready() ? button("Disconnect phone", "disconnect") : ""), "Save settings"), actions(backTo("Tools", "tools")));
+        ready() ? button("Disconnect phone", "disconnect") : ""), "Save settings"));
 }
 
 const toolsActions = {
   tools: toolMenu, advanced: advancedMenu, "advanced-select": loadAdvanced,
-  "edit-advanced": renderAdvanced, operations: operationsView, cases: casesView, settings: settingsView,
+  "panel-back": previousPanel, operations: operationsView, cases: casesView, settings: settingsView,
   "activity-results": showActivityResults,
   "activity-cancel": async id => { await api("/api/operation/cancel", { id }); await refreshActivity(); },
   "activity-retry": async id => showAdvancedReview(await api("/api/advanced/retry", { id, generation: generation() }), true),
@@ -368,7 +410,7 @@ const toolsActions = {
     panel("Saved report", report, "case-report",
       (result.truncated ? notice("Preview shortened", "Open the saved file to read the full report.") : "") +
       `<pre class="operation-output">${escape(text)}</pre>` + finderNotice() + toolsError(),
-      actions(backTo("Rescue History", "cases"), connection.finder ? button("Show in Finder", "case-report-finder", { value: report }) : ""));
+      actions(connection.finder ? button("Show in Finder", "case-report-finder", { value: report }) : ""));
   },
   "case-report-finder": report => api("/api/open_case", { path: historyPath, report }),
   disconnect: async () => { await api("/api/disconnect", {}); dismissModal(); await tick(); },
@@ -379,10 +421,10 @@ const toolsActions = {
       if (modal !== "diagnostics") return;
       panel("Diagnostics", "Check ADB, the selected transport and recorded activity.", "diagnostics",
         `<pre class="operation-output">${escape(diagnostics)}</pre>` + toolsError(),
-        actions(backTo("Tools", "tools"), button("Export redacted diagnostics", "export-diagnostics")));
+        actions(button("Export redacted diagnostics", "export-diagnostics")));
     } catch (error) {
       if (modal === "diagnostics") panel("Diagnostics", "", "diagnostics", notice("Couldn’t collect diagnostics", error.message, "warning"),
-        actions(backTo("Tools", "tools"), button("Try again", "diagnostics")));
+        actions(button("Try again", "diagnostics")));
     }
   },
   "export-diagnostics": async () => download("android-rescue-diagnostics.txt", await api("/api/diagnostics/export", undefined, true)),
