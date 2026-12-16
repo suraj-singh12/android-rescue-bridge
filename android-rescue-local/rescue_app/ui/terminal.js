@@ -6,7 +6,7 @@ let shellsRefreshing = false;
 const activeTab = () => tabs.get(selectedTab);
 const tabReady = tab => Boolean(tab && ready() && tab.state === "ready" && tab.generation === generation());
 const activeMacTab = () => [...tabs.values()].find(tab => tab.kind === "mac" && tabReady(tab) && !tab.activeJob && !tab.task && !tab.authorize);
-const MAC_HELP = 'pull "exact phone file" "Mac directory/"\nExample: pull "/sdcard/Music/Song.mp3" "~/Downloads/Rescue/"\nUse an existing Mac folder. Type help or exit.';
+const MAC_HELP = 'pull "exact phone file" "Mac directory/"\nExample: pull "/sdcard/Music/Song.mp3" "~/Downloads/Rescue/"\nUse an existing Mac folder. Type help or exit.\nMac files only in Mac ADB:\npush "/absolute/file or folder" "/sdcard/Download/"\ninstall "/absolute/app.apk"\ninstall-multiple "/absolute/base.apk" "/absolute/split.apk"';
 
 function addTab(id, kind, values) {
   const tab = {
@@ -204,7 +204,7 @@ function renderTerminal() {
     field.setAttribute("aria-label", approval ? "Mac ADB confirmation" : "Mac ADB prompt");
   }
   setText($("terminal-help"), tab?.kind === "mac" ?
-    'Use pull "exact phone file" "Mac directory/", help, or exit.' :
+    'Use pull, push, install, install-multiple, help or exit.' :
     "Phone Shell runs on Android. F6 moves focus to the session tabs.");
   if (enabled && tab.focusOnReady) {
     tab.focusOnReady = false;
@@ -439,7 +439,7 @@ async function interruptTab(tab) {
     appendMac(tab, "^C · Opening Mac ADB cancelled.");
   } else if (tab.task || tab.activeJob) {
     const task = tab.task;
-    appendMac(tab, task ? "^C · Stopping this request…" : "^C · Stopping this tab’s copy…");
+    appendMac(tab, task ? "^C · Stopping this request…" : "^C · Stopping this tab’s operation…");
     renderTerminal();
     await api("/api/mac-adb/interrupt", { tab: tab.id, generation: tab.generation,
       ...(task ? { request: task.id } : {}) });
@@ -481,14 +481,17 @@ async function confirmMac(tab, task, answer) {
   const result = await api("/api/mac-adb/confirm", {
     generation: tab.generation, tab: tab.id, review: task.approval, response: answer,
   });
-  if (result.id) recordMacJob(tab.id, result.id);
+  if (result.outbound) {
+    tab.outbound = tab.activeJob = result.id;
+    appendMac(tab, "Queued · Ctrl-C stops this operation.");
+  } else if (result.id) recordMacJob(tab.id, result.id);
   if (tab.task !== task) return;
   if (result.pending) {
-    appendMac(tab, "Type y or yes to copy, or press Enter to cancel.");
+    appendMac(tab, "Type y or yes to proceed, or press Enter to cancel.");
     return;
   }
   clearMacTask(tab);
-  if (result.cancelled) appendMac(tab, "Copy cancelled.");
+  if (result.cancelled) appendMac(tab, task.outbound ? "Operation cancelled." : "Copy cancelled.");
 }
 async function runCommand({ command }) {
   const tab = activeTab();
@@ -528,6 +531,24 @@ async function reviewMac(tab, command) {
     const response = await api("/api/mac-adb/command", { command, tab: tab.id, generation: tab.generation, request: task.id });
     if (!tabReady(tab) || tab.task !== task) {
       if (response.review) await api("/api/transfers/invalidate", { review: response.review, generation: tab.generation, tab: tab.id });
+      return;
+    }
+    if (response.selection) {
+      if (response.selection.join("\n").length > 100000) {
+        await api("/api/transfers/invalidate", { review: response.review, generation: tab.generation, tab: tab.id });
+        clearMacTask(tab);
+        throw Error("Selection exceeds the transcript. Review it in Files or Tools.");
+      }
+      task.outbound = true;
+      task.approval = response.review;
+      appendMac(tab, [response.device.Model, ...response.labels, size(response.total), ...response.selection,
+        response.action === "send" ? "Send without overwriting? [y/N]" : "Install new apps only? [y/N]"].join("\n"));
+      task.timer = setTimeout(() => {
+        if (tab.task !== task) return;
+        clearMacTask(tab);
+        appendMac(tab, "Review expired. Run the command again.");
+        renderTerminal();
+      }, response.expires_in * 1000);
       return;
     }
     const file = response.files?.[0];
@@ -574,7 +595,7 @@ function recordMacJob(id, job) {
 }
 async function updateMacResults() {
   for (const tab of tabs.values()) {
-    if (!tab.activeJob || tab.readingResult) continue;
+    if (tab.outbound || !tab.activeJob || tab.readingResult) continue;
     const job = transfers.find(item => item.id === tab.activeJob);
     if (!job) continue;
     if (liveTransfer.has(job.state)) {

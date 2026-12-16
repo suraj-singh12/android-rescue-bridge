@@ -13,6 +13,7 @@
 - Preserve Android debugging authorization, device identity and generation, exact canonical paths and immutable scope, one-use inline approval, no-overwrite publication and receipt verification. Ordinary reviewed copies use an explicit Start copy or affirmative Mac ADB action. Keep the separate acknowledgement for incomplete coverage. Advanced starts require a single-use server review. Preserve legacy CLI arguments without ownership prompts.
 - Use the standard-library acquisition engine `Adb` and `StateDB` via existing adapters. Preserve case schema and CLI compatibility. Keep scheduler, connection, terminal and transfer lifecycle ownership in their respective modules.
 - Follow the current R3.1 design and reuse controls. Keep xterm.js bundled offline. Avoid unrelated refactoring and new runtime dependencies.
+- Keep [outbound](docs/OUTBOUND.md) scope and worker logic shared by GUI and Mac ADB. Preserve new-only package admission and phone no-clobber checks.
 - Preserve filename bytes, bounded waits and exact process-group cancellation. Distinguish complete, partial, unavailable, failed and interrupted states.
 - Use disposable synthetic data. Keep device data, logs, paths, case databases, tokens and credentials outside Git and CI. scrcpy interaction can change the phone.
 

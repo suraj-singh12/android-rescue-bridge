@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import APP_VERSION
+from . import outbound
 from .advanced import ACTIONS, AdvancedAPI, read_case_file
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
@@ -114,9 +115,14 @@ class RescueServer:
             row["scope"] = scope.get("labels", [])
             row["device"] = scope.get("device", {}).get("Model") or op.device_serial
             row["reviewed"] = bool(scope)
+            row["phone"] = scope.get("phone")
             row["destination"] = op.case_path[5:] if op.case_path.startswith("case:") else ""
             if scope:
                 row["result"] = self.advanced.results(op)
+                if op.kind in outbound.TITLES and op.state.value in ("cancelled", "interrupted"):
+                    for item in row["result"].get("items", []):
+                        if item.get("status") == "running":
+                            item.update(status="interrupted", detail="Check the phone before retrying")
                 if not op_id:
                     row["result"] = {key: row["result"][key] for key in
                                      ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories") if key in row["result"]}
@@ -593,6 +599,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.confirm_mac(data))
             elif path == "/api/mac-adb/close":
                 self.json(app.transfers.close_mac(data))
+            elif path == "/api/outbound/choose":
+                self.json(outbound.choose(data))
+            elif path == "/api/outbound/review":
+                self.json(app.advanced.outbound_review(data))
             elif path == "/api/advanced/inventory":
                 self.json(app.advanced.inventory(data))
             elif path == "/api/advanced/review":

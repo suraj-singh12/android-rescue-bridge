@@ -13,6 +13,7 @@ Copy accessible files from an authorized Android phone to your Mac. Choose by ca
 - **Quick Rescue** discovers matching categories and lets you choose which files to review.
 - **Files** browses, searches and selects exact files or folders across shared storage.
 - **Transfers** shows saved files, verification receipts and errors. Reconnect and verify the same phone to resume an interrupted copy.
+- **Send to phone** and **Tools → Install apps** write to a verified phone after review. See the [outbound guide](docs/OUTBOUND.md).
 - **Terminal and Power** open Phone Shell in a drawer or full window. A separate Mac ADB tab handles supported local commands.
 - **Tools** provides operations, rescue history and redacted diagnostics, plus entry points for advanced exports and optional screen control.
 

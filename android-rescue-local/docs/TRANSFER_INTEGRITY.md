@@ -1,6 +1,6 @@
 # Transfer integrity, retry and recovery
 
-Android Rescue Local uses ordinary authorized `adb pull` operations only. A live Android device is not an atomic snapshot; files can change or disappear while copying.
+Inbound recovery uses ordinary authorized `adb pull`. [Outbound writes](OUTBOUND.md) have separate verification and retry semantics. A live Android device is not an atomic snapshot; files can change or disappear while copying.
 
 ## Legacy CLI and advanced acquisition
 

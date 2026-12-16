@@ -17,6 +17,7 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | `rescue_app/terminal.py` | Independent PTY-backed shells with scrollback, command history/search support, Ctrl-C isolation, resizing and safe host rendering |
 | `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
 | `rescue_app/transfer_api.py`, `transfers.py`, `transfer_worker.py` | Reviewed scope, durable attempts/receipts and no-clobber publication on the existing scheduler |
+| `rescue_app/outbound.py`, `apk.py`, `outbound_worker.py` | [Reviewed writes](docs/OUTBOUND.md) from Files, Tools and Mac ADB. Both interfaces submit the same scope via the existing scheduler and Activity result contract. |
 | `rescue_app/storage.py` / `catalog.py` | ADB browsing, streaming discovery and shared reviewed metadata. The catalog owns generation-bound rows, selected IDs and selection revision. |
 | `rescue_app/webapp.py` / `rescue_app/web_ui.py` / `rescue_app/ui/` | Loopback API and locally bundled Basic and Power workspace |
 | `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |

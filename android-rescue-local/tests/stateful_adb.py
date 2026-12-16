@@ -21,6 +21,7 @@ import sys
 import termios
 import time
 import tty
+import zipfile
 from pathlib import Path, PurePosixPath
 
 SERIAL = os.environ.get("ANDROID_RESCUE_SIM_SERIAL", "SIMULATOR-001")
@@ -166,6 +167,39 @@ def shell_once(command: str) -> int:
     if not connected():
         return fail("error: device offline")
     command = command.strip()
+    if command.startswith(("test -d ", "test ! -e ", "mkdir ", "rm -f ", "readlink -f /sdcard")):
+        parts = shlex.split(command)
+        if parts[0] == "readlink":
+            print(canonical(parts[2]))
+        elif parts[:2] == ["test", "-d"]:
+            if "stat" in parts:
+                info = host_path(parts[2]).stat()
+                print(f"{info.st_dev}:{info.st_ino}")
+            return int(not host_path(parts[2]).is_dir())
+        elif parts[0] == "test":
+            dest = host_path(parts[3])
+            if dest.exists():
+                return 1
+            if "mv" in parts:
+                host_path(parts[parts.index("mv") + 2]).rename(dest)
+        elif parts[0] == "mkdir":
+            if state().get("deny_send"):
+                return fail("Permission denied")
+            host_path(parts[-1]).mkdir(exist_ok="-p" in parts)
+        elif parts[0] == "rm":
+            staged = host_path(parts[2].rstrip(";"))
+            if staged.name == "payload" and staged.parent.name.startswith(".rescue-"):
+                staged.unlink(missing_ok=True)
+                staged.parent.rmdir()
+        return 0
+    if command.startswith("dumpsys package org.fixture."):
+        info = state()["installed"][command.split()[-1]]
+        print("versionCode=" + str(info[0]) + " splits=[" + ", ".join(info[1]) + "]")
+        return 0
+    if command == "pm list packages -u":
+        print("package:android")
+    if command.startswith("sha256sum ") and state().get("no_sha"):
+        return 127
     if command.startswith("root=") and ("scope-v1" in command or "scope-v2" in command):
         current = state()
         if delay := current.get("metadata_delay"):
@@ -636,6 +670,35 @@ def main(argv: list[str]) -> int:
         argv = argv[2:]
     if not argv:
         return 0
+    if argv[0] == "push":
+        if current.get("push_delay"):
+            host_path(argv[2]).write_bytes(b"incomplete")
+        time.sleep(current.get("push_delay", 0))
+        if not connected():
+            return fail("offline")
+        shutil.copyfile(argv[1], host_path(argv[2]))
+        if current.get("corrupt_push"):
+            host_path(argv[2]).write_bytes(b"corrupt")
+        return 0
+    if argv[0] in ("install", "install-multiple"):
+        assert argv[1] == "-R"
+        assert (argv[0] == "install") == (len(argv) == 3)
+        records = []
+        for apk in argv[2:]:
+            with zipfile.ZipFile(apk) as archive:
+                records.append(json.loads(archive.comment))
+        package, version, _ = records[0]
+        if package.endswith(".denied") or current.get("reject_install"):
+            return fail(current.get("reject_install", "INSTALL_FAILED_USER_RESTRICTED"))
+        packages = current.setdefault("packages", {})
+        if package in packages:
+            return fail("INSTALL_FAILED_ALREADY_EXISTS")
+        parts = [part or "base" for _, _, part in records]
+        packages[package] = [part + ".apk" for part in parts]
+        current.setdefault("installed", {})[package] = [0 if current.get("wrong_version") else version, parts]
+        STATE_PATH.write_text(json.dumps(current))
+        print("Success")
+        return 0
     if argv[0] == "shell":
         if len(argv) == 1:
             return repl()
@@ -657,7 +720,6 @@ def main(argv: list[str]) -> int:
     if argv[0] == "pull":
         return pull(argv[1:])
     if argv[0] == "bugreport":
-        import zipfile
         time.sleep(current.get("report_delay", 0))
         if not current.get("missing_report"):
             with zipfile.ZipFile(Path(argv[1]) / "report.zip", "w") as report:

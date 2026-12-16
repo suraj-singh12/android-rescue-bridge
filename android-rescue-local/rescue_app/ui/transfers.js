@@ -246,6 +246,7 @@ function activeStrip() {
 
 function historyView() {
   return `<div class="page">${intro("Transfers", "Saved files, interrupted copies and transfer reports.")}
+    ${button("Phone sends and installations · Activity", "operations", { style: "text" })}
     <section class="panel history-panel" aria-label="Transfers">${transfers.length ? transfers.map(job =>
       `<div class="history-row">${entryIcon("folder")}<div><strong>${escape(job.scope.device.model)} ${job.scope.mode === "mac" ? "· Mac ADB pull" : "Rescue"}</strong><small>${escape(job.scope.destination)}</small></div>
         <div>${pill(transferTitle(job), job.state === "complete" ? "green" : recoverableTransfer.has(job.state) ? "amber" : "")}
