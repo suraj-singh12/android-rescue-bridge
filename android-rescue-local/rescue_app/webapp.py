@@ -51,6 +51,9 @@ def save_json(path: Path, data: Dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+CONNECTION_LOST = "Verified device connection lost or changed"
+
+
 class RescueServer:
     def __init__(self) -> None:
         self.settings = load_json(SETTINGS_PATH, {"output_dir": "~/AndroidRescue", "max_workers": 3, "case_name": "", "active_case": ""})
@@ -84,7 +87,7 @@ class RescueServer:
             self.terms.disconnect_generation(event.retired_generation)
             self.transfers.cancel_catalog(event.retired_generation)
             self.transfers.cancel_scope(event.retired_generation, detail="Phone connection changed during the scan")
-            self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
+            self.ops.interrupt_generation(event.retired_generation, CONNECTION_LOST)
 
     def state(self, *, compact=False) -> Dict[str, Any]:
         if compact:
@@ -124,6 +127,9 @@ class RescueServer:
                     if op.state not in ACTIVE_STATES:
                         items = outbound.settle(row["result"]).get("items", [])
                         row["result"]["confirmed"] = sum(item["status"] == "completed" for item in items)
+                        # The server can stop the worker for a lost phone before the worker records the cause itself.
+                        if op.state.value == "interrupted" and op.error == CONNECTION_LOST:
+                            row["result"].setdefault("reason", "connection-lost")
                         left = sum(item["status"] != "completed" and not item.get("carried") for item in items)
                         superseded = any((other.progress.get("advanced_scope") or {}).get("previous") == op.id
                                          for other in self.ops.list())
