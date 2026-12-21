@@ -174,7 +174,7 @@ def shell_once(command: str) -> int:
     if not connected():
         return fail("error: device offline")
     command = command.strip()
-    if command.startswith("for p in ") and '[ -e "$p" ]' in command:
+    if command.startswith("for p in ") and "; do if [ -e " in command and "stat -c" not in command:
         for name in shlex.split(command[len("for p in "):command.index("; do if")]):
             if host_path(name).exists() or host_path(name).is_symlink():
                 print(name)
