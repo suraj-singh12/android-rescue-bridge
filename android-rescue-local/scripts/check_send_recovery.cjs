@@ -169,7 +169,20 @@ module.exports = async (browser, output) => {
     await until(f.state, state => state.state !== "connected", "connection loss is noticed");
     const stale = (await f.request("/api/advanced/retry", { id: lostId, generation: lost.connection_generation }));
     assert.equal(stale.code, 409);
+    // A retry asked for before this page has heard of the new connection is kept when the page catches up.
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/state?*", async route => { await held; await route.continue().catch(() => {}); });
     await reconnect(2);
+    await content.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":enabled")).waitFor();
+    await click("Retry remaining 2 items");
+    await page.getByRole("heading", { name: "Ready to send the rest" }).waitFor();
+    release();
+    await page.unroute("**/api/state?*", { behavior: "wait" });
+    await page.getByText("Rescue Simulator · USB connected").first().waitFor();
+    await wait(1500);
+    assert(await page.getByRole("heading", { name: "Ready to send the rest" }).isVisible(), "the retry review survives the page learning of the reconnection");
+    await click("Back");
     await content.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":enabled")).waitFor();
     await shots("08-share-reconnected");
     fs.writeFileSync(local("Batch/added later.bin"), "not part of the reviewed selection");

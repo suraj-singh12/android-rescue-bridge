@@ -304,7 +304,7 @@ function addSharePicks(paths, kind) {
 }
 function resetShareReview() {
   share.nonce++;
-  share.review = null; share.checking = false; share.starting = false;
+  share.review = null; share.checking = false; share.starting = false; share.bound = null;
 }
 function openShare(destination) {
   if (power()) switchMode("basic");
@@ -325,7 +325,8 @@ function showShareJob(id) {
 }
 // A changed connection never inherits a review made for the previous one. The draft stays.
 function shareConnectionChanged() {
-  if (share.review || share.checking) {
+  // A retry can be asked for the returned phone before this page has heard of its new connection. That review is current.
+  if ((share.review || share.checking) && share.bound !== generation() && share.bound !== "retry") {
     resetShareReview();
     if (share.stage === "review") share.stage = "choose";
     if (route === "share") announce("Phone connection changed. Review the selection again before sending.");
@@ -429,7 +430,7 @@ const shareActions = {
   "share-review": () => {
     if (share.checking || shareBlocker()) return;
     if (share.manual.trim()) shareActions["share-paths"]();
-    const bound = generation();
+    const bound = share.bound = generation();
     return beginShareReview(() => api("/api/outbound/review", { action: "send", generation: bound,
       paths: share.picks.map(pick => pick.path), phone: share.phone }), "share-review");
   },
@@ -461,10 +462,12 @@ const shareActions = {
     if (share.checking) return;
     if ($("dialog").open) dismissModal(false);
     if (share.op !== id || share.stage !== "job" || route !== "share") showShareJob(id);
+    share.bound = "retry";
     await beginShareReview(async () => {
       // The verified phone may have returned since the last connection poll. Ask for its current generation.
       const { operations: [op] } = await api("/api/operations?" + new URLSearchParams({ id }));
-      return api("/api/advanced/retry", { id, generation: op?.retry_generation ?? generation() });
+      share.bound = op?.retry_generation ?? generation();
+      return api("/api/advanced/retry", { id, generation: share.bound });
     }, "share-retry");
   },
   "share-open-folder": path => { navigate("browse"); return loadFolder(path); },
