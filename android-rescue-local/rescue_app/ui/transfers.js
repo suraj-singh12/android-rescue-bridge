@@ -239,9 +239,13 @@ const opTime = op => op.ended_at || op.started_at || op.created_at || 0;
 function stripItem() {
   const job = activeJob(), op = sends[0];
   const liveJob = job && liveTransfer.has(job.state), liveOp = op && activeStates.has(op.state);
-  const useOp = op && !liveJob && (liveOp || !job || job.state !== "interrupted" && opTime(op) > jobTime(job));
-  if (useOp) return { op, live: liveOp, key: `o:${op.id}:${op.state}` };
-  return job ? { job, live: liveJob, key: `t:${job.id}:${latest(job).number}:${job.state}` } : null;
+  const forJob = job && { job, live: liveJob, key: `t:${job.id}:${latest(job).number}:${job.state}` };
+  const forOp = op && { op, live: liveOp, key: `o:${op.id}:${op.state}` };
+  if (liveJob || liveOp) return liveJob ? forJob : forOp;
+  // A dismissed outcome must not hide the other kind of result behind it.
+  const [first, second] = [forJob, forOp].filter(item => item && !dismissedOutcomes.has(item.key));
+  if (!second) return first || null;
+  return job.state === "interrupted" || jobTime(job) >= opTime(op) ? forJob : forOp;
 }
 function activeStrip() {
   const item = stripItem();
