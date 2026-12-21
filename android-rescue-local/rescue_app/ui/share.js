@@ -144,6 +144,7 @@ function shareBrowse() {
           `<span aria-current="location">${escape(i ? basename(path) : "Phone storage")}</span>` :
           button(i ? basename(path) : "Phone storage", "share-folder", { style: "crumb", value: path, key: "share-crumb-" + path }) + icon("chevron")).join("")}</nav></div></div>
       ${b.error ? notice("Can’t open this folder", b.error, "warning") : ""}
+      ${b.partial && !b.loading ? notice("Some folders may be missing", "The phone returned a partial list of this folder. A folder that isn’t shown can’t be chosen here.", "warning") : ""}
       ${b.loading ? '<p class="history-empty" role="status">Opening folder…</p>' : folders.length ?
         `<ul class="share-folders">${folders.map(row => `<li><button type="button" class="share-folder" data-act="share-folder" data-value="${escape(row.path)}"
           data-key="share-open-${escape(row.path)}">${entryIcon("folder", "folder-icon")}<span>${escape(row.name)}</span>${icon("chevron")}</button></li>`).join("")}</ul>` :
@@ -250,7 +251,8 @@ function shareJob() {
       <div class="job-actions actions">${live ? button("Cancel send", "share-cancel", { value: op.id, key: "share-cancel" }) : [
         op.retry ? button(`Retry remaining ${itemText(left)}`, "share-retry", { value: op.id, style: "primary", key: "share-retry", disabled: op.retry !== "ready" || share.checking,
           attrs: op.retry === "ready" ? "" : 'aria-describedby="share-retry-hint"' }) : "",
-        op.phone && op.retry !== "reconnect" && ready() && (op.connection_generation === generation() || op.retry === "ready" || confirmed) ?
+        // Only while the phone that received this send is the verified one. Files always shows the current phone.
+        op.phone && ready() && (op.connection_generation === generation() || op.retry === "ready") ?
           button("Open phone folder", "share-open-folder", { value: op.phone, glyph: "folder", style: good ? "primary" : "secondary", key: "share-open-folder" }) : "",
         button("Share more", "share-new", { key: "share-new" })].join("")}
         ${button("View details", "activity-results", { value: op.id, style: "text", key: "share-details" })}</div>
@@ -277,9 +279,11 @@ async function inspectPicks() {
   if (!wanted.length) return;
   const nonce = ++share.inspecting;
   try {
-    const { items, partial } = await api("/api/outbound/inspect", { paths: wanted.slice(0, 500) });
-    for (const item of items) share.info.set(item.path, item);
-    share.partial = partial;
+    for (let start = 0; start < wanted.length; start += 500) {
+      const { items, partial } = await api("/api/outbound/inspect", { paths: wanted.slice(start, start + 500) });
+      for (const item of items) share.info.set(item.path, item);
+      share.partial = share.partial || partial;
+    }
   } catch (error) {
     for (const path of wanted) share.info.set(path, { kind: "missing" });
     announce(error.message);
@@ -336,7 +340,7 @@ async function loadShareFolder(path) {
     const result = await api("/api/storage/folder?" + new URLSearchParams({ path, generation: bound }));
     if (share.browse !== browse) return;
     const short = result.path.replace(/^\/storage\/(emulated\/0|self\/primary)(?=\/|$)/, "/sdcard");
-    Object.assign(browse, { path: short, loading: false,
+    Object.assign(browse, { path: short, loading: false, partial: Boolean(result.partial),
       entries: result.entries.map(row => ({ ...row, path: short + "/" + row.name })) });
   } catch (error) {
     if (share.browse !== browse) return;
@@ -412,7 +416,7 @@ const shareActions = {
     (next[Math.min(Number(index) - share.page, next.length - 1)] || $("content").querySelector('[data-key="share-add-files"], #share-paths'))?.focus();
   },
   "share-clear": () => {
-    share.picks = []; share.info.clear(); share.open.clear(); share.page = 0; share.error = "";
+    share.picks = []; share.info.clear(); share.partial = false; share.open.clear(); share.page = 0; share.error = "";
     keepShare();
     paintShare("share-add-files");
   },
@@ -442,7 +446,7 @@ const shareActions = {
     paintShare();
     try {
       const { id } = await api("/api/advanced/start", { review: review.review });
-      if ((review.attempt || 1) === 1) { share.picks = []; share.info.clear(); share.open.clear(); }
+      if ((review.attempt || 1) === 1) { share.picks = []; share.info.clear(); share.partial = false; share.open.clear(); }
       share.review = null; share.op = id; share.detail = null; share.missing = false;
       shareStage("job");
       pollTransfers();
