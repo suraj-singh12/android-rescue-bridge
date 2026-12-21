@@ -15,6 +15,68 @@ from .backend import load_engine
 
 
 TITLES = {"send": "Send to phone", "install": "Install apps"}
+STAGING = ".rescue-"
+RETRYABLE = {"failed", "partial", "interrupted", "cancelled"}
+
+
+def name_of(item):
+    return item["target"] if "target" in item else item["apk"][0]
+
+
+def settle(result, cause="Work stopped"):
+    """Describe items left in flight by a worker that could not finish its own report."""
+    for row in result.get("items", []):
+        if row.get("status") != "running":
+            continue
+        if "source" not in row or row.get("stage") == "publishing":
+            row.update(status="uncertain", detail=cause + " before the result was confirmed. "
+                       "Check the phone. Retry checks it before sending anything.")
+        else:
+            row.update(status="pending", detail=cause + " before this item was published. It is not in the phone folder.")
+        row.pop("stage", None)
+    return result
+
+
+def unchanged(item):
+    try:
+        path = Path(item["path"])
+        return path.resolve(strict=True) == path and signature(path.lstat()) == item["signature"]
+    except OSError:
+        return False
+
+
+def remaining(scope, result):
+    """Split a finished attempt into confirmed rows to keep and reviewed items still to do."""
+    # A retry that never started has no report of its own. Its carried rows are still the record.
+    rows = {row["label"]: row for row in scope.get("carried", [])}
+    rows.update((row["label"], row) for row in settle(result).get("items", []))
+    kept = [dict(row) for row in rows.values() if row["status"] == "completed"]
+    done = {row["label"] for row in kept}
+    # Rows an earlier retry left out stay visible; they are never sent by a retry.
+    reviewed = {name_of(item) for item in scope["files"]}
+    kept += [{k: v for k, v in row.items() if k != "carried"} for row in rows.values()
+             if row["status"] != "completed" and row["label"] not in reviewed]
+    # One changed APK leaves out its whole application. A reduced split set is never installed.
+    stale = {name_of(item): item["path"] for item in reversed(scope["files"])
+             if name_of(item) not in done and not unchanged(item)}
+    changed = [dict(label=name, status="failed", source=source,
+                    detail="Changed or missing on the Mac since the review. Start a new send for this item.")
+               for name, source in reversed(list(stale.items()))]
+    files = []
+    for item in scope["files"]:
+        name = name_of(item)
+        if name in done or name in stale:
+            continue
+        item = dict(item)
+        # The check stays until an attempt reaches this item, however often the phone drops first.
+        if "target" in item and rows.get(name, {}).get("status") == "uncertain":
+            item["reconcile"] = True
+        files.append(item)
+    cleanup = list(scope.get("cleanup", [])) + [row["staging"] for row in rows.values() if row.get("staging")]
+    order = scope.get("order") or [name_of(item) for item in scope["files"]]
+    return files, kept + changed, cleanup, order
+
+
 USAGE = 'push "/absolute/Mac/path" "/sdcard/Download/" · install "/absolute/app.apk" · install-multiple "/absolute/base.apk" "/absolute/split.apk"'
 
 
@@ -33,6 +95,85 @@ JSON.stringify(app.%s({multipleSelectionsAllowed:true}).map(p => p.toString()))"
     if result.returncode and "-128" not in result.stderr:
         raise ValueError("Picker unavailable. Paste absolute paths instead.")
     return {"paths": json.loads(result.stdout) if not result.returncode else []}
+
+
+INSPECT_LIMIT = 20000
+LISTED = 200
+
+
+def inspect(data):
+    """Describe picked Mac items for the Share list: names, sizes and counts only. Nothing is read or copied."""
+    from .transfer_api import exact_fields
+    exact_fields(data, {"paths"})
+    paths = data.get("paths")
+    if not isinstance(paths, list) or len(paths) > 500 or not all(isinstance(raw, str) for raw in paths):
+        raise ValueError("Choose files or folders on this Mac")
+    budget = [INSPECT_LIMIT]
+
+    def measure(folder):
+        files = folders = links = unreadable = total = 0
+        children = []
+        try:
+            entries = sorted(os.scandir(folder), key=lambda entry: entry.name)
+        except OSError:
+            return dict(files=0, folders=0, links=0, unreadable=1, size=0), []
+        for entry in entries:
+            if budget[0] <= 0:
+                break
+            budget[0] -= 1
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                unreadable += 1
+                continue
+            row = dict(name=entry.name)
+            if stat.S_ISDIR(info.st_mode):
+                inner, _ = measure(entry.path)
+                folders += 1 + inner["folders"]
+                files, links, total = files + inner["files"], links + inner["links"], total + inner["size"]
+                unreadable += inner["unreadable"]
+                row.update(kind="folder", files=inner["files"], size=inner["size"])
+            elif stat.S_ISREG(info.st_mode):
+                files, total = files + 1, total + info.st_size
+                row.update(kind="file", size=info.st_size)
+            else:
+                links += 1
+                row.update(kind="unsupported")
+            if len(children) < LISTED:
+                children.append(row)
+        return dict(files=files, folders=folders, links=links, unreadable=unreadable, size=total), children
+
+    items = []
+    for raw in paths:
+        item = dict(path=raw, kind="missing")
+        if raw.startswith("/") and ".." not in Path(raw).parts and raw != "/":
+            try:
+                info = os.lstat(raw)
+                if stat.S_ISREG(info.st_mode):
+                    item.update(kind="file", size=info.st_size)
+                elif stat.S_ISDIR(info.st_mode):
+                    counts, children = measure(raw)
+                    item.update(counts, kind="folder", children=children, entries=len(os.listdir(raw)))
+                else:
+                    item["kind"] = "unsupported"
+            except OSError:
+                pass
+        items.append(item)
+    return {"items": items, "partial": budget[0] <= 0}
+
+
+def occupied(adb, scope):
+    """Names in the reviewed phone folder that are already in use. The worker checks again before every write."""
+    targets = [item["target"] for item in scope["files"] if not item.get("reconcile")]
+    found = []
+    for start in range(0, len(targets), 100):
+        names = " ".join(shlex.quote(target) for target in targets[start:start + 100])
+        result = adb.shell(f'for p in {names}; do if [ -e "$p" ] || [ -L "$p" ]; then printf \'%s\\n\' "$p"; fi; done',
+                           timeout=60)
+        if result.returncode:
+            raise ValueError("The phone folder couldn’t be checked. Try again.")
+        found += [line for line in result.stdout.split("\n") if line]
+    return found
 
 
 def command_scope(command, generation):
@@ -158,6 +299,8 @@ def plan(app, data, cancel=None):
         adb = load_engine().Adb(app.adb_path, binding.serial, None, transport_id=binding.transport_id)
         adb.cancel_event = cancel
         scope["folder_id"] = folder_identity(adb, scope["phone"])
+        scope["order"] = [item["target"] for item in scope["files"]]
+        scope["conflicts"] = occupied(adb, scope)
     return describe(scope)
 
 
@@ -165,7 +308,7 @@ def describe(scope):
     files = scope["files"]
     if scope["action"] == "install":
         groups = apk.plans(files, scope["split"])
-        scope["labels"] = [f"{g['package']} · version {g['version']} · {len(g['parts'])} APK(s)" for g in groups]
+        scope["labels"] = [f"{g['package']} · version {g['version']} · {len(g['parts'])} {'APK' if len(g['parts']) == 1 else 'APKs'}" for g in groups]
     else:
         count = sum(not f.get("directory") for f in files)
         empty = len(files) - count
@@ -184,5 +327,10 @@ def describe(scope):
             label += f" · {package} / {split or 'base'}"
         selection.append(label)
     scope["selection"] = selection
+    scope["items"] = [dict(name=name_of(item), source=item["path"], size=item["size"],
+                           directory=bool(item.get("directory")), check=bool(item.get("reconcile"))) for item in files]
     scope["total"] = sum(f["size"] for f in files)
+    carried = scope.get("carried", [])
+    scope["kept"] = sum(row["status"] == "completed" for row in carried)
+    scope["skipped"] = [row["label"] for row in carried if row["status"] != "completed"]
     return scope

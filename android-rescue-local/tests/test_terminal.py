@@ -93,14 +93,18 @@ class TerminalTests(unittest.TestCase):
         manager = self.make_manager()
         session = self.shell(manager)
         other = self.shell(manager)
-        self.assertTrue(manager.write(session.id, "sleep 30\n"))
-        time.sleep(0.2)
+        self.assertTrue(manager.write(session.id, "sh -c 'printf \"run%s\\n\" ning; exec sleep 30'\n"))
+        # Interrupt the command itself. Between taking the terminal and exec a shell's child is not stopped by Ctrl-C,
+        # so wait for the command's own output instead of assuming it started in time.
+        shell = os.getpgid(session.process.pid)
+        self.assertTrue(wait_for(lambda: "\nrunning\n" in session.scrollback), session.scrollback[-400:])
+        self.assertNotEqual(os.tcgetpgrp(session.master_fd), shell)
         self.assertTrue(manager.interrupt(session.id))
-        time.sleep(0.2)
+        self.assertTrue(wait_for(lambda: os.tcgetpgrp(session.master_fd) == shell), session.scrollback[-400:])
         self.assertIsNone(session.process.poll())
         self.assertIsNone(other.process.poll())
         self.assertTrue(manager.write(session.id, "printf 'after-interrupt\\n'\n"))
-        self.assertTrue(wait_for(lambda: "\nafter-interrupt\n" in session.scrollback))
+        self.assertTrue(wait_for(lambda: "\nafter-interrupt\n" in session.scrollback), session.scrollback[-400:])
         manager.close_session(session.id)
         manager.close_session(other.id)
 

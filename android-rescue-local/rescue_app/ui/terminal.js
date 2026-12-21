@@ -150,6 +150,7 @@ function retiredShellHint(tab) {
   }
   return "Phone not verified. Verify the original phone before opening a new shell.";
 }
+let shownTab = "";
 function renderTerminal() {
   if (!termOpened) { initTerminal(); termOpened = true; }
   const panel = $("terminal");
@@ -159,10 +160,18 @@ function renderTerminal() {
   if (!terminalVisible()) { closeTerminalMenu(false); return; }
   resizeDock(dockHeight);
   const tab = activeTab(), enabled = tabReady(tab);
-  replace("term-tabs", [...tabs.values()].map(item => `<button type="button" role="tab" id="shell-tab-${item.id}"
+  const ended = { disconnected: "Disconnected", closed: "Closed", failed: "Couldn’t start" };
+  replace("term-tabs", [...tabs.values()].map(item => `<span class="term-tab${item === tab ? " selected" : ""}" role="presentation">
+    <button type="button" role="tab" id="shell-tab-${item.id}"
     aria-controls="shell-panel" aria-selected="${item === tab}" tabindex="${item === tab ? 0 : -1}" data-act="shell-tab" data-key="shell-${item.id}"
     data-value="${item.id}" title="${escape(item.device + " · " + shellState[item.state])}">
-    <i class="dot ${tabReady(item) ? "green" : ""}"></i>${escape(item.label)}${["disconnected", "closed", "failed"].includes(item.state) ? '<span class="tab-ended">· Read-only</span>' : ""}</button>`).join(""));
+    <i class="dot ${tabReady(item) ? "green" : ""}"></i>${escape(item.label)}${ended[item.state] ? `<span class="tab-ended">· ${ended[item.state]}</span>` : ""}</button>
+    <button type="button" class="tab-close" data-act="tab-close" data-value="${item.id}" data-key="close-${item.id}"
+      tabindex="${item === tab ? 0 : -1}" aria-label="Close ${escape(item.label)}" title="Close ${escape(item.label)}">${icon("close")}</button></span>`).join(""));
+  if (tab && shownTab !== tab.id + ":" + tabs.size) {
+    shownTab = tab.id + ":" + tabs.size;
+    $("term-tabs").querySelector(".term-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   const menuAttrs = anchor => `aria-haspopup="menu" aria-controls="terminal-menu" aria-expanded="${terminalMenu?.anchor === anchor}"`;
   replace("terminal-actions", button("New tab", "new-tab", { glyph: "plus", key: "new-shell", style: "term-new", attrs: menuAttrs("new-shell") }) +
     (tab ? iconButton("Terminal options", "terminal-options", "tools", { key: "term-options", attrs: menuAttrs("term-options") }) : "") +
@@ -788,6 +797,40 @@ function terminalConfirmation(label, actionLabel, confirm) {
   renderTerminalInline(tab);
   focusKey("end-terminal-inline");
 }
+async function removeTerminalTab(tab) {
+  const order = [...tabs.keys()], index = order.indexOf(tab.id);
+  if (tab.kind === "phone") {
+    if (["starting", "ready"].includes(tab.state)) await api("/api/terminal/close", { id: tab.id });
+    await api("/api/terminal/remove", { id: tab.id });
+  } else if (tabReady(tab) && !tab.authorize) {
+    await api("/api/mac-adb/close", { tab: tab.id, generation: tab.generation });
+  }
+  if (tab.kind === "mac") clearMacTask(tab);
+  tab.finishWrite?.();
+  tab.term?.dispose();
+  tab.mount?.remove();
+  tabs.delete(tab.id);
+  if (selectedTab === tab.id) selectedTab = order[index + 1] || order[index - 1] || "";
+  renderTerminal();
+}
+// One confirmation for every tab, whichever tab is selected and whatever its state.
+function confirmTabClose(id) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  closeTerminalMenu(false);
+  const live = tabReady(tab) || tab.state === "starting";
+  const busy = live && tab.kind === "mac" && Boolean(tab.task || tab.activeJob);
+  const others = tabs.size > 1 ? "Other tabs and their work keep running." : "You can open a new tab at any time.";
+  const effect = !live ? (tab.state === "disconnected" ?
+      "This tab belongs to an earlier connection and is read-only. Closing it removes its saved output." :
+      "This tab is read-only. Closing it removes its saved output.") :
+    tab.kind === "mac" ? (busy ? "The command or transfer started from this tab will be stopped." : "This ends the Mac ADB session and removes its output.") :
+    "This ends the phone shell, stops anything running in it and removes its output.";
+  showModal("Close " + tab.label + "?", "", `<p class="confirm-copy">${escape(effect)} ${escape(others)}</p>
+    <div class="dialog-actions">${button("Cancel", "close-dialog", { style: "text", key: "cancel-dialog" })}
+    ${button("Close Tab", "tab-close-confirm", { style: "primary", value: tab.id })}</div>`, "confirm");
+  focusKey("cancel-dialog");
+}
 const terminalActions = {
   "terminal-toggle": () => { drawer = !drawer; render(); if (drawer) focusPrompt(); },
   "hide-terminal": () => { drawer = false; render(); focusKey("terminal-toggle"); },
@@ -795,6 +838,14 @@ const terminalActions = {
   "phone-shell": newPhoneShell,
   "mac-authorize": () => { closeTerminalMenu(false); newMacTab(); },
   "shell-tab": selectTab,
+  "tab-close": confirmTabClose,
+  "tab-close-confirm": async id => {
+    const tab = tabs.get(id), selected = selectedTab === id;
+    dismissModal(false);
+    if (tab) await removeTerminalTab(tab);
+    if (selected && selectedTab) focusPrompt();
+    else if (!focusKey("shell-" + selectedTab)) focusKey("new-shell");
+  },
   "terminal-options": terminalOptions,
   "interrupt-shell": async () => {
     const tab = activeTab();
@@ -882,8 +933,12 @@ const terminalForms = {
 };
 document.addEventListener("keydown", event => {
   const tab = event.target.closest('#term-tabs [role="tab"]');
+  if (tab && ["Delete", "Backspace"].includes(event.key)) {
+    event.preventDefault();
+    return confirmTabClose(tab.dataset.value);
+  }
   if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-  const buttons = [...$("term-tabs").querySelectorAll("button")];
+  const buttons = [...$("term-tabs").querySelectorAll('[role="tab"]')];
   const index = buttons.indexOf(tab);
   const next = ({ Home: 0, End: buttons.length - 1, ArrowLeft: (index + buttons.length - 1) % buttons.length,
     ArrowRight: (index + 1) % buttons.length })[event.key];
