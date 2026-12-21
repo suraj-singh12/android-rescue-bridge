@@ -37,30 +37,38 @@ def settle(result, cause="Work stopped"):
     return result
 
 
+def unchanged(item):
+    try:
+        path = Path(item["path"])
+        return path.resolve(strict=True) == path and signature(path.lstat()) == item["signature"]
+    except OSError:
+        return False
+
+
 def remaining(scope, result):
     """Split a finished attempt into confirmed rows to keep and reviewed items still to do."""
-    rows = {row["label"]: row for row in settle(result).get("items", [])}
+    # A retry that never started has no report of its own. Its carried rows are still the record.
+    rows = {row["label"]: row for row in scope.get("carried", [])}
+    rows.update((row["label"], row) for row in settle(result).get("items", []))
     kept = [dict(row) for row in rows.values() if row["status"] == "completed"]
     done = {row["label"] for row in kept}
     # Rows an earlier retry left out stay visible; they are never sent by a retry.
     reviewed = {name_of(item) for item in scope["files"]}
     kept += [{k: v for k, v in row.items() if k != "carried"} for row in rows.values()
              if row["status"] != "completed" and row["label"] not in reviewed]
-    files, changed = [], []
+    # One changed APK leaves out its whole application. A reduced split set is never installed.
+    stale = {name_of(item): item["path"] for item in reversed(scope["files"])
+             if name_of(item) not in done and not unchanged(item)}
+    changed = [dict(label=name, status="failed", source=source,
+                    detail="Changed or missing on the Mac since the review. Start a new send for this item.")
+               for name, source in reversed(list(stale.items()))]
+    files = []
     for item in scope["files"]:
         name = name_of(item)
-        if name in done:
+        if name in done or name in stale:
             continue
-        item = {key: value for key, value in item.items() if key != "reconcile"}
-        try:
-            path = Path(item["path"])
-            same = path.resolve(strict=True) == path and signature(path.lstat()) == item["signature"]
-        except OSError:
-            same = False
-        if not same:
-            changed.append(dict(label=name, status="failed", source=item["path"],
-                                detail="Changed or missing on the Mac since the review. Start a new send for this item."))
-            continue
+        item = dict(item)
+        # The check stays until an attempt reaches this item, however often the phone drops first.
         if "target" in item and rows.get(name, {}).get("status") == "uncertain":
             item["reconcile"] = True
         files.append(item)

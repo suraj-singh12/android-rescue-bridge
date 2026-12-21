@@ -99,6 +99,35 @@ class OutboundTests(unittest.TestCase):
             self.assertEqual([Path(item["path"]).name for item in todo], ["unsure"])
             self.assertEqual(sorted(row["label"].rsplit("/", 1)[1] for row in carried), ["done", "edited", "gone", "lost"])
 
+    def test_retry_survives_repeated_stops_and_keeps_split_sets_whole(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+
+            def item(name, **extra):
+                path = root / name
+                path.write_text(name)
+                return dict(path=str(path), signature=outbound.signature(path.lstat()), **extra)
+
+            files = [item("a", target="/p/a"), item("b", target="/p/b")]
+            first = {"items": [dict(label="/p/a", status="completed"), dict(label="/p/b", status="uncertain")]}
+            todo, carried, _, order = outbound.remaining(dict(files=files), first)
+            scope = dict(files=todo, carried=carried, order=order)
+            # The retry was cancelled while queued, then one stopped before it reached the file.
+            for result in ({}, {"items": [dict(label="/p/a", status="completed", carried=True),
+                                          dict(label="/p/b", status="pending")]}):
+                todo, carried, _, _ = outbound.remaining(scope, result)
+                self.assertEqual([(entry["target"], entry["reconcile"]) for entry in todo], [("/p/b", True)])
+                self.assertEqual([(row["label"], row["status"]) for row in carried], [("/p/a", "completed")])
+                scope = dict(files=todo, carried=carried, order=order)
+
+            parts = [item("base.apk", apk=["org.test", 1, ""]), item("split.apk", apk=["org.test", 1, "config.en"]),
+                     item("other.apk", apk=["org.other", 1, ""])]
+            (root / "split.apk").write_text("rebuilt since the review")
+            failed = {"items": [dict(label="org.test", status="failed"), dict(label="org.other", status="failed")]}
+            todo, carried, _, _ = outbound.remaining(dict(files=parts), failed)
+            self.assertEqual([entry["apk"][0] for entry in todo], ["org.other"])
+            self.assertEqual([(row["label"], row["status"]) for row in carried], [("org.test", "failed")])
+
 
 if __name__ == "__main__":
     unittest.main()
