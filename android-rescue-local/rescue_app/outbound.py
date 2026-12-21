@@ -172,7 +172,7 @@ def occupied(adb, scope):
                            timeout=60)
         if result.returncode:
             raise ValueError("The phone folder couldn’t be checked. Try again.")
-        found += [line for line in result.stdout.splitlines() if line]
+        found += [line for line in result.stdout.split("\n") if line]
     return found
 
 

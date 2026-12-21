@@ -62,12 +62,12 @@ class OutboundTests(unittest.TestCase):
 
             def shell(self, command, timeout=None):
                 self.calls.append(command)
-                return Result("/sdcard/Download/it's here.txt\n" if "it" in command else "", self.code)
+                return Result("/sdcard/Download/it's here.txt\n/sdcard/Download/a\u2028b\n" if "it" in command else "", self.code)
 
         files = [{"target": "/sdcard/Download/it's here.txt"}, {"target": "/sdcard/Download/$(reboot).txt"},
                  {"target": "/sdcard/Download/settled.txt", "reconcile": True}] + [{"target": f"/sdcard/Download/{n}"} for n in range(150)]
         phone = Phone()
-        self.assertEqual(outbound.occupied(phone, {"files": files}), ["/sdcard/Download/it's here.txt"])
+        self.assertEqual(outbound.occupied(phone, {"files": files}), ["/sdcard/Download/it's here.txt", "/sdcard/Download/a\u2028b"])
         self.assertEqual(len(phone.calls), 2)
         self.assertIn("'/sdcard/Download/$(reboot).txt'", phone.calls[0])
         self.assertIn("""'/sdcard/Download/it'"'"'s here.txt'""", phone.calls[0])
