@@ -1053,8 +1053,10 @@ dialog.tools-dialog[open]:is([data-kind="activity"], [data-kind="activity-result
   .share-head { flex-wrap: wrap; gap: 9px; margin-bottom: 12px; }
   .share-phone { max-width: 100%; }
   .share-row { grid-template-columns: 28px auto minmax(0, 1fr) 34px; row-gap: 0; }
-  .share-row .share-meta { grid-column: 3; grid-row: 2; text-align: left; }
-  .share-row .share-name { grid-row: 1; }
+  .share-row > :first-child { grid-area: 1 / 1 / span 2; }
+  .share-row > .entry-icon { grid-area: 1 / 2 / span 2; }
+  .share-row .share-name { grid-area: 1 / 3; }
+  .share-row .share-meta { grid-area: 2 / 3; text-align: left; }
   .share-row > .icon-button:last-child { grid-row: 1 / span 2; grid-column: 4; }
   .share-reviewed .share-row { grid-template-columns: 0 auto minmax(0, 1fr); }
   .share-children { padding-left: 20px; }

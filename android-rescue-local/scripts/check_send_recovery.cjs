@@ -51,6 +51,7 @@ module.exports = async (browser, output) => {
         assert.equal(g.nested, 0, name + " nested scrolling " + width);
       }
       await page.screenshot({ path: path.join(output, name + "-" + width + ".png") });
+      if (!await dialog.isVisible()) await share.listShot(path.join(output, name + "-list-" + width + ".png"));
     }
     await page.setViewportSize({ width: 1280, height: 800 });
   };

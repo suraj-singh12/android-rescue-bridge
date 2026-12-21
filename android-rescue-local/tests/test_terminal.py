@@ -94,13 +94,15 @@ class TerminalTests(unittest.TestCase):
         session = self.shell(manager)
         other = self.shell(manager)
         self.assertTrue(manager.write(session.id, "sleep 30\n"))
-        time.sleep(0.2)
+        # Interrupt the command itself: wait until it owns the terminal instead of assuming it started in time.
+        shell = os.getpgid(session.process.pid)
+        self.assertTrue(wait_for(lambda: os.tcgetpgrp(session.master_fd) != shell), session.scrollback[-400:])
         self.assertTrue(manager.interrupt(session.id))
-        time.sleep(0.2)
+        self.assertTrue(wait_for(lambda: os.tcgetpgrp(session.master_fd) == shell), session.scrollback[-400:])
         self.assertIsNone(session.process.poll())
         self.assertIsNone(other.process.poll())
         self.assertTrue(manager.write(session.id, "printf 'after-interrupt\\n'\n"))
-        self.assertTrue(wait_for(lambda: "\nafter-interrupt\n" in session.scrollback))
+        self.assertTrue(wait_for(lambda: "\nafter-interrupt\n" in session.scrollback), session.scrollback[-400:])
         manager.close_session(session.id)
         manager.close_session(other.id)
 

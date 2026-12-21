@@ -33,6 +33,7 @@ module.exports = async (browser, output) => {
       await wait(120);
       if (await content.locator(".share-page").count() && !await dialog.isVisible()) await share.check(name + " " + width);
       await page.screenshot({ path: path.join(output, name + "-" + width + ".png") });
+      if (!await dialog.isVisible()) await share.listShot(path.join(output, name + "-list-" + width + ".png"));
     }
     await page.setViewportSize({ width: 1280, height: 800 });
   };
@@ -212,7 +213,47 @@ module.exports = async (browser, output) => {
     await content.locator(".share-job.attention-job").waitFor();
     await shots("share-cancelled");
 
-    // 9. Copying from the phone and Install apps are untouched by Share.
+    // 9. Long names keep the width of the row at every size, with and without Terminal docked.
+    const report = "Отчёт о поездке — 夏の旅行の写真と領収書 – résumé final (version 2).pdf", archive = "Семейный архив — 家族のアーカイブ 2026";
+    fs.mkdirSync(local(archive + "/Письма и документы за январь и февраль"), { recursive: true });
+    fs.writeFileSync(local(archive + "/Письма и документы за январь и февраль/письмо.txt"), "letter");
+    fs.writeFileSync(local(archive + "/" + report), "nested report");
+    fs.writeFileSync(local(report), "report");
+    fs.writeFileSync(remote("Download/" + report), "already on the phone");
+    await click("Share more");
+    await share.add([local(archive), local(report), local("Budget 2026.txt")]);
+    await content.getByRole("button", { name: "Show contents of " + archive }).click();
+    await content.locator(".share-children li").nth(1).waitFor();
+    await shots("share-long-names");
+    await share.review();
+    await content.getByText("Already on the phone · will be skipped").first().waitFor();
+    await content.locator(".share-reviewed summary").click();
+    await shots("share-long-names-review");
+    for (const docked of [false, true]) {
+      if (docked) await click("Terminal");
+      if (docked) await page.locator("#workbench.dock-open").waitFor();
+      for (const [width, height] of SIZES.slice(2)) {
+        await page.setViewportSize({ width, height });
+        await wait(120);
+        const send = content.locator('[data-key="share-send"]'), label = (docked ? "-terminal-" : "-") + width + ".png";
+        await content.locator(".share-reviewed .share-row").first().scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(output, "share-long-names-review-rows" + label) });
+        await send.scrollIntoViewIfNeeded();
+        await send.click({ trial: true });
+        const box = await send.boundingBox(), dock = docked ? await page.locator("#terminal").boundingBox() : { y: height };
+        assert(box.y + box.height <= dock.y + 1, "Send stays visible at " + width + (docked ? " with Terminal docked" : ""));
+        await share.check("long names " + width + (docked ? " with Terminal" : ""));
+        await page.screenshot({ path: path.join(output, "share-long-names-review-send" + label) });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await click("Terminal");
+    await click("Back");
+    await content.getByRole("button", { name: "Hide contents of " + archive }).waitFor();
+    assert.equal(await share.rows.count(), 3, "Back keeps the selection");
+    await click("Clear all");
+
+    // 10. Copying from the phone and Install apps are untouched by Share.
     await click("Tools");
     await click("Install apps");
     await dialog.getByRole("heading", { name: "Install apps" }).waitFor();

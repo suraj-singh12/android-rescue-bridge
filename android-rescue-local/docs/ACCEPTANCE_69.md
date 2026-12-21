@@ -40,8 +40,14 @@ The owner review replaced the Send to phone dialog with **Share**, a page beside
 | Active send | A double click starts one operation. Progress names the current item. Files, Transfers and Terminal are opened during the send, the banner follows it, and a reload returns to it. One operation exists afterwards and four files match byte for byte. |
 | Cancel | Cancel send stops before the next item. The confirmed count matches the files in the phone folder. |
 | Layout | Every Share screenshot has no horizontal overflow, no nested scrolling and no clipped action at the four sizes. |
+| Narrow rows | At 680 px and below a row stacks its details under the name. Every selection, folder-content, review and retry-review row is measured at each size. A name that wraps while it holds under half of its row fails. So does an icon, detail line or Remove control out of position. Long Russian and Japanese names are checked in the selection, an open folder and a review with names in use. At 800×800 and 660×600 this is repeated with Terminal docked, where **Send** must stay clickable above the dock. |
 
 `tests/test_outbound.py` covers the bounded selection listing and the destination name check. It also covers the separation of not-sent and not-confirmed items and the retry selection rules without a browser.
+
+### Review corrections
+
+- **Collapsed names at 660×600.** In the first Share candidate the narrow layout fixed the name's row but not its column, so the browser placed it in the 28 px control column and names wrapped a character at a time. The existing checks measured overflow only and passed. Each part of a row now has an explicit position, and the Narrow rows check above fails on the earlier stylesheet.
+- **Terminal Ctrl-C test.** `test_ctrl_c_interrupts_only_current_shell_command` failed twice on one development machine while the browser suite ran beside the unit suite. It was not reproduced afterwards: not in three full suites run beside the browser regression, not under CPU saturation, and not with the interrupt sent 0 to 50 ms after the command. In every run the second shell was unaffected. No isolation defect was found and Terminal code is unchanged. The test used a fixed 0.2 s pause in place of knowing that `sleep` had started. It now waits until the command owns the terminal, then requires the shell to regain it after Ctrl-C, and prints the session output if it fails.
 
 ### Terminal tabs
 

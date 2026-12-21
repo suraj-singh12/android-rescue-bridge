@@ -47,15 +47,37 @@ module.exports = page => {
     geometry: () => content.evaluate(el => {
       const page = el.querySelector(".share-page").getBoundingClientRect();
       const buttons = [...el.querySelectorAll(".share-page .button")].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
-      return { overflow: el.scrollWidth > el.clientWidth + 1,
+      // A name that wraps while it has under half of its row has been placed in the wrong column.
+      const rows = [...el.querySelectorAll(".share-row, .share-children li:not(.share-children), .share-reviewed .manifest-file")].filter(node => node.getClientRects().length);
+      const squeezed = [], misplaced = [];
+      for (const row of rows) {
+        const name = row.querySelector(".share-name, .manifest-file > div, :scope > div"), label = name?.querySelector("strong") || name;
+        if (!name) continue;
+        const box = name.getBoundingClientRect(), outer = row.getBoundingClientRect(), text = label.textContent.trim().slice(0, 40);
+        const lines = label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight);
+        if (box.width < 24 || lines > 1.5 && box.width < outer.width * .5) squeezed.push(text + " " + Math.round(box.width) + "/" + Math.round(outer.width));
+        const mark = row.querySelector(".entry-icon")?.getBoundingClientRect(), meta = row.querySelector(".share-meta")?.getBoundingClientRect();
+        const remove = row.querySelector(":scope > .icon-button:last-child")?.getBoundingClientRect();
+        if (mark && mark.right > box.left + 1 || remove && (remove.left < box.right - 1 || remove.right > outer.right) ||
+          meta && meta.top >= box.bottom - 1 && Math.abs(meta.left - box.left) > 1 || meta && meta.top < box.bottom - 1 && meta.left < box.right - 1) misplaced.push(text);
+      }
+      return { squeezed, misplaced, overflow: el.scrollWidth > el.clientWidth + 1,
         nested: [...el.querySelectorAll(".share-page *")].filter(node => node.tagName !== "TEXTAREA" && node.scrollHeight > node.clientHeight + 1 &&
           /auto|scroll/.test(getComputedStyle(node).overflowY)).length,
         edge: Math.min(...buttons.map(box => Math.min(box.left - page.left, page.right - box.right)), 99),
         clipped: buttons.filter(box => box.right > innerWidth || box.left < 0).length };
     }),
+    // Evidence only: a second capture with the list in view when the first screen ends above it.
+    listShot: async file => {
+      const list = content.locator(".share-reviewed .share-list, .share-source .share-list").first();
+      if (!await list.count() || (await list.boundingBox()).y + 110 < page.viewportSize().height) return;
+      await list.evaluate(node => node.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: file });
+      await content.evaluate(el => el.scrollTo(0, 0));
+    },
     check: async name => {
       const g = await share.geometry();
-      assert(!g.overflow && !g.nested && !g.clipped && g.edge >= 12, name + " layout " + JSON.stringify(g));
+      assert(!g.overflow && !g.nested && !g.clipped && g.edge >= 12 && !g.squeezed.length && !g.misplaced.length, name + " layout " + JSON.stringify(g));
     },
   };
   return share;
