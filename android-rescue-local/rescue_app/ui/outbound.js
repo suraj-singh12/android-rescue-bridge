@@ -10,6 +10,7 @@ function dismissOutcome(key) {
 }
 const itemText = count => `${count} ${count === 1 ? "item" : "items"}`;
 const lostConnection = op => op.state === "interrupted" && (op.result?.reason === "connection-lost" || /connection lost/i.test(op.error || ""));
+const unconfirmed = op => (op.result?.items || []).some(row => ["uncertain", "interrupted"].includes(row.status));
 const sendTitle = op => {
   const send = op.kind === "send";
   return ({
@@ -17,7 +18,7 @@ const sendTitle = op => {
     running: send ? "Sending to phone…" : "Installing apps…", completed: send ? "Sent to phone" : "Apps installed",
     interrupted: lostConnection(op) ? "Interrupted — phone disconnected" : send ? "Send interrupted" : "Installation interrupted",
     partial: send ? "Send finished with issues" : "Installation finished with issues",
-    failed: op.result?.confirmed ? "Finished with issues" : send ? "Nothing was sent" : "Nothing was installed",
+    failed: op.result?.confirmed ? "Finished with issues" : unconfirmed(op) ? (send ? "Send not confirmed" : "Installation not confirmed") : send ? "Nothing was sent" : "Nothing was installed",
     cancelled: send ? "Send cancelled" : "Installation cancelled",
   })[op.state] || op.description;
 };
