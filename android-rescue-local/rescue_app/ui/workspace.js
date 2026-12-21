@@ -28,6 +28,7 @@ const ICONS = {
   expand: '<path d="M14 4h6v6m0-6-6 6M10 20H4v-6m0 6 6-6"/>',
   collapse: '<path d="M20 4l-6 6m0-6v6h6M4 20l6-6m0 6v-6H4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  share: '<path d="M12 15V3m-4 4 4-4 4 4M8.5 10H6.5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/>'
 };
 
@@ -44,7 +45,7 @@ const iconButton = (label, act, glyph, options = {}) => button(label, act, {
   ...options, glyph, style: "icon-button", attrs: `aria-label="${escape(label)}" title="${escape(label)}" ${options.attrs || ""}`
 });
 
-const labels = { rescue: "Rescue", browse: "Files", history: "Transfers" };
+const labels = { rescue: "Rescue", browse: "Files", share: "Share", history: "Transfers" };
 const current = new Map();
 let connection = {}, selectedDevice = null, selectedIdentity = "", mode = "basic", route = "rescue", step = "connect";
 let drawer = false, dockHeight = innerHeight <= 830 ? 250 : 276;
@@ -61,7 +62,7 @@ const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const size = bytes => bytes == null ? "—" : bytes >= 1e9 ? number.format(bytes / 1e9) + " GB" :
   bytes >= 1e6 ? number.format(bytes / 1e6) + " MB" : bytes >= 1000 ? number.format(bytes / 1000) + " KB" : bytes + " B";
 const countText = count => `${count} ${count === 1 ? "file" : "files"}`;
-const glyphForRoute = { rescue: "rescue", browse: "folder", history: "history" };
+const glyphForRoute = { rescue: "rescue", browse: "folder", share: "share", history: "history" };
 
 async function api(path, data, text = false) {
   const options = { cache: "no-store", headers: { "X-Rescue-Token": TOKEN } };
@@ -195,7 +196,7 @@ function renderConnectionBadge() {
 
 function renderContent() {
   if (power()) return;
-  replace("content", route === "browse" ? filesView() : route === "history" ? historyView() :
+  replace("content", route === "browse" ? filesView() : route === "history" ? historyView() : route === "share" ? shareView() :
       step === "review" ? reviewView() : step === "choose" && ready() ? categoriesView() :
       step === "catalog" ? catalogView() : step === "job" ? jobView(shownJob()) : connectionView());
   for (const control of $("content").querySelectorAll("[data-mixed]")) control.indeterminate = true;
@@ -226,7 +227,7 @@ function connectionView() {
     status = [model(selectedDevice), selectedDevice.serial, selectedDevice.connection_kind === "wireless" ? "Wi-Fi" : "USB"].join(" · ");
     tone = "green"; art = "ready";
     controls = [button("Quick Rescue", "quick", { style: "primary", tail: "arrow" }),
-      button("Browse files", "navigate", { glyph: "folder", value: "browse" }), button("Send to phone", "send")];
+      button("Browse files", "navigate", { glyph: "folder", value: "browse" }), button("Send to phone", "send", { glyph: "share" })];
     if (usable.length > 1) controls.push(button(usable.some(row => row.related && row.serial !== selectedDevice.serial) ? "Choose a transport" : "Choose another phone", "devices", { style: "text" }));
   } else if (state === "authorization_required") {
     title = "Approve connection on your phone";
@@ -360,6 +361,7 @@ async function tick() {
         announce("Phone connection changed. Review the current selection again.");
       }
       if (draft().search?.generation !== generation()) draft().search = null;
+      shareConnectionChanged();
     }
     updatePhoneTabs([]);
     const signature = JSON.stringify([next.state, next.detail, next.devices, next.selected_serial,
@@ -367,7 +369,7 @@ async function tick() {
     if (signature !== stateSignature) {
       stateSignature = signature;
       render();
-    } else if (step === "job" && route === "rescue") renderContent();
+    } else if (step === "job" && route === "rescue" || route === "share") renderContent();
     if (route === "browse" && ready()) ensureFolder();
   })().catch(error => announce(error.message)).finally(() => { ticking = false; });
   return ticking;
@@ -386,9 +388,10 @@ async function pollTransfers() {
     transferSignature = signature;
     transfers = rows;
     sends = outbound;
+    adoptShareJob();
     requestAnimationFrame(() => {
       if (!power()) replace("active-copy", activeStrip());
-      if (route === "history" || (route === "rescue" && step === "job")) renderContent();
+      if (route === "history" || route === "share" || (route === "rescue" && step === "job")) renderContent();
       if (power()) renderConnectionBadge();
     });
     updateJobDetails().then(renderContent).catch(fail);

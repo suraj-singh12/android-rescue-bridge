@@ -97,6 +97,85 @@ JSON.stringify(app.%s({multipleSelectionsAllowed:true}).map(p => p.toString()))"
     return {"paths": json.loads(result.stdout) if not result.returncode else []}
 
 
+INSPECT_LIMIT = 20000
+LISTED = 200
+
+
+def inspect(data):
+    """Describe picked Mac items for the Share list: names, sizes and counts only. Nothing is read or copied."""
+    from .transfer_api import exact_fields
+    exact_fields(data, {"paths"})
+    paths = data.get("paths")
+    if not isinstance(paths, list) or len(paths) > 500 or not all(isinstance(raw, str) for raw in paths):
+        raise ValueError("Choose files or folders on this Mac")
+    budget = [INSPECT_LIMIT]
+
+    def measure(folder):
+        files = folders = links = unreadable = total = 0
+        children = []
+        try:
+            entries = sorted(os.scandir(folder), key=lambda entry: entry.name)
+        except OSError:
+            return dict(files=0, folders=0, links=0, unreadable=1, size=0), []
+        for entry in entries:
+            if budget[0] <= 0:
+                break
+            budget[0] -= 1
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                unreadable += 1
+                continue
+            row = dict(name=entry.name)
+            if stat.S_ISDIR(info.st_mode):
+                inner, _ = measure(entry.path)
+                folders += 1 + inner["folders"]
+                files, links, total = files + inner["files"], links + inner["links"], total + inner["size"]
+                unreadable += inner["unreadable"]
+                row.update(kind="folder", files=inner["files"], size=inner["size"])
+            elif stat.S_ISREG(info.st_mode):
+                files, total = files + 1, total + info.st_size
+                row.update(kind="file", size=info.st_size)
+            else:
+                links += 1
+                row.update(kind="unsupported")
+            if len(children) < LISTED:
+                children.append(row)
+        return dict(files=files, folders=folders, links=links, unreadable=unreadable, size=total), children
+
+    items = []
+    for raw in paths:
+        item = dict(path=raw, kind="missing")
+        if raw.startswith("/") and ".." not in Path(raw).parts and raw != "/":
+            try:
+                info = os.lstat(raw)
+                if stat.S_ISREG(info.st_mode):
+                    item.update(kind="file", size=info.st_size)
+                elif stat.S_ISDIR(info.st_mode):
+                    counts, children = measure(raw)
+                    item.update(counts, kind="folder", children=children, entries=len(os.listdir(raw)))
+                else:
+                    item["kind"] = "unsupported"
+            except OSError:
+                pass
+        items.append(item)
+    return {"items": items, "partial": budget[0] <= 0}
+
+
+def occupied(adb, scope):
+    """Names in the reviewed phone folder that are already in use. The worker checks again before every write."""
+    targets = [item["target"] for item in scope["files"] if not item.get("reconcile")]
+    found = []
+    for start in range(0, len(targets), 100):
+        names = " ".join(shlex.quote(target) for target in targets[start:start + 100])
+        result = adb.shell(f'for p in {names}; do if [ -e "$p" ] || [ -L "$p" ]; then printf \'%s\\n\' "$p"; fi; done',
+                           timeout=60)
+        if result.returncode:
+            raise ValueError("The phone folder couldn’t be checked. Try again.")
+        found += [line for line in result.stdout.splitlines() if line]
+    return found
+
+
 def command_scope(command, generation):
     if command.lstrip().startswith("pull"):
         return None
@@ -221,6 +300,7 @@ def plan(app, data, cancel=None):
         adb.cancel_event = cancel
         scope["folder_id"] = folder_identity(adb, scope["phone"])
         scope["order"] = [item["target"] for item in scope["files"]]
+        scope["conflicts"] = occupied(adb, scope)
     return describe(scope)
 
 

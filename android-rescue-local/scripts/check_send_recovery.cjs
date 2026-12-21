@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { fixture, until, wait } = require("./browser_fixture.cjs");
+const sharePage = require("./share_page.cjs");
 
 const SIZES = [[1280, 800], [800, 800], [660, 600]];
 
@@ -13,7 +14,7 @@ module.exports = async (browser, output) => {
   page.setDefaultTimeout(9000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  const dialog = page.locator("#dialog");
+  const dialog = page.locator("#dialog"), share = sharePage(page), content = share.content;
   const click = name => page.getByRole("button", { name, exact: true }).click();
   const local = name => path.join(f.info.mac, name);
   const remote = name => path.join(f.phone, "sdcard/Download", name);
@@ -42,6 +43,7 @@ module.exports = async (browser, output) => {
     for (const [width, height] of SIZES) {
       await page.setViewportSize({ width, height });
       await wait(120);
+      if (check && await content.locator(".share-page").count() && !await dialog.isVisible()) await share.check(name + " " + width);
       if (check && await dialog.isVisible()) {
         const g = await geometry();
         assert(g.top >= 12 && g.bottom >= 12 && g.side >= 12 && !g.overflow, name + " " + width + " " + JSON.stringify(g));
@@ -52,19 +54,7 @@ module.exports = async (browser, output) => {
     }
     await page.setViewportSize({ width: 1280, height: 800 });
   };
-  const addPaths = async paths => {
-    const field = page.locator("#local-paths");
-    if (!await field.isVisible()) await dialog.locator(".pick-manual summary").click();
-    await field.fill(paths.join("\n"));
-    await click("Add paths");
-  };
-  const reviewAndSend = async () => {
-    await dialog.locator('button[type="submit"]').click();
-    await page.locator('[data-kind="advanced-review"]').waitFor();
-    const response = page.waitForResponse(r => r.url().endsWith("/api/advanced/start"));
-    await dialog.locator('button[type="submit"]').click();
-    return (await (await response).json()).id;
-  };
+  const { add: addPaths, reviewAndSend } = share;
   const reconnect = async transport => {
     await until(f.state, state => state.state !== "connected", "connection loss is noticed");
     f.set({ visible: true, transport_id: transport });
@@ -85,37 +75,46 @@ module.exports = async (browser, output) => {
 
     // 1. Choose: files and folders combine, picks can be inspected and removed, Back keeps them.
     await click("Send to phone");
-    assert(await dialog.locator('button[type="submit"]').isDisabled());
-    await shots("01-send-choose-empty");
+    await page.getByRole("heading", { name: "Share with your phone" }).waitFor();
+    assert.equal(await page.locator('[data-key="nav-share"]').getAttribute("aria-current"), "page");
+    assert.equal(await dialog.isVisible(), false, "sending is a workspace, not a dialog");
+    assert(await content.locator('[data-key="share-review"]').isDisabled());
+    await shots("01-share-empty");
     await addPaths([local(album), local("notes.txt"), local("notes.txt")]);
-    assert.equal(await dialog.locator(".pick-row").count(), 2);
-    await dialog.getByRole("button", { name: "Remove notes.txt" }).click();
-    assert.equal(await dialog.locator(".pick-row").count(), 1);
+    assert.equal(await share.rows.count(), 2);
+    assert(!(await content.locator(".share-source .share-list").innerText()).includes(f.info.mac), "Mac paths stay out of the list");
+    await content.getByRole("button", { name: "Remove notes.txt" }).click();
+    assert.equal(await share.rows.count(), 1);
     await addPaths([local("notes.txt")]);
-    await click("Browse…");
-    await dialog.getByRole("button", { name: "Download", exact: true }).click();
-    await until(() => dialog.locator("[name=phone]").inputValue(), value => value.endsWith("/Download"), "phone folder");
-    await shots("02-send-choose");
-    await dialog.locator('button[type="submit"]').click();
-    await page.locator('[data-kind="advanced-review"]').waitFor();
-    assert.equal(await dialog.locator(".review-list li").count(), 5);
-    await shots("03-send-review");
-    await click("Edit selection");
-    assert.equal(await dialog.locator(".pick-row").count(), 2);
+    await share.destination(["Download"]);
+    await content.getByText("Phone storage › Download").waitFor();
+    await shots("02-share-choose");
+    await share.review();
+    await page.getByRole("heading", { name: "Ready to send" }).waitFor();
+    await content.locator(".review-disclosure summary").click();
+    assert.equal(await content.locator(".review-file-list li").count(), 5);
+    await shots("03-share-review");
+    await click("Back");
+    assert.equal(await share.rows.count(), 2);
     const first = await finished(await reviewAndSend(), "completed");
     assert.deepEqual(walk(remote(album)), ["Day 1/", "Day 1/.hidden note", "Day 1/海辺 beach.jpg", "Day 2/",
       "Day 2/A much longer file name for wrapping checks.txt", "Empty folder/"]);
     for (const [name, text] of Object.entries(tree)) assert.equal(fs.readFileSync(remote(album + "/" + name), "utf8"), text);
     assert.equal(fs.readFileSync(remote("notes.txt"), "utf8"), "notes");
     assert.deepEqual(first.result.items.map(row => row.verification), ["sha256", "sha256", "sha256", "folder", "sha256"]);
-    await dialog.getByText("5 of 5", { exact: true }).waitFor();
+    await share.title("Sent to your phone");
+    await content.getByText("5 items delivered successfully.").waitFor();
     // Digests and Mac paths are available, but only under Details.
-    assert(!(await dialog.locator(".sent-list").innerText()).includes(f.info.mac));
-    assert(!await dialog.getByText(first.result.items[0].sha256).isVisible());
-    await shots("04-send-complete");
+    assert(!(await content.innerText()).includes(f.info.mac));
+    assert(!(await content.innerText()).includes(first.result.items[0].sha256));
+    await shots("04-share-complete");
+    await click("View details");
+    await dialog.getByText("5 of 5", { exact: true }).waitFor();
     await dialog.locator(".tool-technical summary").click();
     assert(await dialog.getByText(first.result.items[0].sha256).isVisible());
+    await shots("04-share-details");
     await page.keyboard.press("Escape");
+    await click("Rescue");
 
     // 2. The result banner can be dismissed and stays dismissed until there is a new outcome.
     const strip = page.locator("#active-copy .active-strip");
@@ -156,11 +155,13 @@ module.exports = async (browser, output) => {
     assert.equal(lost.result.reason, "connection-lost");
     assert.equal(lost.retry, "reconnect");
     assert.deepEqual(walk(remote("Batch")).filter(name => !name.includes(".rescue-")), ["one.bin"]);
-    await dialog.getByText("Interrupted — phone disconnected").first().waitFor();
-    const primary = await dialog.locator(".outcome, .sent-list").allInnerTexts();
-    assert(!/EOF|adb:|rescue-send-|\/var\/|\/tmp\//.test(primary.join("\n")), "raw transport text stays out of the primary result");
-    await dialog.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":disabled")).waitFor();
-    await shots("07-send-interrupted");
+    await share.title("Interrupted — phone disconnected");
+    const primary = await content.locator(".share-job").innerText();
+    assert(!/EOF|adb:|rescue-send-|\/var\/|\/tmp\//.test(primary), "raw transport text stays out of the primary result");
+    assert(!primary.includes(f.info.mac));
+    await content.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":disabled")).waitFor();
+    await content.getByText("Retry becomes available when the same phone is connected and verified again.").waitFor();
+    await shots("07-share-interrupted");
     evidence.interrupted = lost.result.items.map(({ label, status, detail }) => ({ label: path.basename(label), status, detail }));
 
     // 4. The same phone returns: retry becomes available by itself and covers only what is left.
@@ -168,26 +169,26 @@ module.exports = async (browser, output) => {
     const stale = (await f.request("/api/advanced/retry", { id: lostId, generation: lost.connection_generation }));
     assert.equal(stale.code, 409);
     await reconnect(2);
-    await dialog.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":enabled")).waitFor();
+    await content.getByRole("button", { name: "Retry remaining 2 items" }).and(page.locator(":enabled")).waitFor();
+    await shots("08-share-reconnected");
     fs.writeFileSync(local("Batch/added later.bin"), "not part of the reviewed selection");
     await click("Retry remaining 2 items");
-    await page.locator('[data-kind="advanced-review"]').waitFor();
-    assert.deepEqual(await dialog.locator(".review-list strong").allInnerTexts(), ["Batch/three.bin", "Batch/two.bin"].sort());
-    await dialog.getByText("1 item already confirmed").waitFor();
-    await shots("08-retry-review");
+    await page.getByRole("heading", { name: "Ready to send the rest" }).waitFor();
+    await content.locator(".review-disclosure summary").click();
+    assert.deepEqual(await content.locator(".review-file-list strong").allInnerTexts(), ["Batch/three.bin", "Batch/two.bin"].sort());
+    await content.getByText("1 item already confirmed").waitFor();
+    await shots("08-share-retry-review");
     const again = pushes();
-    const response = page.waitForResponse(r => r.url().endsWith("/api/advanced/start"));
-    await dialog.locator('button[type="submit"]').click();
-    const retried = await finished((await (await response).json()).id, "completed");
+    const retried = await finished(await share.send(), "completed");
     assert.equal(pushes() - again, 2, "confirmed files are not sent twice");
     assert.deepEqual(walk(remote("Batch")), ["one.bin", "three.bin", "two.bin"], "nothing new joins the reviewed folder and staging is removed");
     for (const name of ["one.bin", "two.bin", "three.bin"]) assert.deepEqual(fs.readFileSync(remote("Batch/" + name)), fs.readFileSync(local("Batch/" + name)));
     assert.equal(retried.result.items.length, 3);
     assert.equal(retried.attempt, 2);
     assert.equal((await get(lostId)).retry, undefined, "a retried attempt is not offered again");
-    await dialog.getByText("3 of 3", { exact: true }).waitFor();
-    await shots("09-retry-complete");
-    await page.keyboard.press("Escape");
+    await share.title("Sent to your phone");
+    await content.getByText("3 files delivered successfully.").waitFor();
+    await shots("09-share-retry-complete");
 
     // 5. A write whose outcome was never confirmed is checked on the phone, not sent again.
     const generation = async () => (await f.state()).connection_generation;

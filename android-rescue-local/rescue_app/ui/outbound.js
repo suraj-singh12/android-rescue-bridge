@@ -1,4 +1,3 @@
-// Selection stays in the dialog. The server owns the immutable review.
 let sends = [], outboundDraft = null;
 const outboundKinds = new Set(["send", "install"]);
 const dismissedOutcomes = new Set((() => {
@@ -28,49 +27,36 @@ const sendCount = op => {
   if (activeStates.has(op.state)) return `${result.confirmed ?? 0} of ${total} done`;
   return `${result.confirmed ?? 0} of ${total} ${op.kind === "send" ? "confirmed" : "installed"}`;
 };
-const flowSteps = index => `<ol class="flow-steps" aria-label="Progress">${["Choose", "Review", "Send", "Verify"].map((name, i) =>
-  `<li${i === index ? ' aria-current="step"' : ""} class="${i < index ? "done" : ""}">${name}</li>`).join("")}</ol>`;
-
-function outboundForm(action) {
-  const send = action === "send", title = send ? "Send to phone" : "Install apps";
+// Install apps keeps its dialog. Sending files lives in the Share workspace (share.js).
+function outboundForm() {
+  const title = "Install apps";
   if (!ready()) return panel(title, "", "outbound", notice("No verified phone", "Connect and select your phone first."));
-  if (outboundDraft?.action !== action || outboundDraft.generation !== generation()) {
-    outboundDraft = { action, generation: generation(), picks: outboundDraft?.action === action ? outboundDraft.picks : [],
-      phone: route === "browse" && draft().path || "/sdcard/Download", split: false };
-  }
-  panel(title, send ? "Choose files and folders on this Mac. Nothing on the phone is replaced." :
-    "Choose trusted APK files. Existing apps won’t be replaced. Android may ask for approval.", "outbound",
-    `<form data-form="outbound">${send ? flowSteps(0) : ""}<div id="outbound-picks"></div>
+  if (outboundDraft?.generation !== generation()) outboundDraft = { generation: generation(), picks: outboundDraft?.picks || [], split: false };
+  panel(title, "Choose trusted APK files. Existing apps won’t be replaced. Android may ask for approval.", "outbound",
+    `<form data-form="outbound"><div id="outbound-picks"></div>
       <p class="form-error" id="form-error" role="alert" hidden></p>
       <div class="dialog-actions">${button("Cancel", "close-dialog", { style: "text", key: "cancel-dialog" })}
-      <button type="submit" class="button primary" data-key="dialog-submit">${send ? "Review" : "Review installation"}</button></div></form>`);
+      <button type="submit" class="button primary" data-key="dialog-submit">Review installation</button></div></form>`);
   renderPicks();
 }
 
 function renderPicks() {
-  const state = outboundDraft, send = state.action === "send", native = connection.finder;
-  const rows = state.picks.map((pick, index) => `<li class="pick-row">${pick.kind === "path" ? "<span></span>" : entryIcon(pick.kind === "folder" ? "folder" : "file", pick.kind === "folder" ? "folder-icon" : "")}
+  const state = outboundDraft, native = connection.finder;
+  const rows = state.picks.map((pick, index) => `<li class="pick-row">${pick.kind === "path" ? "<span></span>" : entryIcon("file")}
     <div><strong>${escape(basename(pick.path))}</strong><small>${escape(parent(pick.path))}</small></div>
     ${iconButton("Remove " + basename(pick.path), "pick-remove", "close", { value: index, key: "pick-remove-" + pick.path })}</li>`).join("");
   current.delete("outbound-picks");
   replace("outbound-picks", `<section class="pick-section" aria-label="Selected on this Mac">
-      <div class="pick-heading"><h3>${send ? "From this Mac" : "APK files"}</h3>
-        ${native ? actions(button(send ? "Add files…" : "Add APK files…", "local-picker", { value: "file", glyph: "file", key: "add-files" }),
-          send ? button("Add folder…", "local-picker", { value: "folder", glyph: "folder", key: "add-folder" }) : "") : ""}</div>
-      ${rows ? `<ul class="pick-list">${rows}</ul><p class="dialog-note">${itemText(state.picks.length)} selected${send ? " · folders keep their names and contents" : ""}</p>` :
-        `<p class="pick-empty">${native ? (send ? "Add files or a folder to begin." : "Add one or more APK files to begin.") :
-          "Paste the full path of each file" + (send ? " or folder" : "") + " below."}</p>`}
+      <div class="pick-heading"><h3>APK files</h3>
+        ${native ? actions(button("Add APK files…", "local-picker", { value: "file", glyph: "file", key: "add-files" })) : ""}</div>
+      ${rows ? `<ul class="pick-list">${rows}</ul><p class="dialog-note">${itemText(state.picks.length)} selected</p>` :
+        `<p class="pick-empty">${native ? "Add one or more APK files to begin." : "Paste the full path of each file below."}</p>`}
       <details class="pick-manual" data-keep-open="manual-paths"${native ? "" : " open"}>
         <summary>${native ? "Enter paths instead" : "Mac paths"}</summary>
         <label class="form-field"><span>One absolute path per line</span>
           <textarea id="local-paths" rows="3" spellcheck="false" autocapitalize="off" placeholder="/Users/…" data-key="local-paths"></textarea></label>
         ${actions(button("Add paths", "pick-paths", { key: "add-paths" }))}</details></section>
-    ${send ? `<section class="pick-section"><div class="pick-heading"><h3>To the phone</h3>
-        ${button("Browse…", "phone-folders", { value: "/sdcard", key: "browse-phone" })}</div>
-        <label class="form-field"><span>Phone folder</span><input name="phone" data-key="form-phone" value="${escape(state.phone)}"
-          autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-        <div id="phone-folders" class="folder-choices" aria-live="polite"></div></section>` :
-      `<label class="ack"><input type="checkbox" name="split" data-key="split"${state.split ? " checked" : ""}><span>Install together as one base and split APK set</span></label>`}`);
+    <label class="ack"><input type="checkbox" name="split" data-key="split"${state.split ? " checked" : ""}><span>Install together as one base and split APK set</span></label>`);
   const submitter = $("dialog").querySelector('button[type="submit"]');
   if (submitter) submitter.disabled = !state.picks.length;
 }
@@ -84,39 +70,25 @@ function addPicks(paths, kind) {
 }
 function keepOutboundFields() {
   const formNode = $("dialog").querySelector('[data-form="outbound"]');
-  if (!formNode || !outboundDraft) return;
-  if (formNode.elements.phone) outboundDraft.phone = formNode.elements.phone.value;
-  if (formNode.elements.split) outboundDraft.split = formNode.elements.split.checked;
+  if (formNode?.elements.split && outboundDraft) outboundDraft.split = formNode.elements.split.checked;
 }
 
 function outboundReview(review) {
-  const send = review.action === "send", retry = (review.attempt || 1) > 1;
-  const relative = name => send && name.startsWith(review.phone + "/") ? name.slice(review.phone.length + 1) : name;
-  const files = review.items.filter(item => !item.directory).length, folders = review.items.length - files;
-  const contents = send ? [countText(files), folders ? `${folders} empty ${folders === 1 ? "folder" : "folders"}` : "", size(review.total)].filter(Boolean).join(" · ") :
-    countText(review.items.length) + " · " + size(review.total);
-  const rows = review.items.map(item => `<li title="${escape(item.source)}">${entryIcon(item.directory ? "folder" : "file", item.directory ? "folder-icon" : "")}
-    <div><strong>${escape(relative(item.name))}</strong>${item.check ? "<small>Checked on the phone first · sent only if it isn’t already there</small>" :
-      send ? "" : `<small>${escape(basename(item.source))}</small>`}</div>
-    <span>${item.directory ? "Empty folder" : size(item.size)}</span></li>`).join("");
-  panel(retry ? "Review retry" : send ? "Review send" : "Review installation", send ?
-    (retry ? "Only the items that weren’t confirmed are listed." : "Check the list and the phone folder, then send.") :
-    "Install only apps you trust. No replacement or automatic permission grants.", "advanced-review",
+  const retry = (review.attempt || 1) > 1;
+  const rows = review.items.map(item => `<li title="${escape(item.source)}">${entryIcon("file")}
+    <div><strong>${escape(item.name)}</strong><small>${escape(basename(item.source))}</small></div><span>${size(item.size)}</span></li>`).join("");
+  panel(retry ? "Review retry" : "Review installation", "Install only apps you trust. No replacement or automatic permission grants.", "advanced-review",
     form("advanced-start", `<input type="hidden" name="review" value="${escape(review.review)}">
-      ${send ? flowSteps(1) : ""}
-      ${information({ Phone: review.device.Model, ...(send ? { "Phone folder": review.phone } : { Apps: review.labels.join(", ") }),
-        [retry ? "Remaining" : "Selection"]: contents })}
-      ${retry && review.kept ? notice(`${itemText(review.kept)} already confirmed`, "They stay on the phone and won’t be sent again.") : ""}
+      ${information({ Phone: review.device.Model, Apps: review.labels.join(", "),
+        [retry ? "Remaining" : "Selection"]: countText(review.items.length) + " · " + size(review.total) })}
+      ${retry && review.kept ? notice(`${itemText(review.kept)} already confirmed`, "They stay on the phone and won’t be installed again.") : ""}
       ${review.skipped?.length ? notice(`${itemText(review.skipped.length)} left out`,
-        "Changed or missing on this Mac since the first review. Start a new send for " + (review.skipped.length === 1 ? "it." : "them."), "warning") : ""}
-      <section class="reviewed-scope"><h3>${send ? "Will be sent" : "Selected APKs"}</h3><ul class="review-list">${rows}</ul></section>
-      ${send ? '<p class="dialog-note">Nothing on the phone is replaced. A name that’s already in use is reported as a conflict.</p>' : ""}`,
-    send ? (retry ? "Send remaining" : "Send to phone") : "Install apps"));
+        "Changed or missing on this Mac since the first review. Start a new installation for " + (review.skipped.length === 1 ? "it." : "them."), "warning") : ""}
+      <section class="reviewed-scope"><h3>Selected APKs</h3><ul class="review-list">${rows}</ul></section>`, "Install apps"));
 }
 
 const outboundActions = {
-  send: () => outboundForm("send"),
-  install: () => outboundForm("install"),
+  install: outboundForm,
   "local-picker": async kind => {
     keepOutboundFields();
     const { paths } = await api("/api/outbound/choose", { kind });
@@ -145,16 +117,6 @@ const outboundActions = {
     const next = $("dialog").querySelectorAll('[data-act="pick-remove"]')[Math.min(Number(index), outboundDraft.picks.length - 1)];
     if (next) next.focus(); else focusKey(connection.finder ? "add-files" : "local-paths");
   },
-  "phone-folders": async path => {
-    const list = $("phone-folders"), field = $("dialog").querySelector('[name="phone"]');
-    const result = await api("/api/storage/folder?" + new URLSearchParams({ path, generation: outboundDraft.generation }));
-    if (!list.isConnected) return;
-    field.value = outboundDraft.phone = result.path;
-    list.innerHTML = button("Phone storage", "phone-folders", { value: "/sdcard", style: "text" }) +
-      result.entries.filter(row => row.kind === "D" && row.name !== "Android").map(row =>
-        button(row.name, "phone-folders", { value: row.path, glyph: "folder", style: "text" })).join("");
-    list.firstElementChild.focus();
-  },
   "sent-folder": path => {
     dismissModal();
     navigate("browse");
@@ -175,8 +137,8 @@ async function reviewOutbound() {
   const title = submitter.textContent;
   submitter.textContent = "Checking files…";
   try {
-    const review = await api("/api/outbound/review", { action: state.action, generation: state.generation,
-      paths: state.picks.map(pick => pick.path), ...(state.action === "send" ? { phone: state.phone } : { split: state.split }) });
+    const review = await api("/api/outbound/review", { action: "install", generation: state.generation,
+      paths: state.picks.map(pick => pick.path), split: state.split });
     if (modal === "outbound" && outboundDraft === state) outboundReview(review);
   } finally { submitter.textContent = title; }
 }

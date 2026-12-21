@@ -252,13 +252,14 @@ function activeStrip() {
   if (!item || !item.live && dismissedOutcomes.has(item.key)) return "";
   const { job, op, live } = item;
   if (job && route === "rescue" && step === "job" && selectedJob === job.id) return "";
+  if (op && route === "share" && share.stage === "job" && share.op === op.id) return "";
   const warning = job ? recoverableTransfer.has(job.state) : !live && op.state !== "completed";
   const title = job ? transferTitle(job) : sendTitle(op);
   const detail = job ? `${job.scope.device.model} · ${job.unique_saved} of ${totalFiles(job)} saved` :
     [op.device, sendCount(op)].filter(Boolean).join(" · ");
   const total = job ? totalFiles(job) : op.result?.total_categories || 0, value = job ? job.unique_saved : op.result?.completed_categories || 0;
   const view = job ? button(live || job.state === "interrupted" ? "View copy" : "View result", "show-job", { style: "text", tail: "chevron", value: job.id }) :
-    button(live ? "View progress" : "View result", "activity-results", { style: "text", tail: "chevron", value: op.id, key: "strip-view" });
+    button(live ? "View progress" : "View result", op.kind === "send" ? "share-show" : "activity-results", { style: "text", tail: "chevron", value: op.id, key: "strip-view" });
   return `<div class="active-strip ${warning ? "strip-warning" : ""}">
     <span class="strip-icon">${icon(warning ? "alert" : live ? (job ? "download" : "up") : "check")}</span>
     <div class="strip-copy"><strong>${escape(title)}</strong><span>${escape(detail)}</span></div>

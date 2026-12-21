@@ -618,6 +618,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.close_mac(data))
             elif path == "/api/outbound/choose":
                 self.json(outbound.choose(data))
+            elif path == "/api/outbound/inspect":
+                self.json(outbound.inspect(data))
             elif path == "/api/outbound/review":
                 self.json(app.advanced.outbound_review(data))
             elif path == "/api/advanced/inventory":

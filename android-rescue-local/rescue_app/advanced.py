@@ -214,7 +214,7 @@ class AdvancedAPI:
         self._remember(token, scope)
         return {"review": token, **{key: scope[key] for key in
                                     ("action", "generation", "device", "labels", "destination", "phone", "selection", "total",
-                                     "attempt", "kept", "skipped", "items") if key in scope}}
+                                     "attempt", "kept", "skipped", "items", "conflicts") if key in scope}}
 
     def start(self, data):
         exact_fields(data, {"review"})
@@ -309,6 +309,7 @@ class AdvancedAPI:
                             same = False
                         if not same:
                             raise ValueError("The phone folder changed or is no longer available. Start a new send.")
+                        scope["conflicts"] = outbound.occupied(adb, scope)
                     outbound.describe(scope)
                 if "destination" in scope:
                     base = str(Path(scope["destination"]).parent)

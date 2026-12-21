@@ -15,6 +15,66 @@ class OutboundTests(unittest.TestCase):
                 outbound.command_scope(line, 9)
         self.assertIsNone(outbound.command_scope("sh -c pwd", 9))
 
+    def test_inspect_describes_without_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "Album/Day 1").mkdir(parents=True)
+            (root / "Album/Empty").mkdir()
+            (root / "Album/Day 1/海辺 beach.jpg").write_bytes(b"12345")
+            (root / "Album/.hidden").write_bytes(b"12")
+            (root / "Album/link").symlink_to(root / "Album/.hidden")
+            (root / "note.txt").write_bytes(b"123")
+            result = outbound.inspect({"paths": [str(root / "Album"), str(root / "note.txt"), str(root / "gone"),
+                                                 "relative", str(root / "Album/../note.txt"), "/"]})
+            album, note, *missing = result["items"]
+            self.assertEqual((album["kind"], album["files"], album["folders"], album["links"], album["size"]), ("folder", 2, 2, 1, 7))
+            self.assertEqual([(row["name"], row["kind"]) for row in album["children"]],
+                             [(".hidden", "file"), ("Day 1", "folder"), ("Empty", "folder"), ("link", "unsupported")])
+            self.assertEqual((note["kind"], note["size"]), ("file", 3))
+            self.assertEqual([item["kind"] for item in missing], ["missing"] * 4)
+            self.assertFalse(result["partial"])
+            for bad in ({"paths": "x"}, {"paths": [1]}, {"paths": ["/x"] * 501}, {"paths": [], "extra": 1}):
+                with self.assertRaises(ValueError):
+                    outbound.inspect(bad)
+
+    def test_inspect_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for index in range(outbound.LISTED + 30):
+                (root / f"{index:04}.txt").write_bytes(b"1")
+            limit, outbound.INSPECT_LIMIT = outbound.INSPECT_LIMIT, 220
+            try:
+                result = outbound.inspect({"paths": [str(root)]})
+            finally:
+                outbound.INSPECT_LIMIT = limit
+            self.assertTrue(result["partial"])
+            self.assertEqual(len(result["items"][0]["children"]), outbound.LISTED)
+            self.assertEqual(result["items"][0]["entries"], outbound.LISTED + 30)
+
+    def test_occupied_reports_names_in_use(self):
+        class Result:
+            def __init__(self, stdout, code=0):
+                self.stdout, self.returncode = stdout, code
+
+        class Phone:
+            def __init__(self, code=0):
+                self.calls, self.code = [], code
+
+            def shell(self, command, timeout=None):
+                self.calls.append(command)
+                return Result("/sdcard/Download/it's here.txt\n" if "it" in command else "", self.code)
+
+        files = [{"target": "/sdcard/Download/it's here.txt"}, {"target": "/sdcard/Download/$(reboot).txt"},
+                 {"target": "/sdcard/Download/settled.txt", "reconcile": True}] + [{"target": f"/sdcard/Download/{n}"} for n in range(150)]
+        phone = Phone()
+        self.assertEqual(outbound.occupied(phone, {"files": files}), ["/sdcard/Download/it's here.txt"])
+        self.assertEqual(len(phone.calls), 2)
+        self.assertIn("'/sdcard/Download/$(reboot).txt'", phone.calls[0])
+        self.assertIn("""'/sdcard/Download/it'"'"'s here.txt'""", phone.calls[0])
+        self.assertNotIn("settled.txt", "".join(phone.calls))
+        with self.assertRaises(ValueError):
+            outbound.occupied(Phone(1), {"files": files})
+
     def test_storage_boundaries(self):
         for path in ["/sdcard/Android/data", "/sdcard/ANDROID/obb", "/data", "/sdcard/foo/../x",
                      "/sdcard//x", "/sdcard/a\nb", "/sdcard2"]:

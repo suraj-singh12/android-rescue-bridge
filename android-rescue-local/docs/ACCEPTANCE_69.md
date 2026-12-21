@@ -24,7 +24,24 @@ Every result below is controlled evidence. Chromium drives the real loopback rou
 | Terminal tabs | See below. |
 | Dialogs | Every captured dialog keeps a viewport margin, has no horizontal overflow and has one scrolling region. Result actions clear the following divider by 12 to 18 px. Activity is at most 80% of the window height at 1280×800, 800×800 and 660×600. |
 
-`tests/test_outbound.py` covers the separation of not-sent and not-confirmed items and the retry selection rules without a browser.
+### Share workspace
+
+The owner review replaced the Send to phone dialog with **Share**, a page beside Files. `scripts/check_send_recovery.cjs` now drives the journey above through Share, and `scripts/check_share.cjs` adds the checks below. Share reuses the reviewed scope, scheduler, worker and retry rules without change.
+
+| Area | Controlled check |
+| --- | --- |
+| Navigation | Rescue, Files, Share, Transfers in that order. Send to phone on the connected screen and in Files opens Share. No dialog opens. |
+| No phone and approval pending | The selection can be built and is kept. Review and Change are disabled with the reason. The page follows disconnection, pending USB approval and reconnection. |
+| Selection | Mixed files and folders, nested and empty folders, hidden, Unicode and spaced names. Folder contents expand on demand. A symbolic link and a missing file are marked and block review until removed. Remove and Clear all. No drag-and-drop affordance is shown. Where the Mac offers the native chooser, its buttons add the returned paths once. The chooser response is stubbed. |
+| Destination | Browse from Phone storage into DCIM › Camera and back to Download with the selection intact. Android is not offered. Reviews for `/data`, `/sdcard/Android/data` and a parent traversal are refused by the server. |
+| Names in use | The review counts and marks one occupied name. After sending, four items are verified, the occupied file keeps its bytes and the result reads Sent with issues. |
+| Result actions | Open phone folder shows the destination in Files. Share more returns to an empty selection. |
+| Large folder | A 1,500-file folder is summarised. Its expanded contents and the review stay bounded. |
+| Active send | A double click starts one operation. Progress names the current item. Files, Transfers and Terminal are opened during the send, the banner follows it, and a reload returns to it. One operation exists afterwards and four files match byte for byte. |
+| Cancel | Cancel send stops before the next item. The confirmed count matches the files in the phone folder. |
+| Layout | Every Share screenshot has no horizontal overflow, no nested scrolling and no clipped action at the four sizes. |
+
+`tests/test_outbound.py` covers the bounded selection listing and the destination name check. It also covers the separation of not-sent and not-confirmed items and the retry selection rules without a browser.
 
 ### Terminal tabs
 
@@ -32,13 +49,14 @@ Each Phone Shell and Mac ADB tab has a visible close control in Basic and Power,
 
 ## Outstanding physical checks
 
-- [ ] On macOS add files and a folder with the native picker over USB. Send a large nested folder. Compare names, bytes and empty folders on the phone.
+- [ ] On macOS open **Share**, add files and a folder with the native picker over USB. Send a large nested folder. Compare names, bytes and empty folders on the phone.
 - [ ] Unplug the cable during a multi-file send. Confirm the result lists verified and not-sent items and that nothing is written after the unplug.
-- [ ] Reconnect the same phone. Confirm **Retry remaining** enables itself, lists only unconfirmed items and finishes without duplicates or replaced files. Connect a different phone and confirm retry is refused.
+- [ ] Reconnect the same phone. Confirm **Retry remaining** enables itself in Share, lists only unconfirmed items and finishes without duplicates or replaced files. Connect a different phone and confirm retry is refused.
 - [ ] Repeat one interruption over Wi-Fi debugging.
 - [ ] Dismiss a result banner, switch pages and confirm it stays hidden until a new outcome.
 - [ ] Close an idle tab, a tab with a running command and a disconnected tab in Basic and Power. Confirm other tabs keep running.
-- [ ] Review Tools, Activity, results and Install apps at a small window size with Terminal open, in Safari.
+- [ ] Start a send in Share, open Files, Transfers and Terminal, reload the window and confirm one send continues.
+- [ ] Review Share, Tools, Activity, results and Install apps at a small window size with Terminal open, in Safari.
 
 ## Limitations
 

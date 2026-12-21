@@ -115,6 +115,7 @@ def send(adb, item, temp, scope, mark=lambda **_: None):
     checked(adb.shell("mkdir " + quote(staging)))
     try:
         checked(adb.run(["push", local, remote], timeout=86400))
+        mark(stage="checking")
         verify(adb, remote, item)
         directory(adb, folder)
         if folder_identity(adb, base) != scope["folder_id"]:
@@ -210,7 +211,7 @@ def execute(scope, serial, result):
     name = (lambda job: job["target"]) if sending else (lambda job: job["package"])
     waiting = "Waiting to send" if sending else "Waiting to install"
     fresh = [dict(label=name(job), status="pending", detail=waiting,
-                  **({"source": job["path"], "size": job["size"]} if sending else {})) for job in jobs]
+                  **({"source": job["path"], "size": job["size"], "directory": bool(job.get("directory"))} if sending else {})) for job in jobs]
     carried = [dict(row, carried=True) for row in scope.get("carried", [])]
     order = {label: index for index, label in enumerate(scope.get("order", []))}
     rows = sorted(carried + fresh, key=lambda row: order.get(row["label"], len(order)))

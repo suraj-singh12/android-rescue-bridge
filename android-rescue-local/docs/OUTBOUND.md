@@ -1,17 +1,20 @@
-# Send to phone and Install apps
+# Share and Install apps
 
 [Local issue #67](https://github.com/suraj-singh12/android-rescue-bridge/issues/67) follows the [corrective milestone](ACCEPTANCE_63.md). These operations write to the selected Android phone. Check the connected phone and transport before confirming.
 
-## Send to phone
+## Share
 
-The workflow follows **Choose → Review → Send → Verify**. [Issue #69](https://github.com/suraj-singh12/android-rescue-bridge/issues/69) completed folder selection, interruption handling and retry. See its [acceptance record](ACCEPTANCE_69.md).
+**Share** is a workspace beside **Files** in the main navigation. It sends files and folders from this Mac to the phone and follows **Choose → Review → Send → Done** on one page. **Send to phone** on the connected screen and in **Files** opens it. From Files, the folder being browsed becomes the destination. [Issue #69](https://github.com/suraj-singh12/android-rescue-bridge/issues/69) completed folder selection, interruption handling, retry and the Share workspace. See its [acceptance record](ACCEPTANCE_69.md).
 
-1. **Choose.** Open **Send to phone** on the connected screen or in **Files**. Use **Add files…** and **Add folder…** as often as needed. Each pick appears in a list with its Mac folder and a remove control. Without the native picker, or under **Enter paths instead**, add absolute paths one per line. A folder keeps its own name and includes its nested folders, empty folders and hidden files. Use regular files and folders without symbolic links or control characters.
-2. Select an existing phone folder with **Browse…**, or enter its full path. Files starts in the current folder. Choose primary shared storage outside Android, such as `/sdcard/Download`. Secondary users, removable media and private app directories are unsupported.
-3. **Review.** Check the phone, the phone folder, the counts, the total size and every item. The header chevron returns to the selection with every pick intact. Choose **Send to phone** to start. Nothing on the phone is replaced. A name already in use is reported as a conflict and the original stays in place.
-4. **Send and verify.** The result shows how many items are confirmed and the state of each item. You can close it and keep browsing or use Terminal. A banner follows the work and then reports the outcome. Its close control hides that one outcome. History, results and retry stay available under **Transfers** and **Tools → Activity**. A later outcome is shown again.
+1. **Choose.** Use **Choose files** and **Add folder** as often as needed. Without the native picker, or under **Add by path instead**, add full paths one per line. Each item shows its name, size and file count with a remove control. Open a folder row to see what is inside it. A folder keeps its own name and includes its nested folders, empty folders and hidden files. Symbolic links, special files and missing items are marked and must be removed before review. You can build the selection before a phone is connected. Dragging files into the window is not supported.
+2. **Destination.** The default is **Phone storage › Download**. **Change** browses the folders of primary shared storage on the verified phone. The selection is kept. Private app directories under Android, secondary users and removable media are unsupported.
+3. **Review.** **Ready to send** shows the phone, the destination, the counts and the total size. **Every item** lists the exact reviewed paths. Names already in use in the destination are counted and marked. They are skipped, never replaced. **Back** returns to the selection with every item intact. Choose **Send** to start.
+4. **Send.** The page shows the item being sent or checked and how many are confirmed. You can open Files, Transfers, Activity and Terminal meanwhile. A banner follows the work on other pages and its **View progress** returns to Share. Reloading the window returns to the running send. **Cancel send** stops before the next item.
+5. **Done.** **Sent to your phone** states how the items were checked. **Open phone folder** shows the destination in Files and **Share more** starts a new selection. Anything that was not sent is listed first with the reason. The banner close control hides that one outcome. History, results and retry stay available under **Transfers** and **Tools → Activity**.
 
-Mac paths, sizes in bytes, SHA-256 values and Android’s own messages are under **Details** in each result. Recovery receipts and case manifests apply to inbound copies only.
+A phone that disconnects or changes while you choose keeps the selection and discards any review. Review again before sending.
+
+Mac paths, sizes in bytes, SHA-256 values and Android’s own messages are under **View details** in each result. Recovery receipts and case manifests apply to inbound copies only.
 
 A new review records local metadata and SHA-256, phone folder identity and the verified connection generation. Execution streams each reviewed source to a private temporary file and checks its identity and digest again. Keep enough Mac space for the largest file or current APK set. The worker uploads to a unique staging directory, compares size and available SHA-256, uses Android’s no-clobber move and checks the final path again. Size alone cannot prove matching content. Avoid concurrent edits on the phone. The Android filesystem controls rename behavior.
 
@@ -31,7 +34,7 @@ A new review records local metadata and SHA-256, phone folder identity and the v
 
 After an item fails, the worker asks the pinned transport for its state. An error message alone, including an ADB end-of-file, is treated as a failure of that item and the remaining items continue. Only a transport that no longer answers is a disconnection. The worker then stops, issues no further writes and records which items are verified, not confirmed and not sent. **Cancel** and Ctrl-C stop the current operation in the same way.
 
-Reconnect the same phone. Once it is verified again, **Retry remaining** becomes available in the result, in **Transfers** and in **Activity** without reopening anything. A different phone, a changed build or an older approval is refused. Retry always opens a fresh review and needs a new confirmation. Nothing is replayed automatically.
+Reconnect the same phone. Once it is verified again, **Retry remaining** becomes available in Share, in **Transfers** and in **Activity** without reopening anything. It opens **Ready to send the rest** in Share. A different phone, a changed build or an older approval is refused. Retry always opens a fresh review and needs a new confirmation. Nothing is replayed automatically.
 
 - Only reviewed items that are not confirmed are listed. Confirmed items are kept and never sent again. Their rows stay in the new result.
 - Files added to a selected folder after the first review are never included. A source that changed or disappeared is left out and reported. Start a new send for it.

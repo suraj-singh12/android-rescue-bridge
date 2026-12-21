@@ -2,7 +2,7 @@
 
 ## Start here
 
-- [Send to phone and Install apps](OUTBOUND.md) covers graphical and Terminal workflows.
+- [Share and Install apps](OUTBOUND.md) covers graphical and Terminal workflows.
 - [Send recovery and dialog acceptance](ACCEPTANCE_69.md) records the folder workflow, interruption, retry and dialog checks.
 
 - **Install and use Local.** Choose a release archive in [Installation](INSTALLATION.md), then open the [Operator guide](USER_GUIDE.md).

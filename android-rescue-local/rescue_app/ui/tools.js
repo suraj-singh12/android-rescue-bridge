@@ -496,6 +496,7 @@ const toolsActions = {
   "activity-retry": async id => {
     // The verified phone may have returned since the last connection poll. Ask for its current generation.
     const { operations: [op] } = await api("/api/operations?" + new URLSearchParams({ id }));
+    if (op?.kind === "send") return shareActions["share-retry"](id);
     showAdvancedReview(await api("/api/advanced/retry", { id, generation: op?.retry_generation ?? generation() }), true);
   },
   "activity-reveal": id => api("/api/advanced/reveal", { id }),
@@ -609,7 +610,7 @@ $("dialog").addEventListener("change", ({ target }) => {
   } else if (target.name === "case" && modal === "advanced-flow") updateAdvancedReview();
 });
 
-const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions, ...outboundActions };
+const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions, ...outboundActions, ...shareActions };
 const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms, outbound: reviewOutbound };
 function actionFor(action) { return appActions[action]; }
 $("brand-mark").innerHTML = icon("rescue");
