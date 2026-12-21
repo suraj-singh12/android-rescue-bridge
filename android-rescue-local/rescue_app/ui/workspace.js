@@ -378,12 +378,14 @@ async function pollTransfers() {
   if (transferPolling) return;
   transferPolling = true;
   try {
-    const { transfers: rows } = await api("/api/transfers?compact=1");
-    const signature = JSON.stringify(rows);
+    const [{ transfers: rows }, { operations }] = await Promise.all([api("/api/transfers?compact=1"), api("/api/operations")]);
+    const outbound = operations.filter(op => outboundKinds.has(op.kind));
+    const signature = JSON.stringify([rows, outbound]);
     if ([...tabs.values()].some(tab => tab.outbound)) updateOutboundTabs().catch(fail);
     if (transferSignature === signature) return;
     transferSignature = signature;
     transfers = rows;
+    sends = outbound;
     requestAnimationFrame(() => {
       if (!power()) replace("active-copy", activeStrip());
       if (route === "history" || (route === "rescue" && step === "job")) renderContent();

@@ -119,13 +119,30 @@ class RescueServer:
             row["destination"] = op.case_path[5:] if op.case_path.startswith("case:") else ""
             if scope:
                 row["result"] = self.advanced.results(op)
-                if op.kind in outbound.TITLES and op.state.value in ("cancelled", "interrupted"):
-                    for item in row["result"].get("items", []):
-                        if item.get("status") == "running":
-                            item.update(status="interrupted", detail="Check the phone before retrying")
+                if op.kind in outbound.TITLES:
+                    row["attempt"] = scope.get("attempt", 1)
+                    if op.state not in ACTIVE_STATES:
+                        items = outbound.settle(row["result"]).get("items", [])
+                        row["result"]["confirmed"] = sum(item["status"] == "completed" for item in items)
+                        left = sum(item["status"] != "completed" and not item.get("carried") for item in items)
+                        superseded = any((other.progress.get("advanced_scope") or {}).get("previous") == op.id
+                                         for other in self.ops.list())
+                        if op.state.value in outbound.RETRYABLE and (left or not items) and not superseded:
+                            try:
+                                with self.conn.verified() as binding:
+                                    same = all(binding.identity[k] == v for k, v in scope["identity"].items())
+                                    row["retry_generation"] = binding.generation
+                                    # After a verified loss, only a fresh verification of the same phone counts.
+                                    if row["result"].get("reason") == "connection-lost":
+                                        same = same and binding.generation != op.connection_generation
+                            except ValueError:
+                                same = False
+                            row["retry"] = "ready" if same else "reconnect"
+                    row["result"]["item_count"] = len(row["result"].get("items", []))
                 if not op_id:
                     row["result"] = {key: row["result"][key] for key in
-                                     ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories") if key in row["result"]}
+                                     ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories",
+                                      "confirmed", "item_count", "reason") if key in row["result"]}
             if op.kind == "reviewed-transfer" and op.progress.get("transfer_id"):
                 row["transfer"] = op.progress["transfer_id"]
             row["progress"] = {key: value for key, value in row["progress"].items()

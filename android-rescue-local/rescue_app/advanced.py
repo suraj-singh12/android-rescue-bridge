@@ -213,7 +213,8 @@ class AdvancedAPI:
         token = uuid.uuid4().hex
         self._remember(token, scope)
         return {"review": token, **{key: scope[key] for key in
-                                    ("action", "generation", "device", "labels", "destination", "phone", "selection", "total") if key in scope}}
+                                    ("action", "generation", "device", "labels", "destination", "phone", "selection", "total",
+                                     "attempt", "kept", "skipped", "items") if key in scope}}
 
     def start(self, data):
         exact_fields(data, {"review"})
@@ -293,11 +294,21 @@ class AdvancedAPI:
                         raise StaleConnection("Retry requires the original verified phone and build")
                 scope["generation"] = generation
                 if scope["action"] in outbound.TITLES:
-                    done = {row["label"] for row in self.results(op).get("items", []) if row["status"] == "completed"}
-                    scope["files"] = [f for f in scope["files"] if
-                                      (f["target"] if "target" in f else f["apk"][0]) not in done]
-                    if not scope["files"]:
-                        raise ValueError("All items already confirmed")
+                    files, carried, cleanup, order = outbound.remaining(scope, self.results(op))
+                    if not files:
+                        raise ValueError("Nothing is left to retry. Start a new send for changed files."
+                                         if any(row["status"] != "completed" for row in carried) else
+                                         "All items already confirmed")
+                    scope.update(files=files, carried=carried, cleanup=cleanup, order=order,
+                                 attempt=scope.get("attempt", 1) + 1, previous=op.id)
+                    if "phone" in scope:
+                        adb = load_engine().Adb(self.app.adb_path, binding.serial, None, transport_id=binding.transport_id)
+                        try:
+                            same = outbound.folder_identity(adb, scope["phone"]) == scope["folder_id"]
+                        except ValueError:
+                            same = False
+                        if not same:
+                            raise ValueError("The phone folder changed or is no longer available. Start a new send.")
                     outbound.describe(scope)
                 if "destination" in scope:
                     base = str(Path(scope["destination"]).parent)

@@ -42,16 +42,21 @@ module.exports = async (browser, output) => {
     await page.goto(f.info.url + "/?token=" + f.info.token);
     await click("Send to phone");
     const field = page.locator("#local-paths");
-    const sources = local("Album") + "\n" + local("Empty folder") + "\n" + local("second.txt");
-    await field.fill(sources);
-    await click("Browse phone");
+    // The pasted-path entry is the whole selector where no native picker exists, and optional on macOS.
+    const add = async paths => {
+      if (!await field.isVisible()) await dialog.locator(".pick-manual summary").click();
+      await field.fill(paths.join("\n"));
+      await click("Add paths");
+    };
+    await add([local("Album"), local("Empty folder"), local("second.txt")]);
+    await click("Browse…");
     await dialog.getByRole("button", {name:"Download", exact:true}).click();
     await until(() => dialog.locator("[name=phone]").inputValue(), v => v.endsWith("/Download"), "destination");
     await submit();
     await page.locator('[data-kind="advanced-review"]').waitFor();
     await capture("review-send");
     await dialog.locator(".panel-back").click();
-    assert.equal(await field.inputValue(), sources);
+    assert.deepEqual(await dialog.locator(".pick-row strong").allInnerTexts(), ["Album", "Empty folder", "second.txt"]);
     await submit();
     await page.locator('[data-kind="advanced-review"]').waitFor();
     const sent = await start();
@@ -59,12 +64,12 @@ module.exports = async (browser, output) => {
     assert.deepEqual(fs.readFileSync(remote(name)), fs.readFileSync(local(name)));
     assert.equal(fs.readFileSync(remote("second.txt"), "utf8"), "second");
     assert(fs.statSync(remote("Empty folder")).isDirectory());
-    await dialog.getByText(/SHA-256 matched/).nth(1).waitFor();
+    await dialog.getByText("3 of 3", { exact: true }).waitFor();
     await capture("sent");
     await page.keyboard.press("Escape");
     await click("Tools");
     await click("Install apps");
-    await field.fill([local("one.apk"), local("two.apk")].join("\n"));
+    await add([local("one.apk"), local("two.apk")]);
     await submit();
     await page.locator('[data-kind="advanced-review"]').waitFor();
     await capture("review-install");
@@ -114,15 +119,18 @@ module.exports = async (browser, output) => {
     await review({ ...install, paths: [local("split.apk")] }, 400);
     fs.writeFileSync(local("bad.apk"), "broken");
     await review({ ...install, paths: [local("bad.apk")] }, 400);
-    for (const [file, reason] of [["one", /Already installed/], ["denied", /USER_RESTRICTED/]]) {
+    // The primary line is plain language. Android's own code stays available under Details.
+    for (const [file, reason, code] of [["one", /Already installed/], ["denied", /policy denied/, /USER_RESTRICTED/]]) {
       const op = await execute(await review({ ...install, paths: [local(file + ".apk")] }), "failed");
       assert.match(op.result.items[0].detail, reason);
+      assert.doesNotMatch(op.result.items[0].detail, /INSTALL_FAILED/);
+      if (code) assert.match(op.result.items[0].technical, code);
     }
     f.set({ wrong_version: true });
     for (const reason of ["UPDATE_INCOMPATIBLE", "VERSION_DOWNGRADE", "MISSING_SPLIT", "NO_MATCHING_ABIS", "INSUFFICIENT_STORAGE"]) {
       f.set({ reject_install: "INSTALL_FAILED_" + reason });
       const op = await execute(await review({ ...install, paths: [local("denied.apk")] }), "failed");
-      assert(op.result.items[0].detail.includes(reason));
+      assert(op.result.items[0].technical.includes(reason) && !op.result.items[0].detail.includes(reason));
     }
     f.set({ reject_install: "" });
     const ambiguous = await execute(await review({ ...install, paths: [local("ambiguous.apk")] }), "failed");

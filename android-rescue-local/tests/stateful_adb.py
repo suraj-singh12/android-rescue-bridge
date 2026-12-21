@@ -51,6 +51,13 @@ def connected() -> bool:
     return bool(st.get("visible", True) and st.get("authorized", True))
 
 
+def drop() -> None:
+    """Simulate the transport disappearing part-way through a command."""
+    current = state()
+    current.update(visible=False, drop_on_push=0, drop_on_publish=False)
+    STATE_PATH.write_text(json.dumps(current))
+
+
 def fail(msg: str, rc: int = 1) -> int:
     print(msg, file=sys.stderr)
     return rc
@@ -182,6 +189,9 @@ def shell_once(command: str) -> int:
                 return 1
             if "mv" in parts:
                 host_path(parts[parts.index("mv") + 2]).rename(dest)
+                if state().get("drop_on_publish"):
+                    drop()
+                    return fail("error: closed")
         elif parts[0] == "mkdir":
             if state().get("deny_send"):
                 return fail("Permission denied")
@@ -670,7 +680,21 @@ def main(argv: list[str]) -> int:
         argv = argv[2:]
     if not argv:
         return 0
+    if argv[0] == "get-state":
+        if not connected():
+            return fail("error: device offline")
+        print("device")
+        return 0
     if argv[0] == "push":
+        if current.get("eof_push"):
+            return fail("adb: error: failed to read copy response: EOF")
+        if current.get("drop_on_push"):
+            current["drop_on_push"] -= 1
+            STATE_PATH.write_text(json.dumps(current))
+            if not current["drop_on_push"]:
+                host_path(argv[2]).write_bytes(b"incomplete")
+                drop()
+                return fail("adb: error: failed to read copy response: EOF")
         if current.get("push_delay"):
             host_path(argv[2]).write_bytes(b"incomplete")
         time.sleep(current.get("push_delay", 0))

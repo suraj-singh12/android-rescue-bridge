@@ -222,3 +222,5 @@ The existing npm browser command also runs scripts/check_tools.cjs against the r
 ## Outbound qualification
 
 The standard browser command includes scripts/check_outbound.cjs against the loopback server and stateful ADB. It checks actual synthetic phone files, simulated package state, cancellation, interruption and one-use admission. tests/synthetic_apk.py emits unsigned binary XML containers. These cannot qualify Android package signing or installation. See [physical checks and evidence](ACCEPTANCE_67.md).
+
+scripts/check_send_recovery.cjs follows it in the same command. It sends a mixed folder selection, drops the simulated transport during and after a write, retries on the returning phone and checks the result banner, Terminal tab close controls and dialog geometry at three window sizes. See the [acceptance record](ACCEPTANCE_69.md).

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Completed Send to phone folder selection with a pick list, stopped writes on a verified disconnection and added same-phone retry of unconfirmed items. Added a dismissible result banner, a close control on every Terminal tab and consistent dialog sizing. See the [acceptance record](ACCEPTANCE_69.md).
+
 - Added reviewed Send to phone and new-only standalone and split APK installation in the workspace and Mac ADB. Results appear in Activity.
 
 - Added reviewed advanced acquisition, structured Activity results, local case verification and transport-specific Wi-Fi guidance. Removed repeated ownership declarations.

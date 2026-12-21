@@ -232,29 +232,60 @@ async function startCopy(_value, control) {
   }
 }
 
+const jobTime = job => latest(job).ended || latest(job).started || job.created || 0;
+const opTime = op => op.ended_at || op.started_at || op.created_at || 0;
+// One banner: live work first, otherwise the newest outcome. A dismissed outcome stays dismissed;
+// a new attempt or a new state has a new key and is shown again.
+function stripItem() {
+  const job = activeJob(), op = sends[0];
+  const liveJob = job && liveTransfer.has(job.state), liveOp = op && activeStates.has(op.state);
+  const useOp = op && !liveJob && (liveOp || !job || job.state !== "interrupted" && opTime(op) > jobTime(job));
+  if (useOp) return { op, live: liveOp, key: `o:${op.id}:${op.state}` };
+  return job ? { job, live: liveJob, key: `t:${job.id}:${latest(job).number}:${job.state}` } : null;
+}
 function activeStrip() {
-  const job = activeJob();
-  if (!job || route === "rescue" && step === "job" && selectedJob === job.id) return "";
-  const live = liveTransfer.has(job.state);
-  const warning = recoverableTransfer.has(job.state);
+  const item = stripItem();
+  if (!item || !item.live && dismissedOutcomes.has(item.key)) return "";
+  const { job, op, live } = item;
+  if (job && route === "rescue" && step === "job" && selectedJob === job.id) return "";
+  const warning = job ? recoverableTransfer.has(job.state) : !live && op.state !== "completed";
+  const title = job ? transferTitle(job) : sendTitle(op);
+  const detail = job ? `${job.scope.device.model} · ${job.unique_saved} of ${totalFiles(job)} saved` :
+    [op.device, sendCount(op)].filter(Boolean).join(" · ");
+  const total = job ? totalFiles(job) : op.result?.total_categories || 0, value = job ? job.unique_saved : op.result?.completed_categories || 0;
+  const view = job ? button(live || job.state === "interrupted" ? "View copy" : "View result", "show-job", { style: "text", tail: "chevron", value: job.id }) :
+    button(live ? "View progress" : "View result", "activity-results", { style: "text", tail: "chevron", value: op.id, key: "strip-view" });
   return `<div class="active-strip ${warning ? "strip-warning" : ""}">
-    <span class="strip-icon">${icon(warning ? "alert" : live ? "download" : "check")}</span>
-    <div class="strip-copy"><strong>${escape(transferTitle(job))}</strong><span>${escape(job.scope.device.model)} · ${job.unique_saved} of ${totalFiles(job)} saved</span></div>
-    ${live ? `<progress aria-label="Files saved" max="${Math.max(totalFiles(job), 1)}" value="${job.unique_saved}"></progress>` : ""}
-    ${button(live || job.state === "interrupted" ? "View copy" : "View result", "show-job", { style: "text", tail: "chevron", value: job.id })}</div>`;
+    <span class="strip-icon">${icon(warning ? "alert" : live ? (job ? "download" : "up") : "check")}</span>
+    <div class="strip-copy"><strong>${escape(title)}</strong><span>${escape(detail)}</span></div>
+    ${live ? `<progress aria-label="${job ? "Files saved" : "Items finished"}" max="${Math.max(total, 1)}" value="${value}"></progress>` : ""}
+    ${view}${live ? "" : iconButton("Dismiss this result", "dismiss-strip", "close", { value: item.key, key: "dismiss-strip" })}</div>`;
 }
 
+function sendRow(op) {
+  const live = activeStates.has(op.state), left = op.retry;
+  return `<div class="history-row">${entryIcon(op.kind === "send" ? "phone" : "layers")}<div><strong>${escape((op.device || "Phone") + " · " + op.description)}</strong>
+      <small>${escape(op.phone || op.scope.join(", "))}</small></div>
+    <div>${pill(sendTitle(op), op.state === "completed" ? "green" : live ? "" : "amber")}
+      <small>${escape([sendCount(op), (op.attempt || 1) > 1 ? "attempt " + op.attempt : ""].filter(Boolean).join(" · "))}</small></div>
+    ${actions(left ? button("Retry remaining", "activity-retry", { style: "text", value: op.id, key: "send-retry-" + op.id, disabled: left !== "ready",
+        attrs: left === "ready" ? "" : 'title="Reconnect the same phone first"' }) : "",
+      button("View details", "activity-results", { style: "text", value: op.id, key: "send-" + op.id }))}</div>`;
+}
 function historyView() {
-  return `<div class="page">${intro("Transfers", "Saved files, interrupted copies and transfer reports.")}
-    ${button("Phone sends and installations · Activity", "operations", { style: "text" })}
-    <section class="panel history-panel" aria-label="Transfers">${transfers.length ? transfers.map(job =>
+  return `<div class="page">${intro("Transfers", "Copies to this Mac, sends to your phone and their results.")}
+    <div class="history-heading"><h2>Copied to this Mac</h2></div>
+    <section class="panel history-panel" aria-label="Copied to this Mac">${transfers.length ? transfers.map(job =>
       `<div class="history-row">${entryIcon("folder")}<div><strong>${escape(job.scope.device.model)} ${job.scope.mode === "mac" ? "· Mac ADB pull" : "Rescue"}</strong><small>${escape(job.scope.destination)}</small></div>
         <div>${pill(transferTitle(job), job.state === "complete" ? "green" : recoverableTransfer.has(job.state) ? "amber" : "")}
         <small>${job.unique_saved} of ${totalFiles(job)} saved · ${latest(job).number} ${latest(job).number === 1 ? "attempt" : "attempts"}</small></div>
         ${actions(button("View details", "show-job", { style: "text", value: job.id, key: "details-" + job.id }),
           button("View report", "report", { glyph: "file", value: job.id, key: "report-" + job.id }))}</div>`).join("") :
       `<div class="empty-state"><span class="feature-icon">${icon("history")}</span><h2>No rescues yet</h2><p>Rescues appear here when you start copying.</p>
-        ${button("Go to Rescue", "connect-view", { tail: "arrow" })}</div>`}</section></div>`;
+        ${button("Go to Rescue", "connect-view", { tail: "arrow" })}</div>`}</section>
+    <div class="history-heading"><h2>Sent to your phone</h2>${button("All activity", "operations", { style: "text", tail: "chevron" })}</div>
+    <section class="panel history-panel" aria-label="Sent to your phone">${sends.length ? sends.map(sendRow).join("") :
+      `<p class="history-empty">Files you send and apps you install appear here.${ready() ? "" : " Connect a phone to begin."}</p>`}</section></div>`;
 }
 
 function verification(job) {

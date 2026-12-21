@@ -15,6 +15,60 @@ from .backend import load_engine
 
 
 TITLES = {"send": "Send to phone", "install": "Install apps"}
+STAGING = ".rescue-"
+RETRYABLE = {"failed", "partial", "interrupted", "cancelled"}
+
+
+def name_of(item):
+    return item["target"] if "target" in item else item["apk"][0]
+
+
+def settle(result, cause="Work stopped"):
+    """Describe items left in flight by a worker that could not finish its own report."""
+    for row in result.get("items", []):
+        if row.get("status") != "running":
+            continue
+        if "source" not in row or row.get("stage") == "publishing":
+            row.update(status="uncertain", detail=cause + " before the result was confirmed. "
+                       "Check the phone. Retry checks it before sending anything.")
+        else:
+            row.update(status="pending", detail=cause + " before this item was published. It is not in the phone folder.")
+        row.pop("stage", None)
+    return result
+
+
+def remaining(scope, result):
+    """Split a finished attempt into confirmed rows to keep and reviewed items still to do."""
+    rows = {row["label"]: row for row in settle(result).get("items", [])}
+    kept = [dict(row) for row in rows.values() if row["status"] == "completed"]
+    done = {row["label"] for row in kept}
+    # Rows an earlier retry left out stay visible; they are never sent by a retry.
+    reviewed = {name_of(item) for item in scope["files"]}
+    kept += [{k: v for k, v in row.items() if k != "carried"} for row in rows.values()
+             if row["status"] != "completed" and row["label"] not in reviewed]
+    files, changed = [], []
+    for item in scope["files"]:
+        name = name_of(item)
+        if name in done:
+            continue
+        item = {key: value for key, value in item.items() if key != "reconcile"}
+        try:
+            path = Path(item["path"])
+            same = path.resolve(strict=True) == path and signature(path.lstat()) == item["signature"]
+        except OSError:
+            same = False
+        if not same:
+            changed.append(dict(label=name, status="failed", source=item["path"],
+                                detail="Changed or missing on the Mac since the review. Start a new send for this item."))
+            continue
+        if "target" in item and rows.get(name, {}).get("status") == "uncertain":
+            item["reconcile"] = True
+        files.append(item)
+    cleanup = list(scope.get("cleanup", [])) + [row["staging"] for row in rows.values() if row.get("staging")]
+    order = scope.get("order") or [name_of(item) for item in scope["files"]]
+    return files, kept + changed, cleanup, order
+
+
 USAGE = 'push "/absolute/Mac/path" "/sdcard/Download/" · install "/absolute/app.apk" · install-multiple "/absolute/base.apk" "/absolute/split.apk"'
 
 
@@ -158,6 +212,7 @@ def plan(app, data, cancel=None):
         adb = load_engine().Adb(app.adb_path, binding.serial, None, transport_id=binding.transport_id)
         adb.cancel_event = cancel
         scope["folder_id"] = folder_identity(adb, scope["phone"])
+        scope["order"] = [item["target"] for item in scope["files"]]
     return describe(scope)
 
 
@@ -165,7 +220,7 @@ def describe(scope):
     files = scope["files"]
     if scope["action"] == "install":
         groups = apk.plans(files, scope["split"])
-        scope["labels"] = [f"{g['package']} · version {g['version']} · {len(g['parts'])} APK(s)" for g in groups]
+        scope["labels"] = [f"{g['package']} · version {g['version']} · {len(g['parts'])} {'APK' if len(g['parts']) == 1 else 'APKs'}" for g in groups]
     else:
         count = sum(not f.get("directory") for f in files)
         empty = len(files) - count
@@ -184,5 +239,10 @@ def describe(scope):
             label += f" · {package} / {split or 'base'}"
         selection.append(label)
     scope["selection"] = selection
+    scope["items"] = [dict(name=name_of(item), source=item["path"], size=item["size"],
+                           directory=bool(item.get("directory")), check=bool(item.get("reconcile"))) for item in files]
     scope["total"] = sum(f["size"] for f in files)
+    carried = scope.get("carried", [])
+    scope["kept"] = sum(row["status"] == "completed" for row in carried)
+    scope["skipped"] = [row["label"] for row in carried if row["status"] != "completed"]
     return scope

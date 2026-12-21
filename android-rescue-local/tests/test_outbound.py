@@ -57,3 +57,48 @@ class OutboundTests(unittest.TestCase):
             path.symlink_to(other)
             with self.assertRaises(ValueError):
                 outbound.snapshot(path, expected=old)
+
+    def test_settle_separates_unpublished_from_unconfirmed(self):
+        rows = [dict(label="a", status="running", source="/a", stage="pushing"),
+                dict(label="b", status="running", source="/b", stage="publishing"),
+                dict(label="c", status="running"),
+                dict(label="d", status="completed", detail="kept")]
+        outbound.settle({"items": rows}, "The phone disconnected")
+        self.assertEqual([row["status"] for row in rows], ["pending", "uncertain", "uncertain", "completed"])
+        self.assertEqual(rows[3]["detail"], "kept")
+        self.assertTrue(all("stage" not in row for row in rows))
+
+    def test_retry_keeps_confirmed_and_never_expands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            files = []
+            for name in ("done", "lost", "unsure", "edited", "gone"):
+                path = root / name
+                path.write_text(name)
+                files.append(dict(path=str(path), target="/sdcard/Download/" + name,
+                                  signature=outbound.signature(path.lstat())))
+            (root / "added later").write_text("not reviewed")
+            (root / "edited").write_text("different bytes now")
+            (root / "gone").unlink()
+            status = dict(done="completed", lost="pending", unsure="uncertain", edited="failed", gone="failed")
+            result = {"items": [dict(label="/sdcard/Download/" + name, status=state,
+                                     **({"staging": "/sdcard/Download/.rescue-" + "0" * 32} if name == "lost" else {}))
+                                for name, state in status.items()]}
+            todo, carried, cleanup, order = outbound.remaining(dict(files=files), result)
+            self.assertEqual([Path(item["path"]).name for item in todo], ["lost", "unsure"])
+            self.assertEqual([item.get("reconcile", False) for item in todo], [False, True])
+            self.assertEqual({row["label"].rsplit("/", 1)[1]: row["status"] for row in carried},
+                             dict(done="completed", edited="failed", gone="failed"))
+            self.assertEqual(cleanup, ["/sdcard/Download/.rescue-" + "0" * 32])
+            self.assertEqual(len(order), 5)
+            # A second retry still shows the rows the first retry left out and still sends nothing new.
+            second = {"items": [dict(row, carried=True) for row in carried] +
+                      [dict(label="/sdcard/Download/lost", status="completed"),
+                       dict(label="/sdcard/Download/unsure", status="conflict")]}
+            todo, carried, _, _ = outbound.remaining(dict(files=todo, carried=carried, order=order), second)
+            self.assertEqual([Path(item["path"]).name for item in todo], ["unsure"])
+            self.assertEqual(sorted(row["label"].rsplit("/", 1)[1] for row in carried), ["done", "edited", "gone", "lost"])
+
+
+if __name__ == "__main__":
+    unittest.main()
