@@ -382,7 +382,7 @@ function sentBody(op) {
       !live && op.retry === "ready" ? button(`Retry remaining ${itemText(left)}`, "activity-retry", { value: op.id, style: "primary" }) : "",
       !live && op.retry === "reconnect" ? button(`Retry remaining ${itemText(left)}`, "activity-retry", { value: op.id, disabled: true,
         attrs: 'title="Reconnect the same phone first"' }) : "",
-      op.phone && ready() && op.connection_generation === generation() || op.phone && op.retry === "ready" ?
+      op.phone && op.retry !== "reconnect" && (ready() && op.connection_generation === generation() || op.retry === "ready") ?
         button("Open phone folder", "sent-folder", { value: op.phone }) : "",
       live ? button("Cancel", "activity-cancel", { value: op.id }) : "")}</div>
     <details data-keep-open="technical-output" class="tool-technical"><summary>Details</summary>
