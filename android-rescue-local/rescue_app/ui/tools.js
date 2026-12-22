@@ -52,12 +52,12 @@ function panel(title, description, kind, body, footer = "") {
       top: dlg.querySelector(".dialog-body").scrollTop });
   }
   const parent = panelTrail.at(-1);
-  const back = parent ? button(kind === "advanced-review" && parent.kind === "advanced-flow" ?
+  const back = parent ? button(kind === "advanced-review" && ["advanced-flow", "outbound"].includes(parent.kind) ?
     "Edit selection" : parent.title, "panel-back", { glyph: "chevron", style: "text panel-back" }) :
     kind === "activity" ? button("Tools", "tools", { glyph: "chevron", style: "text panel-back" }) :
     kind === "activity-result" ? button("Activity", "operations", { glyph: "chevron", style: "text panel-back" }) : "";
   const inventory = kind === "advanced-flow" && ["apks", "appdata"].includes(advancedDraft?.id);
-  const wide = inventory || ["activity-result", "case-report", "diagnostics"].includes(kind);
+  const wide = inventory || ["case-report", "diagnostics"].includes(kind);
   showModal(title, description, `<div class="tools-panel">${body}</div>`, kind, wide, footer, back);
   dlg.classList.add("tools-dialog");
 }
@@ -83,7 +83,8 @@ function previousPanel() {
 }
 
 const readableState = state => activityStates[state] || state.replaceAll("_", " ");
-const statePill = state => pill(readableState(state), ["failed", "partial", "restricted", "changed", "missing"].includes(state) ? "amber" : "");
+const statePill = state => pill(readableState(state), ["failed", "partial", "restricted", "changed", "missing", "interrupted"].includes(state) ? "amber" :
+  ["completed", "exported", "matched", "complete"].includes(state) ? "green" : "");
 const caseLabel = item => basename(item.path) + (item.device ? " · " + item.device : "");
 const information = values => `<dl class="tools-fields">${Object.entries(values).map(([label, value]) =>
   `<dt>${escape(label)}</dt><dd>${escape(value || "Unavailable")}</dd>`).join("")}</dl>`;
@@ -97,6 +98,7 @@ let caseRows = [], historyPath = "";
 function toolMenu() {
   panel("Tools", "", "tools", `<div class="tools-menu">
     ${[["advanced", "Advanced acquisition", "layers"], ["operations", "Activity", "download"],
+      ["install", "Install apps", "layers"],
       ["cases", "Rescue History", "history"], ["connection-help", "Connection help", "phone"],
       ["diagnostics", "Diagnostics", "file"], ["settings", "Settings", "tools"]]
       .map(([key, title, glyph]) => button(title, key, { glyph, tail: "chevron" })).join("")}</div>`);
@@ -232,6 +234,7 @@ function renderAdvanced() {
 }
 
 function showAdvancedReview(review, retry = false) {
+  if (review.selection) return outboundReview(review);
   const id = review.action;
   const [title, , , label] = advanced[id];
   panel(title, retry ? "Confirm the original scope for another attempt." : "Confirm this operation and its exact destination.",
@@ -249,27 +252,46 @@ function activityProgress(op) {
   const label = op.kind === "scrcpy" ? (op.state === "preparing" ? "Waiting for a video frame" : "Phone screen displayed") :
     phase || (op.kind === "bugreport" ? "Waiting for Android to finish the report" : "Working");
   if (op.kind === "scrcpy" && op.state === "running") return `<p class="dialog-note">${label}</p>`;
-  const aggregate = op.kind === "auto" && op.result?.total_categories ?
-    `${op.result.completed_categories} of ${op.result.total_categories} data categories finished · ` : "";
+  const aggregate = ["auto", "send", "install"].includes(op.kind) && op.result?.total_categories ?
+    `${op.result.completed_categories} of ${op.result.total_categories} items finished · ` : "";
   return `<div class="tools-progress"><span>${aggregate}${escape(label)}${Number.isFinite(percent) ? " · " + number.format(percent) + "%" : ""}</span>
     <progress aria-label="${escape(label)}"${Number.isFinite(percent) ? ` value="${percent}" max="100"` : ""}></progress></div>`;
 }
 
+const taskNames = { "Reviewed transfer": "Copy to Mac", "Mac ADB exact pull": "Mac ADB copy" };
+const taskName = op => taskNames[op.description] || op.description;
+const activityTime = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+// Older entries recorded only a process status. Say so instead of guessing a cause.
+const legacyFailure = /^Process exited with status -?\d+$/;
+const activityError = op => !op.error ? "" : legacyFailure.test(op.error) ?
+  "Ended with an error. No cause was recorded for this older entry." : op.error;
+function activityDevice(op) {
+  const transfer = op.transfer && transfers.find(item => item.id === op.transfer);
+  if (transfer) return transfer.scope.device.model;
+  if (!op.device) return "";
+  return op.device === op.device_serial ? "Phone " + op.device : op.device;
+}
 function activityRow(op) {
-  const live = activeStates.has(op.state);
+  const live = activeStates.has(op.state), outbound = outboundKinds.has(op.kind);
   const transfer = op.transfer && transfers.find(item => item.id === op.transfer);
   const count = op.kind === "hash" ? undefined : op.result?.artifact_count ?? transfer?.unique_saved;
-  const subtitle = [op.device, op.scope.length ? (op.scope.length > 4 ? op.scope.slice(0, 3).join(", ") +
-    ` and ${op.scope.length - 3} more` : op.scope.join(", ")) : "", count !== undefined && countText(count) + " saved"].filter(Boolean).join(" · ");
-  return `<article class="tools-entry"><div class="tools-entry-heading"><h3>${escape(op.description)}</h3>${statePill(op.state)}</div>
-    ${subtitle ? `<p>${escape(subtitle)}</p>` : ""}${op.destination ? `<p class="saved-path">${escape(op.destination)}</p>` : ""}
-    ${op.error ? `<p>${escape(op.error)}</p>` : ""}${activityProgress(op)}
-    ${actions(live ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id, key: "cancel-" + op.id }) : "",
-      connection.finder && op.result?.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id, key: "finder-" + op.id }) : "",
-      op.transfer ? button("View transfer report", "report", { value: op.transfer, key: "transfer-" + op.id }) :
+  const scope = outbound ? "" : op.scope.length > 2 ? `${op.scope.slice(0, 2).join(", ")} and ${op.scope.length - 2} more` : op.scope.join(", ");
+  const outcome = outbound ? sendCount(op) : count !== undefined ? countText(count) + " saved" : "";
+  const subtitle = [activityDevice(op), scope, outcome].filter(Boolean).join(" · ");
+  const where = op.destination || (outbound && op.phone) || "";
+  const problem = outbound ? (lostConnection(op) ? "The phone disconnected" : "") : activityError(op);
+  const when = op.ended_at || op.started_at || op.created_at;
+  return `<article class="tools-entry"><div class="tools-entry-heading"><h3>${escape(taskName(op))}</h3>${statePill(op.state)}</div>
+    ${subtitle ? `<p>${escape(subtitle)}</p>` : ""}
+    ${where || when ? `<p class="entry-meta">${where ? `<span title="${escape(where)}">${icon(outbound ? "phone" : "folder")}${escape(outbound ? where : basename(where))}</span>` : ""}
+      ${when ? `<time>${escape(activityTime.format(new Date(when * 1000)))}</time>` : ""}</p>` : ""}
+    ${problem ? `<p class="entry-problem">${escape(problem)}</p>` : ""}${activityProgress(op)}
+    ${actions(op.transfer ? button("View report", "report", { value: op.transfer, key: "transfer-" + op.id }) :
         button("View results", "activity-results", { value: op.id, key: "result-" + op.id }),
-      !live && op.reviewed && retryableStates.has(op.state) ?
-        button("Retry", "activity-retry", { value: op.id, key: "retry-" + op.id }) : "")}</article>`;
+      !live && op.reviewed && (outbound ? op.retry === "ready" : retryableStates.has(op.state)) ?
+        button(outbound ? "Retry remaining" : "Retry", "activity-retry", { value: op.id, key: "retry-" + op.id }) : "",
+      connection.finder && op.result?.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id, key: "finder-" + op.id, style: "text" }) : "",
+      live ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id, key: "cancel-" + op.id, style: "text" }) : "")}</article>`;
 }
 
 function operationsView() {
@@ -285,20 +307,94 @@ function showActivityResults(id) {
   openActivity = id;
   activityRevision++;
   current.delete("activity-content");
-  panel("Activity results", "", "activity-result", '<div id="activity-content"><p role="status">Loading results…</p></div>');
+  panel("Results", "", "activity-result", '<div id="activity-content"><p role="status">Loading results…</p></div>');
   return refreshActivity();
 }
 
+function artifactRows(op, row) {
+  const paths = [...(row.artifacts || []), ...(row.examples || [])];
+  if (!paths.length) return "";
+  const folders = new Set(paths.map(parent));
+  const shared = folders.size === 1 && paths.length > 1 ? [...folders][0] : "";
+  return `${shared ? `<p class="artifact-folder">${icon("folder")}<span>${escape(shared)}</span></p>` : ""}
+    <ul class="artifact-list">${paths.map(path => `<li><code title="${escape(path)}">${escape(shared ? basename(path) : path)}</code>
+      ${connection.finder && (row.artifacts || []).includes(path) ?
+        button("Show in Finder", "activity-artifact", { value: JSON.stringify([op.id, path]), key: "artifact-" + path, style: "text" }) : "<span></span>"}</li>`).join("")}</ul>`;
+}
+// Tool output such as "adb: error: …" belongs under Details, not in the summary.
+const rawDetail = row => /\badb: |\berror: |Traceback|\bEOF\b/.test(row.detail || "");
 function resultRow(op, row) {
   return `<li class="tool-result"><div class="tools-entry-heading"><strong>${escape(row.label)}</strong>${statePill(row.status)}</div>
-    ${row.detail ? `<p>${escape(row.detail)}</p>` : ""}${row.count !== undefined ? `<p>${escape(countText(row.count))}</p>` : ""}
-    ${row.information ? information(row.information) : ""}
-    ${[...(row.artifacts || []), ...(row.examples || [])].map(path =>
-      `<div class="saved-artifact"><code>${escape(path)}</code>${connection.finder && row.artifacts.includes(path) ?
-        button("Show in Finder", "activity-artifact", { value: JSON.stringify([op.id, path]), key: "artifact-" + path, style: "text" }) : ""}</div>`).join("")}</li>`;
+    ${row.detail ? `<p>${escape(rawDetail(row) ? "Android couldn’t provide this item. The device message is under Details." : row.detail)}</p>` : ""}${row.count !== undefined ? `<p>${escape(countText(row.count))}</p>` : ""}
+    ${row.information ? information(row.information) : ""}${artifactRows(op, row)}</li>`;
+}
+
+const sentStates = { completed: ["Verified", "green"], running: ["Sending", ""], pending: ["Not sent", ""],
+  uncertain: ["Not confirmed", "amber"], interrupted: ["Not confirmed", "amber"], failed: ["Failed", "amber"], conflict: ["Name in use", "amber"] };
+function sentPill(op, row) {
+  let [label, tone] = sentStates[row.status] || [readableState(row.status), ""];
+  if (row.status === "completed") label = op.kind === "install" ? "Installed" : row.verification === "size" ? "Size checked" :
+    row.verification === "folder" ? "Created" : "Verified";
+  if (op.kind === "install" && row.status === "running") label = "Installing";
+  if (op.kind === "install" && row.status === "pending") label = "Not installed";
+  return pill(label, tone);
+}
+function sentRow(op, row) {
+  const name = op.phone && row.label.startsWith(op.phone + "/") ? row.label.slice(op.phone.length + 1) : row.label;
+  return `<li class="sent-row"><div><strong>${escape(name)}</strong>${row.detail ? `<small>${escape(row.detail)}</small>` : ""}</div>${sentPill(op, row)}</li>`;
+}
+function sentExplanation(op, rows, left) {
+  const send = op.kind === "send";
+  if (activeStates.has(op.state)) return "You can keep browsing or use Terminal while this runs.";
+  const retry = !left ? "" : op.retry === "ready" ? ` Retry ${send ? "sends" : "installs"} only the ${itemText(left)} that ${left === 1 ? "isn’t" : "aren’t"} confirmed, after a fresh review.` :
+    op.retry === "reconnect" ? ` Reconnect the same phone${op.device ? " (" + op.device + ")" : ""} to retry the remaining ${itemText(left)}.` : "";
+  const kept = rows.some(row => row.status === "completed") ? " Confirmed items are safe on the phone." : "";
+  if (op.state === "completed") return !send ? "Android confirmed each installation." :
+    rows.some(row => row.verification === "size") ? "Everything arrived. This phone can’t report SHA-256, so some items were checked by size only." :
+    "Everything arrived in the phone folder and was checked against the reviewed files.";
+  if (lostConnection(op)) return "The phone disconnected, so nothing more was written." + kept + retry;
+  if (op.state === "interrupted") return "This stopped before it finished." + kept + retry;
+  if (op.state === "cancelled") return "You stopped this before it finished." + kept + retry;
+  return (send ? "Nothing on the phone was replaced." : "Existing apps were not replaced.") + kept + retry;
+}
+function sentBody(op) {
+  const result = op.result || {}, rows = result.items || [], live = activeStates.has(op.state), send = op.kind === "send";
+  const done = rows.filter(row => row.status === "completed"), open = rows.filter(row => row.status !== "completed");
+  const left = open.filter(row => !row.carried).length;
+  const tally = [["uncertain", "not confirmed"], ["pending", "not sent"], ["failed", "failed"], ["conflict", "name in use"]].map(([status, label]) => {
+    const total = open.filter(row => row.status === status || status === "uncertain" && row.status === "interrupted").length;
+    return total ? `${total} ${label}` : "";
+  }).filter(Boolean).join(" · ");
+  const failure = !rows.length && !live ? op.error || result.detail : "";
+  const technical = rows.filter(row => row.technical || row.source || row.sha256);
+  const folded = rows.length > 12 && done.length > 4;
+  return `<section class="outcome ${live ? "" : op.state === "completed" ? "good" : "attention"}">
+      <div class="tools-entry-heading"><h3>${escape(sendTitle(op))}</h3>${statePill(op.state)}</div>
+      ${rows.length ? `<p class="outcome-count"><strong>${done.length} of ${rows.length}</strong> ${send ? "confirmed on the phone" : "installed"}${tally && !live ? `<span> · ${tally}</span>` : ""}</p>` : ""}
+      <p>${escape(sentExplanation(op, rows, left))}</p>
+      ${failure ? notice(send ? "Couldn’t start sending" : "Couldn’t start installing", failure, "warning") : ""}</section>
+    ${information({ Phone: op.device, ...(op.phone ? { "Phone folder": op.phone } : {}), ...((op.attempt || 1) > 1 ? { Attempt: String(op.attempt) } : {}) })}
+    ${activityProgress(op)}
+    ${rows.length ? `<ul class="sent-list">${(folded ? open : rows).map(row => sentRow(op, row)).join("")}</ul>` : ""}
+    ${folded ? `<details class="sent-more" data-keep-open="confirmed-items"><summary>${itemText(done.length)} confirmed</summary>
+      <ul class="sent-list">${done.map(row => sentRow(op, row)).join("")}</ul></details>` : ""}
+    <div class="tools-actions">${actions(
+      !live && op.retry === "ready" ? button(`Retry remaining ${itemText(left)}`, "activity-retry", { value: op.id, style: "primary" }) : "",
+      !live && op.retry === "reconnect" ? button(`Retry remaining ${itemText(left)}`, "activity-retry", { value: op.id, disabled: true,
+        attrs: 'title="Reconnect the same phone first"' }) : "",
+      op.phone && op.retry !== "reconnect" && (ready() && op.connection_generation === generation() || op.retry === "ready") ?
+        button("Open phone folder", "sent-folder", { value: op.phone }) : "",
+      live ? button("Cancel", "activity-cancel", { value: op.id }) : "")}</div>
+    <details data-keep-open="technical-output" class="tool-technical"><summary>Details</summary>
+      ${technical.length ? `<ul class="technical-list">${technical.map(row => `<li><strong>${escape(row.label)}</strong>
+        ${information({ ...(row.source ? { "Mac source": row.source } : {}), ...(row.size != null && row.source ? { Size: number.format(row.size) + " bytes" } : {}),
+          ...(row.sha256 ? { "SHA-256": row.sha256 } : {}), ...(row.technical ? { Reported: row.technical } : {}) })}</li>`).join("")}</ul>` : ""}
+      ${op.error ? `<p class="dialog-note">${escape(op.error)}</p>` : ""}
+      <pre class="operation-output">${escape(op.output_tail || "No process output was recorded.")}</pre></details>`;
 }
 
 function resultBody(op) {
+  if (outboundKinds.has(op.kind)) return sentBody(op);
   const result = op.result || {};
   const rows = result.items || [];
   const categories = [...new Set(rows.map(row => row.category))];
@@ -307,20 +403,27 @@ function resultBody(op) {
   const emptyData = (op.kind === "appdata" || appDataRows.length) && !activeStates.has(op.state) &&
     !appDataRows.some(row => row.artifacts.length) ?
     notice("No app data was recovered", "Review each selected app for its Android access or archive result.", "warning") : "";
-  return `<div class="tools-entry-heading"><h3>${escape(op.description)}</h3>${statePill(op.state)}</div>
-    ${information({ ...(op.device ? { Phone: op.device } : {}), ...(op.destination ? { Destination: op.destination } : {}),
+  const status = activityError(op) || result.detail;
+  const live = activeStates.has(op.state);
+  const buttons = actions(
+    connection.finder && result.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id, glyph: "folder" }) : "",
+    op.kind === "hash" && rows.length ? button("Download verification report", "download-verification", { value: op.id }) : "",
+    live ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id }) : "");
+  return `<div class="tools-entry-heading"><h3>${escape(taskName(op))}</h3>${statePill(op.state)}</div>
+    ${information({ ...(activityDevice(op) ? { Phone: activityDevice(op) } : {}), ...(op.destination ? { Destination: op.destination } : {}),
       ...(result.artifact_count !== undefined && op.kind !== "hash" ? { "Saved files": String(result.artifact_count) } : {}) })}
     ${storageNote}${emptyData}
-    ${op.error || result.detail ? notice("Activity status", op.error || result.detail, "warning") : ""}
+    ${status ? notice(live ? "Status" : "What happened", status, "warning") : ""}
     ${activityProgress(op)}
     ${categories.map(category => `<section class="tools-results">${op.kind === "auto" ?
       `<h3>${escape(acquisitionChoices[category])}</h3>` : ""}
       <ul class="tools-list">${rows.filter(row => row.category === category).map(row => resultRow(op, row)).join("")}</ul></section>`).join("")}
-    ${!rows.length && !activeStates.has(op.state) && !op.error && op.kind !== "scrcpy" ? '<p class="dialog-note">No structured results are available for this activity.</p>' : ""}
-    ${actions(activeStates.has(op.state) ? button(op.kind === "scrcpy" ? "Stop" : "Cancel", "activity-cancel", { value: op.id }) : "",
-      connection.finder && result.destination_identity ? button("Open in Finder", "activity-reveal", { value: op.id }) : "",
-      op.kind === "hash" && rows.length ? button("Download verification report", "download-verification", { value: op.id }) : "")}
-    <details data-keep-open="technical-output" class="tool-technical"><summary>Technical details</summary>
+    ${!rows.length && !live && !op.error && op.kind !== "scrcpy" ? '<p class="dialog-note">No itemized results were recorded for this activity.</p>' : ""}
+    ${buttons.includes("<button") ? `<div class="tools-actions">${buttons}</div>` : ""}
+    <details data-keep-open="technical-output" class="tool-technical"><summary>Details</summary>
+    ${op.error && op.error !== status ? `<p class="dialog-note">${escape(op.error)}</p>` : ""}
+    ${rows.some(rawDetail) ? `<ul class="technical-list">${rows.filter(rawDetail).map(row => `<li><strong>${escape(row.label)}</strong>
+      <code>${escape(row.detail)}</code></li>`).join("")}</ul>` : ""}
     <pre class="operation-output">${escape(op.output_tail || "No process output was recorded.")}</pre></details>`;
 }
 
@@ -335,6 +438,11 @@ async function refreshActivity() {
     const body = kind === "activity-result" ?
       (operations[0] ? resultBody(operations[0]) : "<p>This activity is no longer available.</p>") :
       (operations.length ? operations.map(activityRow).join("") : '<p>No activity has been recorded yet.</p>');
+    if (kind === "activity-result" && operations[0]) {
+      const op = operations[0], rows = op.result?.items || [];
+      $("dialog").classList.toggle("wide-dialog", !outboundKinds.has(op.kind) &&
+        rows.some(row => (row.artifacts || []).length || (row.examples || []).length || row.information));
+    }
     replace("activity-content", body);
   } catch (error) {
     if (activityRevision === revision && modal === kind) replace("activity-content", notice("Couldn’t load activity", error.message, "warning"));
@@ -385,7 +493,12 @@ const toolsActions = {
   "panel-back": previousPanel, operations: operationsView, cases: casesView, settings: settingsView,
   "activity-results": showActivityResults,
   "activity-cancel": async id => { await api("/api/operation/cancel", { id }); await refreshActivity(); },
-  "activity-retry": async id => showAdvancedReview(await api("/api/advanced/retry", { id, generation: generation() }), true),
+  "activity-retry": async id => {
+    // The verified phone may have returned since the last connection poll. Ask for its current generation.
+    const { operations: [op] } = await api("/api/operations?" + new URLSearchParams({ id }));
+    if (op?.kind === "send") return shareActions["share-retry"](id);
+    showAdvancedReview(await api("/api/advanced/retry", { id, generation: op?.retry_generation ?? generation() }), true);
+  },
   "activity-reveal": id => api("/api/advanced/reveal", { id }),
   "activity-artifact": value => { const [id, path] = JSON.parse(value); return api("/api/advanced/reveal", { id, path }); },
   "download-verification": async id => {
@@ -461,6 +574,8 @@ const toolForms = {
   },
   "advanced-start": async ({ review }) => {
     const { id } = await api("/api/advanced/start", { review });
+    outboundDraft = null;
+    pollTransfers();
     if (modal === "advanced-review") await showActivityResults(id);
   },
 };
@@ -495,8 +610,8 @@ $("dialog").addEventListener("change", ({ target }) => {
   } else if (target.name === "case" && modal === "advanced-flow") updateAdvancedReview();
 });
 
-const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions };
-const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms };
+const appActions = { ...workspaceActions, ...filesActions, ...catalogActions, ...transferActions, ...terminalActions, ...toolsActions, ...outboundActions, ...shareActions };
+const formActions = { ...connectionForms, ...fileForms, ...terminalForms, ...toolForms, outbound: reviewOutbound };
 function actionFor(action) { return appActions[action]; }
 $("brand-mark").innerHTML = icon("rescue");
 render();

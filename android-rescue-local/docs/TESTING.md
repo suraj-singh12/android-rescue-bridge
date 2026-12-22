@@ -218,3 +218,9 @@ Record any unreproduced symptom as “Not reproduced in this environment.” Kee
 ## Issue 63 qualification
 
 The existing npm browser command also runs scripts/check_tools.cjs against the real server and disposable stateful ADB. It checks the advanced routes and worker files, mismatch detection, settings, diagnostics, review rejection and responsive screenshots. The simulated scrcpy helper tests process supervision only. See the [matrix and physical checklist](ACCEPTANCE_63.md).
+
+## Outbound qualification
+
+The standard browser command includes scripts/check_outbound.cjs against the loopback server and stateful ADB. scripts/check_share.cjs covers the Share workspace: connection states, selection, destination browsing, names in use, large folders, navigation and reload during a send, cancellation and double submission. Its screenshots are taken at 1440×900, 1280×800, 800×800 and 660×600. At each size scripts/share_page.cjs measures every row and fails when a wrapped name holds under half of its row or a row control is out of position. It checks actual synthetic phone files, simulated package state, cancellation, interruption and one-use admission. tests/synthetic_apk.py emits unsigned binary XML containers. These cannot qualify Android package signing or installation. See [physical checks and evidence](ACCEPTANCE_67.md).
+
+scripts/check_send_recovery.cjs follows it in the same command. It sends a mixed folder selection, drops the simulated transport during and after a write, retries on the returning phone and checks the result banner, Terminal tab close controls and dialog geometry at three window sizes. See the [acceptance record](ACCEPTANCE_69.md).

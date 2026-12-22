@@ -11,6 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import outbound
 from .backend import load_engine
 from .connection import StaleConnection
 from .operations import ACTIVE_STATES
@@ -203,11 +204,17 @@ class AdvancedAPI:
                 raise ValueError("Install scrcpy and reopen Screen control")
             return self._review(scope)
 
+    def outbound_review(self, data):
+        scope = outbound.plan(self.app, data)
+        with self.app.transfers.lock, self.app.conn.verified(scope["generation"]):
+            return self._review(scope)
+
     def _review(self, scope):
         token = uuid.uuid4().hex
         self._remember(token, scope)
         return {"review": token, **{key: scope[key] for key in
-                                    ("action", "generation", "device", "labels", "destination") if key in scope}}
+                                    ("action", "generation", "device", "labels", "destination", "phone", "selection", "total",
+                                     "attempt", "kept", "skipped", "items", "conflicts") if key in scope}}
 
     def start(self, data):
         exact_fields(data, {"review"})
@@ -233,6 +240,12 @@ class AdvancedAPI:
             self.app.transfers.check_available(None, root)
             return self._submit_process(scope)
         with self.app.conn.verified(scope["generation"]) as binding:
+            if action in outbound.TITLES:
+                if any(binding.identity[k] != v for k, v in scope["identity"].items()):
+                    raise StaleConnection("Review again on the original phone")
+                if any(op.kind in outbound.TITLES and op.state in ACTIVE_STATES for op in self.app.ops.list()):
+                    raise ValueError("Wait for the current send or installation to finish")
+                return self._submit_process(scope, binding)
             if action == "scrcpy":
                 if not shutil.which("scrcpy"):
                     raise ValueError("scrcpy is no longer available")
@@ -255,8 +268,10 @@ class AdvancedAPI:
                    "--result", str(result)]
         if binding:
             command += ["--serial", binding.serial]
+        action = scope["action"]
+        title = outbound.TITLES[action] if action in outbound.TITLES else ACTIONS[action]
         return self.app.ops.submit_process(
-            scope["action"], binding.serial if binding else "", ACTIONS[scope["action"]], command,
+            action, binding.serial if binding else "", title, command,
             case_path="case:" + scope["destination"] if "destination" in scope else "",
             env=env, operation_id=op_id, connection_generation=scope.get("generation"),
             initial_progress={"advanced_scope": scope, "advanced_result": str(result)},
@@ -278,6 +293,24 @@ class AdvancedAPI:
                     if any(binding.identity[key] != value for key, value in scope["identity"].items()):
                         raise StaleConnection("Retry requires the original verified phone and build")
                 scope["generation"] = generation
+                if scope["action"] in outbound.TITLES:
+                    files, carried, cleanup, order = outbound.remaining(scope, self.results(op))
+                    if not files:
+                        raise ValueError("Nothing is left to retry. Start a new send for changed files."
+                                         if any(row["status"] != "completed" for row in carried) else
+                                         "All items already confirmed")
+                    scope.update(files=files, carried=carried, cleanup=cleanup, order=order,
+                                 attempt=scope.get("attempt", 1) + 1, previous=op.id)
+                    if "phone" in scope:
+                        adb = load_engine().Adb(self.app.adb_path, binding.serial, None, transport_id=binding.transport_id)
+                        try:
+                            same = outbound.folder_identity(adb, scope["phone"]) == scope["folder_id"]
+                        except ValueError:
+                            same = False
+                        if not same:
+                            raise ValueError("The phone folder changed or is no longer available. Start a new send.")
+                        scope["conflicts"] = outbound.occupied(adb, scope)
+                    outbound.describe(scope)
                 if "destination" in scope:
                     base = str(Path(scope["destination"]).parent)
                     if directory_identity(directory_path(base)) != scope["destination_parent"]:

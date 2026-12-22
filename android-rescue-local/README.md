@@ -1,8 +1,8 @@
 # Android Rescue Local
 
-Copy accessible files from an authorized Android phone to your Mac. Choose by category or exact path, review the copy before it starts, and use the transfer record to see what was saved and checked.
+Recover accessible files from an authorized Android phone to your Mac and share files or folders back to the phone. Review the selection and destination, then follow the transfer record to see what was saved and checked.
 
-**[Download v3.0.0](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0)** · [Install and launch](docs/INSTALLATION.md) · [Documentation index](docs/README.md)
+**[Download the latest release](https://github.com/suraj-singh12/android-rescue-bridge/releases/latest)** · [Install and launch](docs/INSTALLATION.md) · [Documentation index](docs/README.md)
 
 ![A completed transfer shows saved files and separate counts for checks on the Mac and comparisons with the phone.](docs/images/verified-transfer.webp)
 
@@ -12,7 +12,9 @@ Copy accessible files from an authorized Android phone to your Mac. Choose by ca
 
 - **Quick Rescue** discovers matching categories and lets you choose which files to review.
 - **Files** browses, searches and selects exact files or folders across shared storage.
-- **Transfers** shows saved files, verification receipts and errors. Reconnect and verify the same phone to resume an interrupted copy.
+- **Share** sends files and entire folders from this Mac to a verified phone after review. Reconnect the same phone to retry remaining items.
+- **Transfers** shows incoming and outgoing results, verification receipts and errors. Reconnect and verify the same phone to resume an interrupted copy.
+- **Tools → Install apps** installs new apps on a verified phone after review. See the [outbound guide](docs/OUTBOUND.md).
 - **Terminal and Power** open Phone Shell in a drawer or full window. A separate Mac ADB tab handles supported local commands.
 - **Tools** provides operations, rescue history and redacted diagnostics, plus entry points for advanced exports and optional screen control.
 

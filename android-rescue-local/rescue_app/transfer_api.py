@@ -562,6 +562,8 @@ class TransferAPI:
             if (not review or job != review["id"] or review["expires"] <= time.monotonic()
                     or generation != review["generation"] or bool(review.get("request")) != inline):
                 raise StaleConnection("Review expired or was replaced. Preflight the current draft again")
+            if "outbound" in review:
+                raise ValueError("Use Mac ADB confirmation")
             if review.get("catalog"):
                 self.current_catalog(review["catalog"], generation, require_ready=True)
             scope, files = review["scope"], review["files"]
@@ -653,6 +655,7 @@ class TransferAPI:
             return self.tabs[tab_id]
 
     def mac_command(self, data):
+        from . import outbound
         exact_fields(data, {"generation", "tab", "command", "request"})
         generation, tab_id, command = generation_of(data), data.get("tab"), data.get("command")
         request = data.get("request")
@@ -667,7 +670,7 @@ class TransferAPI:
             if pending.get("request") and ("cancel" in pending or pending["expires"] > time.monotonic()):
                 raise ValueError("Answer the pending approval or press Ctrl+C first")
             if command == "help":
-                return {"message": PULL_USAGE + " · help · exit"}
+                return {"message": PULL_USAGE + " · " + outbound.USAGE + " · help · exit"}
             self.require_idle(tab)
             if command == "exit":
                 tab["closed"] = True
@@ -678,6 +681,18 @@ class TransferAPI:
                                "cancel": threading.Event(), "request": request}
                 self.reviews[tab_id] = reservation
         try:
+            spec = outbound.command_scope(command, generation) if isinstance(command, str) else None
+            if spec:
+                if not reservation:
+                    raise ValueError("Open a Mac ADB request first")
+                scope = outbound.plan(self.app, spec, reservation["cancel"])
+                with self.lock, self.app.conn.verified(generation):
+                    if self.reviews.get(tab_id) is not reservation:
+                        raise StaleConnection("Review cancelled")
+                    self.reviews[tab_id] = dict(id=reservation["id"], generation=generation, request=request,
+                                                expires=time.monotonic() + 300, outbound=scope)
+                    return dict(review=reservation["id"], expires_in=300, **{k: scope[k] for k in
+                                ("action", "device", "selection", "labels", "total")})
             return self.review({"generation": generation, "command": command}, mac_tab=tab_id,
                                reservation=reservation)
         finally:
@@ -696,13 +711,24 @@ class TransferAPI:
             self.tab(tab_id, generation)
             review = self.reviews.get(tab_id)
             if not review or not review.get("request") or review["id"] != token or review["expires"] <= time.monotonic():
-                raise StaleConnection("This approval expired or was already used. Run the pull again")
+                raise StaleConnection("This approval expired or was already used. Run the command again")
             if response in {"", "n", "no"}:
                 self.reviews.pop(tab_id)
                 return {"cancelled": True}
             if response not in {"y", "yes"}:
                 return {"pending": True}
         try:
+            if "outbound" in review:
+                self.fresh(generation)
+                with self.lock, self.app.conn.verified(generation):
+                    tab = self.tab(tab_id, generation)
+                    if self.reviews.get(tab_id) is not review or review["expires"] <= time.monotonic():
+                        raise StaleConnection("Approval expired")
+                    self.require_idle(tab)
+                    op = self.app.advanced._submit(review["outbound"])
+                    tab.update(operation=op.id, copy_request=review["request"])
+                    self.reviews.pop(tab_id)
+                    return {"id": op.id, "outbound": True}
             return self.start({"generation": generation, "tab": tab_id, "review": token}, inline=True)
         except Exception:
             self.invalidate({"generation": generation, "tab": tab_id, "review": token})

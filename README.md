@@ -1,10 +1,10 @@
 # Android Rescue
 
-**Recover the Android files that matter, on your Mac.**
+**Recover and share Android files, on your Mac.**
 
-Browse shared storage, choose exactly what to copy, and see what arrived. Android Rescue Local works over USB or local Wi-Fi using Android’s normal debugging authorization. The workspace runs on your Mac without a cloud account or relay.
+Browse shared storage, recover the files you need, and share files and folders with your phone. Android Rescue Local works over USB or local Wi-Fi using Android’s normal debugging authorization. The workspace runs on your Mac without a cloud account or relay.
 
-**[Download for Mac](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-macos-app.zip)** · [Portable ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-portable.zip) · [v3.0.0 release notes and checksums](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0)
+**[Download for Mac](https://github.com/suraj-singh12/android-rescue-bridge/releases/latest)** · [Installation guide](android-rescue-local/docs/INSTALLATION.md) · [All releases](https://github.com/suraj-singh12/android-rescue-bridge/releases)
 
 Requires macOS 13 or later, Python 3.9 or later, and Android platform-tools (`adb`). The app is unsigned and unnotarized. Follow the [installation guide](android-rescue-local/docs/INSTALLATION.md) for setup and launch.
 
@@ -19,6 +19,10 @@ Requires macOS 13 or later, Python 3.9 or later, and Android platform-tools (`ad
 3. **Check the results.** **Transfers** shows what saved, what needs attention, and verification for each saved file. If a copy is interrupted, verify the same phone and resume.
 
 For hands-on support, open **Phone Shell** in the terminal drawer or switch to **Power** for a full terminal workspace. [See the operator guide](android-rescue-local/docs/USER_GUIDE.md)
+
+## From Mac to phone
+
+Open **Share** to choose files or entire folders, select a phone destination, review conflicts and send. If interrupted, reconnect the same verified phone and retry remaining items. Use **Tools → Install apps** for new standalone or split APK installations. [Send and install guide](android-rescue-local/docs/OUTBOUND.md)
 
 ## Find your way
 

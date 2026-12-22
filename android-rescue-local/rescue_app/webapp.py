@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import APP_VERSION
+from . import outbound
 from .advanced import ACTIONS, AdvancedAPI, read_case_file
 from .connection import ConnectionManager, StaleConnection
 from .operations import ACTIVE_STATES, OperationManager, OperationState
@@ -48,6 +49,9 @@ def save_json(path: Path, data: Dict[str, Any]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+
+
+CONNECTION_LOST = "Verified device connection lost or changed"
 
 
 class RescueServer:
@@ -83,7 +87,7 @@ class RescueServer:
             self.terms.disconnect_generation(event.retired_generation)
             self.transfers.cancel_catalog(event.retired_generation)
             self.transfers.cancel_scope(event.retired_generation, detail="Phone connection changed during the scan")
-            self.ops.interrupt_generation(event.retired_generation, "Verified device connection lost or changed")
+            self.ops.interrupt_generation(event.retired_generation, CONNECTION_LOST)
 
     def state(self, *, compact=False) -> Dict[str, Any]:
         if compact:
@@ -114,12 +118,37 @@ class RescueServer:
             row["scope"] = scope.get("labels", [])
             row["device"] = scope.get("device", {}).get("Model") or op.device_serial
             row["reviewed"] = bool(scope)
+            row["phone"] = scope.get("phone")
             row["destination"] = op.case_path[5:] if op.case_path.startswith("case:") else ""
             if scope:
                 row["result"] = self.advanced.results(op)
+                if op.kind in outbound.TITLES:
+                    row["attempt"] = scope.get("attempt", 1)
+                    if op.state not in ACTIVE_STATES:
+                        items = outbound.settle(row["result"]).get("items", [])
+                        row["result"]["confirmed"] = sum(item["status"] == "completed" for item in items)
+                        # The server can stop the worker for a lost phone before the worker records the cause itself.
+                        if op.state.value == "interrupted" and op.error == CONNECTION_LOST:
+                            row["result"].setdefault("reason", "connection-lost")
+                        left = sum(item["status"] != "completed" and not item.get("carried") for item in items)
+                        superseded = any((other.progress.get("advanced_scope") or {}).get("previous") == op.id
+                                         for other in self.ops.list())
+                        if op.state.value in outbound.RETRYABLE and (left or not items) and not superseded:
+                            try:
+                                with self.conn.verified() as binding:
+                                    same = all(binding.identity[k] == v for k, v in scope["identity"].items())
+                                    row["retry_generation"] = binding.generation
+                                    # After a verified loss, only a fresh verification of the same phone counts.
+                                    if row["result"].get("reason") == "connection-lost":
+                                        same = same and binding.generation != op.connection_generation
+                            except ValueError:
+                                same = False
+                            row["retry"] = "ready" if same else "reconnect"
+                    row["result"]["item_count"] = len(row["result"].get("items", []))
                 if not op_id:
                     row["result"] = {key: row["result"][key] for key in
-                                     ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories") if key in row["result"]}
+                                     ("artifact_count", "detail", "destination_identity", "completed_categories", "total_categories",
+                                      "confirmed", "item_count", "reason") if key in row["result"]}
             if op.kind == "reviewed-transfer" and op.progress.get("transfer_id"):
                 row["transfer"] = op.progress["transfer_id"]
             row["progress"] = {key: value for key, value in row["progress"].items()
@@ -593,6 +622,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(app.transfers.confirm_mac(data))
             elif path == "/api/mac-adb/close":
                 self.json(app.transfers.close_mac(data))
+            elif path == "/api/outbound/choose":
+                self.json(outbound.choose(data))
+            elif path == "/api/outbound/inspect":
+                self.json(outbound.inspect(data))
+            elif path == "/api/outbound/review":
+                self.json(app.advanced.outbound_review(data))
             elif path == "/api/advanced/inventory":
                 self.json(app.advanced.inventory(data))
             elif path == "/api/advanced/review":

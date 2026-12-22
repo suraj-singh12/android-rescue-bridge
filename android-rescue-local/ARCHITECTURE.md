@@ -17,6 +17,7 @@ USB and already reachable wireless ADB endpoints use the same serial-scoped inte
 | `rescue_app/terminal.py` | Independent PTY-backed shells with scrollback, command history/search support, Ctrl-C isolation, resizing and safe host rendering |
 | `rescue_app/backend.py` / `rescue_app/worker.py` | Case preparation/finalization and isolated worker subprocesses that reuse the acquisition engine |
 | `rescue_app/transfer_api.py`, `transfers.py`, `transfer_worker.py` | Reviewed scope, durable attempts/receipts and no-clobber publication on the existing scheduler |
+| `rescue_app/outbound.py`, `apk.py`, `outbound_worker.py` | [Reviewed writes](docs/OUTBOUND.md) from Share, Tools and Mac ADB. Both interfaces submit the same scope via the existing scheduler and Activity result contract. |
 | `rescue_app/storage.py` / `catalog.py` | ADB browsing, streaming discovery and shared reviewed metadata. The catalog owns generation-bound rows, selected IDs and selection revision. |
 | `rescue_app/webapp.py` / `rescue_app/web_ui.py` / `rescue_app/ui/` | Loopback API and locally bundled Basic and Power workspace |
 | `Adb` | Serial-scoped subprocess commands, directory probes, delimited scans, batched metadata, pulls and transfer timeout wrappers |
@@ -37,7 +38,7 @@ The server binds to `127.0.0.1`, uses a random per-launch token, validates loopb
 
 ### Basic and Power workspace
 
-The R3.1 Basic workspace presents Rescue, Files and Transfers. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and one persistent emulator per attached Phone Shell. Independent bounded update paths handle terminal output, connection snapshots, scan progress, transfer summaries and visible file pages. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
+The R3.1 Basic workspace presents Rescue, Files, Share and Transfers. Share (`ui/share.js`) is a page over the existing outbound review, scheduler and worker. It adds a metadata-only inspection route for the selection list and holds no transfer logic. Power and the Basic drawer mount the same Terminal. The browser keeps per-identity drafts and one persistent emulator per attached Phone Shell. Independent bounded update paths handle terminal output, connection snapshots, scan progress, transfer summaries and visible file pages. A layout change does not call an operation, resume or session endpoint. Rendered connection, session, transfer and verification state comes from the existing services. Phone Shell uses the generation-bound PTY. Mac ADB submits the restricted reviewed-transfer request. The Files browser binds folder reads and scoped search to the requested generation. See [the operator guide](docs/USER_GUIDE.md).
 
 ## Connection and identity flow
 

@@ -13,7 +13,7 @@ No Python package installation is required for the operator workspace. It uses t
 ## Install the released application
 
 1. Install [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) and Python. If you use Homebrew, install ADB with `brew install --cask android-platform-tools`.
-2. Download the [macOS app ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-macos-app.zip) or [portable ZIP](https://github.com/suraj-singh12/android-rescue-bridge/releases/download/v3.0.0/android-rescue-local-3.0.0-portable.zip). Compare the output of `shasum -a 256` on the ZIP with `SHA256SUMS.txt` on the [release page](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.0.0).
+2. Open the [latest release](https://github.com/suraj-singh12/android-rescue-bridge/releases/latest) and download the macOS app ZIP or portable ZIP along with `SHA256SUMS.txt`. Compare the output of `shasum -a 256` on the ZIP with the corresponding line in `SHA256SUMS.txt` before extracting it.
 3. Extract the ZIP using Archive Utility. Open **Android Rescue Local.app** or run `./android-rescue.command` from the extracted portable folder. Both use the Mac’s installed Python and ADB. The app is unsigned and unnotarized, so macOS may require explicit Gatekeeper approval.
 4. Connect the phone and approve Android’s debugging prompt. Follow the [operator guide](USER_GUIDE.md#1-connection) to verify the phone and choose a copy workflow.
 

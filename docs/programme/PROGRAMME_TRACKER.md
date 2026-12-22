@@ -75,6 +75,10 @@ Evidence will be organized under `evidence/` in the final delivery archive rathe
 
 Not ready. Programme is at M0.
 
-## Deferred Local milestone after owner acceptance of #63
+## Local workbench follow-up
 
-Send to phone and Install APKs require a separate milestone and owner-approved write workflows.
+The owner authorized corrective integration and stable promotion for #63 through #64, #65 and #66. The separate [Send and Install milestone](../../android-rescue-local/docs/OUTBOUND.md) (#67) targets dev only. Native and physical qualification remains outstanding.
+
+## v3.1.0 release preparation
+
+PR #68 integrated reviewed sending and APK installation into dev. The owner accepted the Share workspace, same-phone retry, dialog and Terminal improvements in PR #70 at `9bf404e0e9a15f3ec73c76bc3a5a7b74745bc902`. Merge `a5e91ffba24bdc1d493584e8f1cc54a7568883f8` passed [post-merge CI](https://github.com/suraj-singh12/android-rescue-bridge/actions/runs/50854995729). Issue #69 is closed. See [acceptance](../../android-rescue-local/docs/ACCEPTANCE_69.md) for controlled evidence and outstanding physical checks. Owner acceptance authorizes integration; individual physical test results were not independently recorded. Release preparation and publication are tracked in [#71](https://github.com/suraj-singh12/android-rescue-bridge/issues/71) under the existing protected workflow.

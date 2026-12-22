@@ -443,7 +443,8 @@ class OperationManager:
                                                          "scrcpy did not display the phone screen. Check scrcpy, the phone and the selected transport")
             elif op.progress.get("advanced_result"):
                 expected = {0: OperationState.COMPLETED, 1: OperationState.FAILED,
-                            2: OperationState.PARTIAL, 3: OperationState.UNAVAILABLE}.get(rc)
+                            2: OperationState.PARTIAL, 3: OperationState.UNAVAILABLE,
+                            4: OperationState.INTERRUPTED}.get(rc)
                 if expected and outcome.get("state") == expected.value:
                     op.state = expected
                     op.error = outcome.get("detail", "")

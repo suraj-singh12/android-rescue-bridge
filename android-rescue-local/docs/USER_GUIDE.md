@@ -30,7 +30,7 @@ Open **Rescue** in Basic and inspect discovery state.
 
 *Quick Rescue category choices in v3.0.0, using synthetic device data.*
 
-Basic has **Rescue**, **Files** and **Transfers**. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
+Basic has **Rescue**, **Files**, **Share** and **Transfers**. **Share** sends files and folders from this Mac to the phone. Switch to **Power** in the same header for a full-window Terminal. Switching layouts and opening or hiding the drawer preserve Basic navigation and drafts, the current transfer, live terminal tabs and unsubmitted input.
 
 In **Rescue → Quick Rescue**, choose categories and select **Discover files**. Audio includes music and recordings. Downloads includes every file type in the supported download folders. App media includes every file type in Android/media and the supported shared app folders. The live scan shows the location, entries checked, matches and known bytes. Use **Cancel discovery** to stop it.
 
@@ -75,6 +75,8 @@ Choose **Terminal** on any Basic view to open the drawer. Drag its handle up or 
 - Ctrl+C affects the focused tab’s foreground command. Command+C copies selection and Command+V pastes. F6 or Shift+Tab moves focus to the tabs. **Terminal options** opens a menu with search, a second-transcript preview, recorded input history clearing and output export. Use arrows to move through the menu and Escape to return to its button. Android’s own shell history stays on the phone when you clear the app’s recorded input history.
 - An ended or disconnected tab retains a read-only transcript. Disconnect clears pending input. Open a new tab after reconnecting and verifying the phone.
 - Choose **New tab → Mac ADB** and type `yes` to open the tab. Try `pull "/sdcard/DCIM/Camera/Photo.jpg" "~/Downloads/Rescue/"` with an existing destination directory. The tab shows the exact source, size and destination filename. At **Proceed with copy? [y/N]**, type `y` or `yes` to copy, or press Enter or type `no` to cancel. Use `help` for the syntax and `exit` to end the session. Ctrl+C stops checking, cancels pending approval or interrupts that tab’s copy. The tab shows the saved path and the available integrity evidence, and the result is recorded in Transfers.
+
+See [Share and Install apps](OUTBOUND.md) for reviewed Mac-to-phone actions and inline Terminal examples.
 
 Android permissions apply to Phone Shell. Mac ADB uses the [reviewed transfer contract](TRANSFER_INTEGRITY.md).
 

@@ -64,6 +64,9 @@ def run(args) -> int:
         request = Path(args.reviewed)
         scope = json.loads(request.read_text(encoding="utf-8"))
         request.unlink()
+        if scope["action"] in ("send", "install"):
+            from .outbound_worker import execute
+            return execute(scope, args.serial, Path(args.result))
         return execute(scope, args.serial, Path(args.result), args.pull_timeout)
     if args.remote_list:
         list_path = Path(args.remote_list)
