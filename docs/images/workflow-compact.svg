@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="82" viewBox="0 0 360 82" role="img" aria-labelledby="title">
+  <title id="title">Authorize the Mac, choose and review files, copy to the Mac and verify the results</title>
+  <style>
+    svg { color: #183d35 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #d0eee2 }
+    }
+  </style>
+  <g fill="none" stroke="#899b98" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M65 28h14l-4-4m4 4-4 4"/>
+    <path d="M137 28h14l-4-4m4 4-4 4"/>
+    <path d="M209 28h14l-4-4m4 4-4 4"/>
+    <path d="M281 28h14l-4-4m4 4-4 4"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(16 8) scale(0.62)">
+      <rect x="10" y="3" width="35" height="57" rx="7"/>
+      <path d="M23 10h9m-8 43h7"/>
+      <circle cx="44" cy="38" r="15" fill="#188466" stroke="none"/>
+      <path d="m37 38 5 5 9-10" stroke="#fff"/>
+    </g>
+    <g transform="translate(88 8) scale(0.62)">
+      <path d="M4 48V15q0-5 5-5h15l7 8h22q5 0 5 5v25q0 5-5 5H9q-5 0-5-5Z"/>
+      <path d="M5 26h52"/>
+      <path d="m23 39 6 5 10-11" stroke="#24a882" stroke-width="5"/>
+    </g>
+    <g transform="translate(160 8) scale(0.62)">
+      <path d="M37 58H14q-5 0-5-5V10q0-5 5-5h31q5 0 5 5v13M18 16h21M18 25h12M18 34h6"/>
+      <circle cx="42" cy="39" r="12" stroke="#24a882" stroke-width="4"/>
+      <path d="m51 48 9 9" stroke="#24a882" stroke-width="5"/>
+    </g>
+    <g transform="translate(232 8) scale(0.62)">
+      <path d="M6 45V16q0-5 5-5h41q5 0 5 5v29zM2 52h59"/>
+      <path d="M32 20v16m-8-7 8 8 8-8" stroke="#24a882" stroke-width="4.5"/>
+    </g>
+    <g transform="translate(304 8) scale(0.62)">
+      <path d="M32 4 55 13v15q0 21-23 31Q9 49 9 28V13Z"/>
+      <path d="m21 31 8 8 15-17" stroke="#24a882" stroke-width="5"/>
+    </g>
+  </g>
+  <g fill="currentColor" font-family="Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle">
+    <text x="36" y="69">Connect</text>
+    <text x="108" y="69">Select</text>
+    <text x="180" y="69">Review</text>
+    <text x="252" y="69">Copy</text>
+    <text x="324" y="69">Verify</text>
+  </g>
+</svg>
