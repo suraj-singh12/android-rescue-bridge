@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="108" viewBox="0 0 840 108" role="img" aria-labelledby="title">
+  <title id="title">Authorize the Mac, choose and review files, copy to the Mac and verify the results</title>
+  <style>
+    svg { color: #183d35 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #d0eee2 }
+    }
+  </style>
+  <g fill="none" stroke="#899b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M140 40h56l-7-7m7 7-7 7"/>
+    <path d="M308 40h56l-7-7m7 7-7 7"/>
+    <path d="M476 40h56l-7-7m7 7-7 7"/>
+    <path d="M644 40h56l-7-7m7 7-7 7"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(52 8) scale(1)">
+      <rect x="10" y="3" width="35" height="57" rx="7"/>
+      <path d="M23 10h9m-8 43h7"/>
+      <circle cx="44" cy="38" r="15" fill="#188466" stroke="none"/>
+      <path d="m37 38 5 5 9-10" stroke="#fff"/>
+    </g>
+    <g transform="translate(220 8) scale(1)">
+      <path d="M4 48V15q0-5 5-5h15l7 8h22q5 0 5 5v25q0 5-5 5H9q-5 0-5-5Z"/>
+      <path d="M5 26h52"/>
+      <path d="m23 39 6 5 10-11" stroke="#24a882" stroke-width="5"/>
+    </g>
+    <g transform="translate(388 8) scale(1)">
+      <path d="M37 58H14q-5 0-5-5V10q0-5 5-5h31q5 0 5 5v13M18 16h21M18 25h12M18 34h6"/>
+      <circle cx="42" cy="39" r="12" stroke="#24a882" stroke-width="4"/>
+      <path d="m51 48 9 9" stroke="#24a882" stroke-width="5"/>
+    </g>
+    <g transform="translate(556 8) scale(1)">
+      <path d="M6 45V16q0-5 5-5h41q5 0 5 5v29zM2 52h59"/>
+      <path d="M32 20v16m-8-7 8 8 8-8" stroke="#24a882" stroke-width="4.5"/>
+    </g>
+    <g transform="translate(724 8) scale(1)">
+      <path d="M32 4 55 13v15q0 21-23 31Q9 49 9 28V13Z"/>
+      <path d="m21 31 8 8 15-17" stroke="#24a882" stroke-width="5"/>
+    </g>
+  </g>
+  <g fill="currentColor" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="middle">
+    <text x="84" y="94">Authorize Mac</text>
+    <text x="252" y="94">Select files</text>
+    <text x="420" y="94">Review selection</text>
+    <text x="588" y="94">Copy to Mac</text>
+    <text x="756" y="94">Verify files</text>
+  </g>
+</svg>
