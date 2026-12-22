@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="30" viewBox="0 0 316 30" role="img" aria-labelledby="title">
+  <title id="title">macOS 13 or later, USB or local Wi-Fi</title>
+  <rect x=".5" y=".5" width="115" height="29" rx="6" fill="#e5f4ec" stroke="#9ccbb5"/>
+  <rect x="126.5" y=".5" width="72" height="29" rx="6" fill="#edf4ff" stroke="#acc8e7"/>
+  <rect x="209.5" y=".5" width="106" height="29" rx="6" fill="#edf2fa" stroke="#bccae1"/>
+  <g fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#155540" d="M12 18V9h15v9zM10 21h19"/>
+    <path stroke="#215fad" d="M145 23V7m-3 3 3-3 3 3m-3 10-5-4v-3m5 4 5-4v-2m-1-2h2v2h-2z"/>
+    <circle cx="140" cy="12" r="1.5" fill="#215fad"/>
+    <path stroke="#3b5280" d="M220 12q8-8 16 0m-13 3q5-5 10 0m-7 3q2-2 4 0"/>
+    <circle cx="228" cy="21" r="1.2" fill="#3b5280"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="13" font-weight="bold">
+    <text x="36" y="20" fill="#144c39">macOS 13+</text>
+    <text x="159" y="20" fill="#193963">USB</text>
+    <text x="243" y="20" fill="#243962">Local Wi-Fi</text>
+  </g>
+</svg>
