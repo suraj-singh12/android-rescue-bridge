@@ -2,13 +2,18 @@
 
 ## Unreleased
 
-- Replaced the Send to phone dialog with the **Share** workspace beside Files: selection list with folder contents, phone folder browsing, review with names already in use, live progress, results and retry on one page. Install apps is unchanged.
+## 3.1.0
 
-- Completed Send to phone folder selection with a pick list, stopped writes on a verified disconnection and added same-phone retry of unconfirmed items. Added a dismissible result banner, a close control on every Terminal tab and consistent dialog sizing. See the [acceptance record](ACCEPTANCE_69.md).
+- **Share** sends selected files and entire folders from your Mac to an authorized phone. Browse the destination, review names and conflicts, follow progress while using the workspace, and check the results. Existing phone files are never overwritten.
+- Interrupted sends retain confirmed items and support a fresh review of the remaining items after the same verified phone reconnects. Each remaining file restarts from the beginning. Size-only verification is identified when a phone digest is unavailable.
+- **Install apps** installs new standalone APKs and explicitly selected split APK sets. The review identifies packages and versions, and results report Android's response and installation verification. Updates and replacement remain unsupported.
+- Mac ADB supports reviewed push, install and install-multiple operations through the same services as Share and Install apps.
+- Advanced acquisition provides app installer exports, permitted app data and Android exports, device information, bug reports, case verification, comprehensive acquisition and optional screen control, with structured Activity results.
+- Improved local Wi-Fi pairing and connection guidance, transport grouping, rescue history, diagnostics and settings. Removed redundant ownership declarations while preserving Android authorization and operation review.
+- Refined dialog spacing, compact navigation, responsive file lists, dismissible result banners and individual Terminal tab close confirmations. Fixed the race when retrying a send immediately after reconnecting.
+- Fixed a loopback startup race by binding directly to a kernel-assigned port. Extracted launcher checks retain redacted startup diagnostics on failure.
 
-- Added reviewed Send to phone and new-only standalone and split APK installation in the workspace and Mac ADB. Results appear in Activity.
-
-- Added reviewed advanced acquisition, structured Activity results, local case verification and transport-specific Wi-Fi guidance. Removed repeated ownership declarations.
+Existing case records and the compatibility CLI's independent version are retained. The macOS app and portable archive remain unsigned and unnotarized; Python and Android platform-tools are required. See [Installation](INSTALLATION.md), [Send and install](OUTBOUND.md) and the [acceptance record](ACCEPTANCE_69.md) for scope and limitations.
 
 ## 3.0.0
 
