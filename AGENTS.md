@@ -1,5 +1,11 @@
 # Working on Android Rescue Bridge
 
+## Mandatory reading order
+
+Follow the repository instructions below, including any existing reading sequence. Before work, read the [README](README.md), [handoff](docs/HANDOFF.md) and [project state](docs/PROJECT_STATE.md) in order. Then read the [operating procedure](docs/SOP.md) and corresponding [owner guides](user-docs/README.md). Check for nested instructions. Reconcile the handoff with the current branch, working tree, remote main, open PRs and checks. Preserve unrelated edits and private files.
+
+Follow [Local instructions](android-rescue-local/AGENTS.md) or [Remote instructions](android-rescue-remote/AGENTS.md) before entering the corresponding project. Check both for shared changes.
+
 This repository contains two independent authorized-device tools. Keep their responsibilities separate.
 
 | Area | Responsibility | Local instructions |
@@ -35,3 +41,18 @@ bash -n scripts/build_macos_app.sh
 ```
 
 For remote-only syntax changes, use the checks documented by that project. For cross-cutting changes, state exactly which side was not exercised.
+
+## Documentation maintenance after every merge into main
+
+The developer or agent responsible for the merge must complete this review, including for documentation-only merges.
+
+1. Inspect the actual landed `main` commit, its tree and the relevant diff against the previous tip.
+2. Review affected engineering documents and the handoff against that implementation.
+3. Review the corresponding owner guides in `user-docs/`.
+4. Update affected architecture diagrams, system maps, commands, workflows, infrastructure descriptions and project state.
+5. Correct outdated references and broken links. Check command names against the implementation and render changed diagrams.
+6. Distinguish implemented, merged, released, deployed or installed, and verified states. Tie evidence to the revision and environment tested.
+7. Record unresolved work, limitations and the next safe action.
+8. Confirm the documentation review in the completion report before declaring the work complete.
+
+Include foreseeable documentation changes in the original PR. After integration check consistency once more. If a discrepancy remains, make a focused documentation correction through the normal workflow. Leave accurate files alone. Record a clean review in the closeout without creating a follow-up commit just to record the review.
