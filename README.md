@@ -1,5 +1,7 @@
 # <img src="docs/images/rescue.svg" width="30" height="30" align="absmiddle" alt=""> Android Rescue
 
+[Owner guides](user-docs/README.md) · [Handoff](docs/HANDOFF.md) · [Operating procedure](docs/SOP.md) · [Project state](docs/PROJECT_STATE.md)
+
 Recover files from an authorized Android phone to your Mac. Send files and folders back over USB or local Wi-Fi without a cloud account or relay.
 
 ![macOS 13+ · USB · Local Wi-Fi](docs/images/platform.svg)
