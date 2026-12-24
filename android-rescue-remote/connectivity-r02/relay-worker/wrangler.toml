@@ -1,0 +1,26 @@
+# Android Rescue Remote R0.2 relay. Local simulation only in this phase:
+#   npx wrangler dev --local --port 8787 --var TEST_MODE:1
+# No account, login or deployment is needed for local runs.
+name = "arr-relay-r02"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RelayRoom"
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "QuotaSim"
+
+# Workers Free supports only SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom", "QuotaSim"]
+
+[vars]
+TEST_MODE = "0"
+MAX_ROOM_BYTES = "4294967296"
+MAX_ROOM_SECONDS = "3600"
+MAX_MESSAGE_BYTES = "1048576"

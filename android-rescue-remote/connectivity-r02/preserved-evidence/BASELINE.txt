@@ -1,0 +1,5 @@
+repository: suraj-singh12/android-rescue-bridge
+baseline:   origin/dev 7209f44f5d311475224cb8ee5754e470293ce02b
+            (origin/main 29bd131 has an identical tree)
+patch:      0001-Remote-add-isolated-R0.2-connectivity-qualification-.patch (sha256 in SHA256SUMS)
+scope:      android-rescue-remote/connectivity-r02/ only
