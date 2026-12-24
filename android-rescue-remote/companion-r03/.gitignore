@@ -20,3 +20,4 @@ bench/transport/android/*.so
 bench/transport/android/tbench-android-arm64
 android/companion/libs/arrcore-sources.jar
 bench/transport/results/tune/
+relay-worker/.dev.vars

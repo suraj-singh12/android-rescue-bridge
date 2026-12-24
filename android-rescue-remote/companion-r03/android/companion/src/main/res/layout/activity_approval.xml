@@ -66,6 +66,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/gap"
+            android:filterTouchesWhenObscured="true"
             android:text="@string/approval_confirm" />
 
         <LinearLayout
@@ -91,6 +92,7 @@
                 android:layout_marginStart="@dimen/gap"
                 android:layout_weight="1"
                 android:enabled="false"
+                android:filterTouchesWhenObscured="true"
                 android:text="@string/allow" />
         </LinearLayout>
     </LinearLayout>

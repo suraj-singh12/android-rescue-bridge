@@ -1,5 +1,43 @@
 # Cloudflare terms review for relay v0.3
 
+## R0.4 re-check (24 December 2026, 09:24 UTC)
+
+**Conclusion unchanged: deployment stays DISABLED.** Permitted use is not established. Zero-billing behaviour on Workers Free is supported by the official documentation source, but that is not a contractual term.
+
+| What | Result |
+|---|---|
+| cloudflare.com `/terms/`, `/service-specific-terms-developer-platform/`, `/service-specific-terms-application-services/`, `/terms-update/`, `/website-terms/` | `web_fetch`: HTTP 403. `curl` from the sandbox: no connection (000). The live legal text was again not readable. |
+| developers.cloudflare.com pages | HTTP 403 (`web_fetch`) |
+| Official docs source `cloudflare/cloudflare-docs`, branch `production`, commit `2991f688b26724c882b1ab07957539b6069e6ae8` (2026-12-24T04:40:06Z), 7 files fetched from raw.githubusercontent.com | **OK.** The statements below are read from these files. |
+| `remote_web_search` | Snippets only (not verified against the pages) |
+
+**Verified in the docs source.** Paraphrased, with no quote over 30 words:
+
+- **Workers limits** (`workers/platform/limits.mdx`): Workers Free has a daily limit of 100,000 requests that resets at midnight UTC. Beyond it Cloudflare returns Error 1027 ("fail closed" returns the 1027 page). The page also describes optional spending limits; those concern Workers Paid usage charges.
+- **Durable Objects pricing** (`durable-objects/platform/pricing.mdx`):
+  - On the Free plan, exceeding any free-tier limit makes further Durable Object operations fail with an error.
+  - Exceeding the daily row limits prevents SQLite-backed objects from starting until the reset at 00:00 UTC.
+- **Free allowances** (`partials/durable-objects/durable-objects-pricing.mdx`): 13,000 GB-s per day of duration, billed at 128 MB while the object is active and not eligible for hibernation. Incoming WebSocket messages count 20:1 for billing only.
+- **Unchanged from R0.3:** the large-files policy page still anchors the restriction under the CDN Free/Pro/Business terms.
+
+**New secondary signals** (search snippets, unverified; ≤ 30 words each):
+
+| Source | Snippet |
+|---|---|
+| community.cloudflare.com/t/992394 (December 2026, about a personal VPN over Tunnel) | "Using the CDN to provide a VPN/proxy service is expressly prohibited in the Terms of Service." |
+| community.cloudflare.com/t/816217 (July 2025, personal media via Tunnel) | "File distribution is not allowed on any plans other than Enterprise." |
+| github.com/klzgrad/naiveproxy PR #835 (quoting the agreement) | "(j) use the Services to provide a virtual private network or other similar proxy services." Lead-in: "Unless otherwise expressly permitted in writing by Cloudflare". |
+
+**Assessment.**
+
+- **Zero-billing.** A Free account with no payment method fails requests at the limits and does not bill, according to the official docs. The relay governor covers requests, upgrades and rows at 80 %. It does **not** meter Durable Object duration (`docs/SECURITY_REVIEW_R04.md` SR-14). The platform's own cut-off still applies, so this is an availability gap, not a cost risk.
+- **Permitted use.** Not established. If anything the risk has grown: two more secondary sources read the agreement as prohibiting proxy-like use and file distribution outside Enterprise. The opaque, token-gated, two-party relay could fall under "other similar proxy services".
+- **Condition to enable: unchanged** (below). Physical acceptance therefore uses a relay on the helper's own Mac, on the local network only (`docs/PHYSICAL_ACCEPTANCE.md`). That needs no Cloudflare account and involves no Cloudflare service.
+
+Snippets are quoted in fragments of at most 30 words or paraphrased for licensing compliance.
+
+## R0.3 review (historical)
+
 Access date: **2026-12-24** (attempts between 01:58Z and 02:16Z). This is an engineering review, not legal advice. Nothing was deployed and no account was created.
 
 ## Conclusion

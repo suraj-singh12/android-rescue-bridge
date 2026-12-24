@@ -9,8 +9,12 @@ export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$ANDROID_NDK_VERS
 export ANDROID_USER_HOME="${ANDROID_USER_HOME:-$R03_ROOT/.android}"
 export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$R03_ROOT/.gradle}"
 export GOBIN="${GOBIN:-$R03_ROOT/tools/bin}"
-export GOTOOLCHAIN="${GOTOOLCHAIN:-local}"
+# R0.4: core/go.mod requires Go 1.26 ("toolchain go1.26.12"); Go 1.25 is out
+# of support and its standard library had 42 reachable vulnerabilities
+# (docs/SECURITY_REVIEW_R04.md SR-12). "auto" lets an older go download the
+# pinned toolchain; set GOTOOLCHAIN=local with go1.26.12 first on PATH offline.
+export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 export PATH="$GOBIN:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.0.0:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-# gomobile pinned to the last golang.org/x/mobile commit whose go.mod still
-# accepts Go 1.25 (the next commit, b994778, raises the go directive to 1.26.0).
+# gomobile pinned to the R0.3 commit (go.mod accepts Go 1.25 and newer); R0.4
+# builds it with Go 1.26.12 unchanged to keep the bind step identical.
 export GOMOBILE_VERSION="${GOMOBILE_VERSION:-v0.0.0-20260821151724-5c0595f4cdbb}"

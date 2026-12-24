@@ -1,5 +1,7 @@
 # R0.3 test report
 
+> **Historical (R0.3).** R0.4 results: `QUALIFICATION_R04.md`. R0.4 found that the 25/25 relay result below was partly luck: one token test was flaky in 25.6 % of runs (SR-07).
+
 > **Evidence class: SIMULATION and HOST BUILDS.**
 > - **No physical device and no emulator** were used. `/dev/kvm` is absent and `emulator -accel-check` reports "KVM requires a CPU that supports vmx or svm" (`android/docs/ANDROID_TEST_ENV.md`).
 > - Networks are Pion vnet models (RFC 4787 NAT behaviours), a userspace UDP forwarder, and a userspace TCP proxy.

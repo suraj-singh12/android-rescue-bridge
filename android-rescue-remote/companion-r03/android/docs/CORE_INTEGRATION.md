@@ -35,6 +35,8 @@ is aligned to at least 0x4000 and fails if one is not.
 Pinned toolchain: gomobile/gobind `golang.org/x/mobile v0.0.0-20260821151724-5c0595f4cdbb`.
 This is the last commit whose go.mod still accepts Go 1.25. The next commit,
 `b994778`, raised it to `go 1.26.0`, and `@latest` fails with Go 1.25.1.
+R0.4 builds the same commit with Go 1.26.12, which the core now requires
+(SR-12 in `../../docs/SECURITY_REVIEW_R04.md`); the AAR build is reproducible.
 NDK is 27.2.12479018 (r27c).
 
 ## Generated Java API (javap of the AAR, `out/logs/gomobile-java-api.txt`)
@@ -85,15 +87,15 @@ The native libraries are `jni/arm64-v8a/libgojni.so` and `jni/x86_64/libgojni.so
    `Mobile.newSession(...)`, which declares `throws Exception`.
 3. **The contract has no "approval request closed" event.** Nothing says that request N
    timed out. The app closes the approval dialog and notification when any of these happens:
-   - a `state` event arrives after the request (`waiting` means it was denied or timed out;
-     `connected` or `transferring` means it was approved),
+   - `{"type":"approval_closed","request_id":N}` arrives (the core timed the request out),
+   - a `state` event with `connected` arrives (the request was approved),
    - `ended` arrives,
    - the owner answers.
 
-   Please emit `{"type":"state","state":"waiting",...}` when a request times out (the stub
-   does this). Do not emit unrelated `state` events while a request is pending, because they
-   would close the dialog. The app also accepts an optional
-   `{"type":"approval_closed","request_id":N}` event if you prefer to add one.
+   **R0.4 (SR-02):** `waiting` and `transferring` no longer close the dialog. The real core
+   emits them when unrelated connections end, for example the losing side of the
+   direct/relay race, and that used to remove a prompt the owner was still reading. The
+   real core and the stub both emit `approval_closed` on timeout.
 4. **Concurrent requests.** The app shows only the newest request. When a new one arrives,
    it calls `Deny(oldID)` on the older one first. `Approve` and `Deny` with stale or unknown
    ids must be ignored silently.

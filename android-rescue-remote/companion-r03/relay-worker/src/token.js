@@ -29,6 +29,12 @@ export function b64urlDecode(s) {
   }
 }
 
+export function b64urlEncode(bytes) {
+  let bin = "";
+  for (const x of bytes) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 // Returns raw key bytes, or null if RELAY_KEY is absent or too short.
 export function relayKeyBytes(env) {
   const k = b64urlDecode((env.RELAY_KEY ?? "").trim());
@@ -56,6 +62,9 @@ export async function verifyToken(env, route, tok, nowS) {
     if (tok.length !== TOKEN_CHARS) return { ok: false, reason: "malformed" };
     const b = b64urlDecode(tok);
     if (!b || b.length !== 40) return { ok: false, reason: "malformed" };
+    // Canonical encoding only: the last character carries 4 unused bits, so
+    // without this check 16 different strings decode to the same token.
+    if (b64urlEncode(b) !== tok) return { ok: false, reason: "malformed" };
     const exp = new DataView(b.buffer, b.byteOffset, 8).getBigUint64(0, false);
     if (exp <= BigInt(nowS)) return { ok: false, reason: "expired" };
     if (exp > BigInt(nowS + TOKEN_MAX_TTL_S)) return { ok: false, reason: "too_far_future" };

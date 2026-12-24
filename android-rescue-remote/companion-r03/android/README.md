@@ -59,8 +59,8 @@ android-all jars into `$GRADLE_USER_HOME/robolectric-m2` (set via `maven.repo.lo
 
 Outputs:
 
-- `out/apk/arr-companion-0.3.0-proto-release-TESTKEY.apk`, R8-minified and signed with the test key (v3 scheme).
-- `out/apk/arr-companion-0.3.0-proto-debug.apk`, with applicationId `com.androidrescue.remote.companion.debug`.
+- `out/apk/arr-companion-<versionName>-release-TESTKEY.apk` (R0.4: `0.4.0-proto`), R8-minified and signed with the test key (v3 scheme).
+- `out/apk/arr-companion-<versionName>-debug.apk`, with applicationId `com.androidrescue.remote.companion.debug`. This is the APK used for physical acceptance before a relay is deployed.
 - `out/apk/SHA256SUMS` and `out/apk-verification.txt` (apksigner, badging, zipalign, native libs).
 - `out/reports/tests/` (HTML and XML), `out/reports/lint/`, `out/reports/manifest-policy/`, `out/reports/r8-mapping-release.txt`.
 - `out/logs/`, which holds every build, test and check log, including `emulator-accel-check.log`.

@@ -21,7 +21,7 @@ Android Companion (Java UI + Go core AAR)                       Desktop test cli
 | Recovery protocol | `core/internal/proto`, `phone`, `desktop` | Closed op set: hello, list, get (offset resume), ping. Runs over any authenticated byte stream. |
 | Session security | `core/internal/secure` | Ephemeral Ed25519 identities; phone key pinned from the invite; SAS from the TLS 1.3 exporter; desktop bound after approval |
 | Secure channel | relay: TLS 1.3 over the relay stream; direct: QUIC's TLS 1.3 with the same identities (`secure.Channel`) | Same pin checks and SAS derivation on both paths; no double encryption on the direct path |
-| Paths | `core/internal/transport`, `core/internal/icequic` | Race direct against relay; 1.5 s grace; sticky relay after a direct failure; up to 4 QUIC lanes per ICE pair |
+| Paths | `core/internal/transport`, `core/internal/icequic` | Race direct against relay; 1.5 s grace; sticky relay after a direct failure; up to 4 QUIC lanes per ICE pair, capped on the phone (R0.4) |
 | Platform bridge | `core/mobile` (gomobile) ↔ `android/companion` (Java) | Contract `spec/mobile_api.go`; SAF reads arrive as detached read-only file descriptors |
 
 ## Session lifecycle
@@ -32,7 +32,7 @@ Android Companion (Java UI + Go core AAR)                       Desktop test cli
    - It answers ICE offers arriving through signaling.
    - With no relay URL there is no signaling channel and the phone is not reachable over the internet. Manual signaling is a roadmap item.
 3. **Connect.** The desktop races direct ICE+QUIC against the relay. It requires the phone's QUIC/TLS key to equal the invite pin.
-4. **Approve.** The desktop proves the invite secret. The phone shows the desktop name, key and 6-digit code. The owner must tick "the helper read me this same code" before Allow is enabled. Denial or a 2-minute timeout ends the session.
+4. **Approve.** The desktop proves the invite secret and shows the helper the 6-digit code (R0.4). The phone shows the sanitised desktop name, key and code. The owner must tick "the helper read me this same code" before Allow is enabled. Denial or a 2-minute timeout ends the session.
 5. **Recover.**
    - The desktop can only list and get files inside approved scopes.
    - Multi-file recovery on the direct path uses up to 4 lanes; the relay path uses 1.
@@ -73,7 +73,7 @@ The design and details are in `relay-worker/docs/RELAY.md` and `RELAY_PROTOCOL.m
 
 | Item | Value |
 |---|---|
-| Package | `com.androidrescue.remote.companion`, version 0.3.0-proto |
+| Package | `com.androidrescue.remote.companion`, version 0.4.0-proto (R0.4) |
 | SDK levels | minSdk 31, targetSdk/compileSdk 36. minSdk 31 was chosen for `SSLEngines.exportKeyingMaterial`. The Go core no longer needs it, so it could be lowered to 29 after device tests. |
 | Permissions | INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS. No storage permissions, no boot receiver (enforced by a Gradle manifest-policy check). |
 | Native code | `libgojni.so` for arm64-v8a and x86_64, 16 KB-page aligned |

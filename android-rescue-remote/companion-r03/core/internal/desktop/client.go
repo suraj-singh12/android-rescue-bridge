@@ -46,6 +46,11 @@ type Config struct {
 	PingInterval    time.Duration
 	ReconnectWindow time.Duration // give up after this long without a working connection
 	Logf            func(format string, args ...any)
+	// OnSAS, if set, receives the 6-digit code of a connection that still
+	// needs the owner's approval, as soon as the TLS handshake completes and
+	// before the client waits for the owner. The helper reads it to the
+	// owner, who must see the same code on the phone before allowing.
+	OnSAS func(sas string)
 }
 
 type frame struct {
@@ -68,10 +73,11 @@ type Client struct {
 	SAS     string
 	Scopes  []string
 
-	mu    sync.Mutex
-	paths []PathInfo
-	live  net.Conn
-	raw   net.Conn // path connection under the watchdog (lane opener)
+	mu       sync.Mutex
+	paths    []PathInfo
+	live     net.Conn
+	raw      net.Conn // path connection under the watchdog (lane opener)
+	approved bool     // the owner approved this desktop key (no further prompts)
 }
 
 // New creates a client with an ephemeral desktop key.
@@ -164,6 +170,13 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.SAS = sas
 		pc = proto.NewConn(tc)
 	}
+	c.mu.Lock()
+	needsApproval := !c.approved
+	c.mu.Unlock()
+	if needsApproval && c.cfg.OnSAS != nil {
+		// Shown before waiting: the owner compares this code with the phone's.
+		c.cfg.OnSAS(c.SAS)
+	}
 	if err := pc.WriteJSON(proto.THello, proto.Hello{Version: 1, Secret: c.cfg.Invite.Secret[:], Name: c.cfg.Name}); err != nil {
 		_ = wd.Close()
 		return err
@@ -191,6 +204,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	go c.pinger(pc, c.stopPin)
 	c.mu.Lock()
 	c.paths = append(c.paths, info)
+	c.approved = true
 	c.mu.Unlock()
 	c.cfg.Logf("desktop: connected via %s (%s), SAS %s", info.Kind, info.Detail, c.SAS)
 	return nil
@@ -359,6 +373,9 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 	if err != nil {
 		return res, err
 	}
+	if err := safeScope(scope); err != nil {
+		return res, err
+	}
 	partDir := filepath.Join(destDir, ".arr-partial")
 	if err := os.MkdirAll(partDir, 0o700); err != nil {
 		return res, err
@@ -514,7 +531,9 @@ func (c *Client) receive(ctx context.Context, out *os.File, h hash.Hash, offset 
 				return false, errors.New("malformed end")
 			}
 			sum := hex.EncodeToString(h.Sum(nil))
-			if end.Size != offset || end.SHA256 != sum {
+			// The file must be complete: exactly the size announced in
+			// GetStart, not merely self-consistent with the End frame.
+			if end.Size != offset || offset != gs.Size || end.SHA256 != sum {
 				_ = out.Close()
 				q := partPath + ".quarantine"
 				_ = os.Rename(partPath, q)
@@ -547,6 +566,18 @@ func safeRel(p string) (string, error) {
 		return "", errors.New("invalid path")
 	}
 	return c, nil
+}
+
+// safeScope accepts a scope only as one plain path component, so a scope
+// name (typed by the helper or taken from the phone's HelloOK) can never
+// place files outside destDir or inside the partial-download directory
+// (compared case-insensitively: macOS volumes usually ignore case).
+func safeScope(s string) error {
+	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, "/\\\x00") ||
+		strings.HasPrefix(strings.ToLower(s), ".arr-partial") || filepath.Base(s) != s {
+		return errors.New("invalid scope name")
+	}
+	return nil
 }
 
 // promoteNoClobber publishes the verified part file at want, or at
@@ -633,9 +664,10 @@ var ErrNoLanes = errors.New("current path does not support parallel lanes")
 // prompt is shown. Lanes add independent congestion controllers, which
 // is what helps on randomly lossy links.
 func (c *Client) NewLane(ctx context.Context) (*Client, error) {
-	sub := &Client{cfg: c.cfg, id: c.id}
+	sub := &Client{cfg: c.cfg, id: c.id, approved: true}
 	sub.cfg.ReconnectWindow = 5 * time.Second
 	sub.cfg.Logf = func(string, ...any) {}
+	sub.cfg.OnSAS = nil
 	sub.cfg.Dial = func(ctx context.Context) (net.Conn, PathInfo, error) {
 		c.mu.Lock()
 		raw, path := c.raw, c.Path

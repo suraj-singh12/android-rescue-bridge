@@ -1,5 +1,7 @@
 # Android test environment: what ran and what did not (R0.3 Companion shell)
 
+> **R0.4:** same host limits (no device, no KVM). The core is built with Go 1.26.12. Unit tests are 46 per variant; lint is clean. Results and the APK hashes are in `../../docs/QUALIFICATION_R04.md`. The tables below are R0.3's.
+
 Host: Linux x86_64 sandbox, "Intel CPU | Inside a VM", no `/dev/kvm`, no vmx/svm
 CPU flags, 30 GB RAM, no physical device attached. Captured 2026-12-24.
 

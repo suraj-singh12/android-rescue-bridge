@@ -1,11 +1,11 @@
-# Roadmap after the R0.3 prototype gate
+# Roadmap after the R0.4 security review
 
-The gates are carried over from R0.2. They are owner decisions and were not attempted.
+The gates are carried over from R0.2. They are owner decisions. R0.4 (`SECURITY_REVIEW_R04.md`) prepared G1 and re-checked G2; it attempted none of them.
 
 | Gate | Status |
 |---|---|
-| G1 Physical acceptance (`PHYSICAL_ACCEPTANCE.md`) | Open |
-| G2 Cloudflare terms permit the scoped encrypted relay | Open. The official pages returned HTTP 403 here (`relay-worker/docs/TERMS_REVIEW.md`). |
+| G1 Physical acceptance (`PHYSICAL_ACCEPTANCE.md`) | **Open: ready to run.** One script on an Apple-silicon Mac, about 45 minutes, LAN relay on the Mac, no deployment. |
+| G2 Cloudflare terms permit the scoped encrypted relay | Open. The official pages returned HTTP 403 again in R0.4. Zero-billing behaviour on Free is documented; permitted use is not (`relay-worker/docs/TERMS_REVIEW.md`). |
 | G3 A free Cloudflare account with no card, created by the relay operator | Open |
 | G4 Real-platform quota, memory and error behaviour | Open, after G2 and G3 |
 
@@ -13,12 +13,15 @@ The gates are carried over from R0.2. They are owner decisions and were not atte
 
 | # | Item | Why |
 |---|---|---|
-| R-1 | Run the physical acceptance procedure; fix what it finds | Converts simulation evidence into physical evidence |
+| R-1 | Run the R0.4 physical acceptance (`acceptance/accept-mac.sh`); fix what it finds | Converts simulation evidence into physical evidence |
 | R-2 | Manual (copy-paste or QR) signaling in the app when no relay is configured | Restores direct connections without any relay; the core already has a pipe signaler |
 | R-3 | Enable UDP6 candidates and measure direct success on mobile carriers | Likely raises the direct share on IPv6-capable networks |
 | R-4 | Lower minSdk to 29 if R-1 shows no issue | Wider device coverage |
 | R-5 | Higher QUIC idle and ICE failed timeouts (for example 30 s) | Survive 20 s blackouts without resuming; app-level resume already covers this |
-| R-6 | Per-session lane cap and resource limits on the phone | Bounds a misbehaving approved desktop |
+| R-6 | ~~Per-session lane cap~~ (done in R0.4, SR-03); receiver-side relay window enforcement (SR-15) | Bounds a misbehaving desktop or relay |
+| R-6b | Governor meters Durable Object duration (SR-14); required before G3 | Keeps the relay below every Free-plan limit, not only requests and rows |
+| R-6c | Desktop stops remaining items after a fatal `revoked`/`expired` (SR-19) | Fewer refused reconnects |
+| R-6d | Move to Go 1.27 before Go 1.26 support ends (when Go 1.28 is released); revisit quic-go and gomobile pins then | Stays on a supported toolchain (SR-12) |
 | R-7 | App UI: per-file progress, recovered-file list, accessibility review, translations | Product polish |
 | R-8 | Desktop app (GUI) on the Go core; notarised macOS build (needs an Apple developer account, owner decision) | Helper usability |
 | R-9 | After G2–G4: helper-operated relay deployment guide with `wrangler secret put RELAY_KEY` | Zero-cost relay per helper |

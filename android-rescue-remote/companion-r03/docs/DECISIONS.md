@@ -1,4 +1,4 @@
-# Decision records — R0.3
+# Decision records — R0.3 and R0.4
 
 These continue R0.2's D-01…D-22 (`connectivity-r02/docs/DECISIONS.md`). R0.2 decisions stand unless superseded here.
 
@@ -18,3 +18,8 @@ These continue R0.2's D-01…D-22 (`connectivity-r02/docs/DECISIONS.md`). R0.2 d
 | D-34 | **Relay deployment disabled** (fail-closed guard) | Accepted, owner gate | Official terms could not be read (HTTP 403); permitted use is unconfirmed |
 | D-35 | **Desktop test client in Go**, cross-compiled for macOS arm64/amd64 | Accepted | Same core as the phone; no cgo; never run on a Mac here |
 | D-36 | **Test-signed release APK with a public test key** | Accepted (prototype only) | Installable for acceptance tests. Must never be distributed. |
+| D-37 | **R0.4: keep ICE + QUIC.** No review finding is a transport defect. | Accepted | `SECURITY_REVIEW_R04.md` |
+| D-38 | **R0.4: supported Go toolchain pinned** (`go 1.26.0`, `toolchain go1.26.12`); vulnerable `x/net` and `x/crypto` upgraded; other modules unchanged | Accepted | Go 1.25.1 was out of support, with 42 standard-library vulnerabilities affecting the code (SR-12). Changes kept minimal: quic-go, pion and gomobile are unchanged and have no known vulnerabilities. |
+| D-39 | **R0.4: the helper's client shows the code before the owner decides** (`desktop.Config.OnSAS`) | Accepted | The approval ritual depends on it (SR-01) |
+| D-40 | **R0.4: phone lane cap 3 + 1**; desktop scope names are one plain path component; relay accepts canonical tokens only | Accepted | SR-03, SR-05, SR-07 |
+| D-41 | **R0.4: physical acceptance uses the debug APK and a relay on the helper's Mac, LAN only.** The release TEST-key APK waits for G2/G3. | Accepted (prototype only) | Release builds accept only `wss://`; deploying a relay needs G2 and G3. The local relay needs no account and involves no Cloudflare service. |

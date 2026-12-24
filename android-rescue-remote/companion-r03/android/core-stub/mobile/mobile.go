@@ -13,7 +13,7 @@
 //     FileSource.ListJSON, opens the first file via OpenFd, reads and closes it
 //     and reports bytes_served. Deny -> state ended/denied.
 //     Unanswered for approval_timeout_seconds (default 60) -> denied, a log
-//     event and state waiting again.
+//     event, approval_closed (R0.4) and state waiting again.
 //   - TTL expiry -> state ended/expired. Stop() -> state ended/revoked.
 package mobile
 
@@ -196,6 +196,7 @@ func (st *stub) fakeRequest() {
 		st.mu.Unlock()
 		if ok && active {
 			st.log("approval request %d timed out (denied)", id)
+			st.emit(map[string]any{"type": "approval_closed", "request_id": id, "reason": "timeout"})
 			st.emitState("waiting", "", "")
 		}
 	})

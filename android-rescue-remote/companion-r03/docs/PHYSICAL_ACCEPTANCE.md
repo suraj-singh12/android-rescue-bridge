@@ -1,36 +1,68 @@
-# Minimal physical acceptance procedure (R0.3 prototype gate)
+# Physical acceptance — R0.4 (gate G1)
 
-This is the smallest set of checks that turns the simulation evidence into physical evidence. Record every result as **physical**, kept separate from simulation results. Use synthetic files only: copy the set from `core/internal/synth` or any non-personal test photos.
+**Status: pending.** Nothing here has run on a phone or a Mac yet. All R0.4 results so far come from host tests and simulation (`QUALIFICATION_R04.md`).
+
+One script on the Mac runs the whole check. You answer a few yes/no questions about what the phone shows. It takes about 45 minutes, mostly waiting. Everything stays on your Wi-Fi: nothing is deployed, no account is created and nothing costs money. Only synthetic files are used.
 
 ## Needs
 
-- **Phones:** one Android 12+ phone (arm64), ideally a second one on Android 15/16. Install by sideloading `arr-companion-0.3.0-proto-release-TESTKEY.apk`. This is a public test key: uninstall afterwards and never distribute it.
-- **Computers:** one Mac (Apple Silicon or Intel) with `arr-desktop-darwin-arm64` or `-amd64`. A Linux PC is also fine.
-- **Networks:** home Wi-Fi, the phone's mobile data, and one other network for the desktop (for example a phone hotspot).
-- **Relay.** Two options; record which one was used.
-  - **Before gate G2 (no deployment):** run the relay on the helper's computer on the same Wi-Fi, and use the **debug APK**. Debug builds accept `ws://` to a private LAN IPv4 address; release builds never do.
-    - Start the relay from `relay-worker/`: `npx wrangler dev --local --ip 0.0.0.0 --port 8787 --var RELAY_ENABLED:1 --var RELAY_KEY:<key>`.
-    - In the app, set the relay URL to `ws://<computer-LAN-IP>:8787`.
-    - Run the desktop with `ARR_RELAY_KEY=<key>`.
-    - This covers A1–A3 and A7–A10. A4–A6 need the internet.
-  - **After G2 and G3:** the helper deploys the relay to their own free account (`wrangler secret put RELAY_KEY`, `RELAY_ENABLED=1`), and the app uses the `wss://…workers.dev` URL.
+- **Phone:** an Android 12 or newer phone with **USB debugging** allowed for this Mac. This is the same setup Android Rescue Local uses.
+- **Mac:** an Apple-silicon Mac on **the same Wi-Fi** as the phone. Guest networks that isolate devices do not work. The Mac needs:
+  - `adb` (Android Platform-Tools), as for Android Rescue Local;
+  - **Node.js 20 or newer** (free, from nodejs.org). It runs the local relay.
+- **Internet**, once, for `npm ci` (about 1–2 minutes the first time). Nothing else is downloaded.
+- **About 2 GB** free on the Mac and **600 MB** free on the phone.
+- A way to send a line of text from the phone to the Mac, for example email to yourself or any messaging app.
 
-## Procedure (about 60 minutes)
+## Run
 
-| # | Check | Pass criterion |
+1. Extract the delivery ZIP. Open Terminal in the `acceptance` folder.
+2. Connect the phone by USB, unlock it and allow USB debugging if asked.
+3. Run:
+
+   ```bash
+   ./accept-mac.sh
+   ```
+
+4. Follow the prompts. The script:
+   - checks the delivery checksums;
+   - installs the TEST app `arr-companion-0.4.0-proto-debug.apk` over USB;
+   - copies 22 synthetic files, including a 512 MiB one, to `/sdcard/ARR-Test`;
+   - starts a relay on the Mac for your Wi-Fi only;
+   - prints the **relay URL** to type into the app.
+
+   Each session starts with **Start sharing** on the phone. Each session has a new invite: tap **Share…** or **Copy**, send it to the Mac and copy it there. The script reads it from the clipboard.
+5. At the end, let the script uninstall the TEST app. It writes `~/arr-r04-acceptance/results.md` and an evidence ZIP that contains no invite, key or token.
+
+If macOS asks whether `node` or `workerd` may accept incoming network connections, click **Allow**. Without it the phone cannot reach the relay.
+
+## What is checked
+
+| # | Check | How it passes |
 |---|---|---|
-| A1 | Install, open, add two folders, choose 15 min, Start | A notification with countdown and Stop appears. No storage permission prompt. |
-| A2 | Desktop: `arr-desktop --invite-file invite.txt --list DCIM: --out ~/arr-test` (invite shared through a messaging app) | The phone shows the approval screen. Allow stays disabled until the code-match box is ticked. The codes on phone and desktop are identical. |
-| A3 | Recover 20 photos and one file of at least 500 MB with `--get` (several) | Every file reports `verified=true`. A second run saves "name (1)". Existing desktop files are untouched. |
-| A4 | Phone on mobile data, desktop on another network | Connects. Record `path` (p2p/relay), connect time, MiB/s, phone CPU% and battery drop for the 500 MB file. |
-| A5 | During a large transfer, switch the phone between Wi-Fi and mobile data twice | The transfer resumes and verifies. Resume time ≤ 3 s after the new network is up. |
-| A6 | Screen off for 5 minutes during a transfer | The transfer continues or resumes, and the notification stays visible. |
-| A7 | Tap Stop in the notification mid-transfer | The desktop reports `revoked` within 1 s. No partial file is published. The service is gone. |
-| A8 | Let a session expire (15 min) | The session ends by itself and the desktop is refused afterwards. |
-| A9 | Second computer uses the same invite after approval | Refused; no second prompt |
-| A10 | Reboot the phone after a session | No service starts and nothing is shared. The folders must be picked again. |
-| A11 | Mac: run the unsigned binary | Record the Gatekeeper behaviour and the steps needed (`xattr -d com.apple.quarantine`). |
+| A1 | Start sharing | A notification with a countdown and Stop appears. There is no storage or photo permission request. You answer. |
+| A2 | Approval | The phone shows the same 6-digit code that the Mac prints in a box. Allow stays disabled until you tick the box. You answer. |
+| A3 | Recovery | 23 files, including 512 MiB, are verified by SHA-256 against the phone. A file that already exists on the Mac is unchanged, and the duplicate is saved as `name (1)`. Checked by the script. |
+| A9 | Second computer | A new key using the same invite is refused, and the phone shows no second request. The script checks the refusal and you answer about the phone. |
+| A7 | Stop during a transfer (relay path) | When the script says NOW, tap Stop sharing. The Mac reports `revoked`, no partial file is published and the notification disappears. Checked by the script and you. |
+| A6 | Screen off | The Mac stays connected for 5 minutes with the screen off, then copies 512 MiB. Checked by the script. |
+| A5-LAN | Wi-Fi off and on during a transfer | The transfer resumes and verifies. The script records reconnect times. |
+| A8 | Expiry | The 15-minute session ends without Stop and the Mac is refused afterwards. Checked by you and the script. |
+| A10 | Reboot | After `adb reboot` no Companion service runs, and the app is idle with no folders. Checked by the script and you. |
+| A11 | Mac runs the unsigned client | The script records whether macOS had quarantined the binary. It removes the quarantine after the checksum check. The binary is ad-hoc signed for arm64. |
 
-## Exit criteria
+## Not covered before gates G2 and G3
 
-All of A1–A3 and A7–A10 must pass. A4–A6 must pass on at least one phone, with the numbers recorded. Any failure goes into `TEST_REPORT.md` as physical evidence together with logs: `adb logcat` is allowed only for the tester's own diagnostics, with no remote ADB.
+These checks need a relay on the internet. That waits for the Cloudflare terms decision (`../relay-worker/docs/TERMS_REVIEW.md`) and a free account with no card:
+
+- phone on mobile data with the Mac on another network (path, speed, battery; R0.3 A4);
+- Wi-Fi to mobile-data handover (R0.3 A5);
+- a second phone on Android 15 or 16.
+
+## If a check fails
+
+Keep `results.md` and the evidence ZIP and record the failure in `QUALIFICATION_R04.md` as **physical** evidence. `adb logcat` is allowed for your own diagnosis; do not attach logs that contain personal data. Never distribute the TEST APK: its signing key is public.
+
+## Developer rehearsal
+
+`acceptance/rehearse-host.sh` runs the same session commands and checks with the simulated phone `arr-phone` in place of the app. It is a **simulation**: on 24 December 2026 every scripted check passed on Linux (`QUALIFICATION_R04.md`). It cannot answer the questions about what the phone shows.

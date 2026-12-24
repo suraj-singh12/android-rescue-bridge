@@ -153,9 +153,10 @@ func classifyHTTP(status int, hdr http.Header, body []byte) error {
 
 func dialWS(ctx context.Context, cfg RelayConfig, kind, route, role string) (*websocket.Conn, error) {
 	u := strings.TrimRight(cfg.BaseURL, "/") + "/v1/" + kind + "/" + route + "?role=" + role
+	tok := ""
 	if role == "desktop" && cfg.Token != nil {
-		if t := cfg.Token(route); t != "" {
-			u += "&tok=" + t
+		if tok = cfg.Token(route); tok != "" {
+			u += "&tok=" + tok
 		}
 	}
 	ws, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: cfg.HTTPClient})
@@ -164,10 +165,20 @@ func dialWS(ctx context.Context, cfg RelayConfig, kind, route, role string) (*we
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			return nil, classifyHTTP(resp.StatusCode, resp.Header, body)
 		}
-		return nil, fmt.Errorf("%w: %v", ErrRelayUnavailable, err)
+		// Dial errors quote the request URL; never let the admission
+		// token reach logs or result reports.
+		return nil, fmt.Errorf("%w: %s", ErrRelayUnavailable, redact(err.Error(), tok))
 	}
 	ws.SetReadLimit(int64(cfg.MsgSize) + 4096)
 	return ws, nil
+}
+
+// redact removes an admission token from an error message.
+func redact(msg, tok string) string {
+	if tok == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, tok, "REDACTED")
 }
 
 func waitPaired(ctx context.Context, ws *websocket.Conn, wait time.Duration) error {

@@ -56,6 +56,9 @@ public class ApprovalActivityTest {
         Button allow = a.findViewById(R.id.allow);
         Button deny = a.findViewById(R.id.deny);
         CheckBox confirm = a.findViewById(R.id.confirm);
+        // R0.4 SR-11: taps through another app's overlay are ignored.
+        assertTrue(allow.getFilterTouchesWhenObscured());
+        assertTrue(confirm.getFilterTouchesWhenObscured());
         assertFalse(allow.isEnabled());
         assertTrue(deny.isEnabled());
 
@@ -91,10 +94,26 @@ public class ApprovalActivityTest {
     public void dismissedWhenCoreTimesOut() {
         ApprovalActivity a = Robolectric.buildActivity(ApprovalActivity.class).setup().get();
         assertFalse(a.isFinishing());
-        core.listener.onEvent("{\"type\":\"state\",\"state\":\"waiting\",\"path\":\"\",\"reason\":\"\"}");
+        // The core reports an unanswered request with approval_closed.
+        core.listener.onEvent("{\"type\":\"approval_closed\",\"request_id\":7,\"reason\":\"timeout\"}");
         shadowOf(Looper.getMainLooper()).idle();
         assertTrue(a.isFinishing());
         assertTrue(core.session.approved.isEmpty());
+    }
+
+    /** R0.4 SR-02: an unrelated connection ending ("waiting") must not remove the prompt. */
+    @Test
+    public void staysOpenWhenAnotherConnectionReturnsToWaiting() {
+        ApprovalActivity a = Robolectric.buildActivity(ApprovalActivity.class).setup().get();
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"waiting\",\"path\":\"p2p\",\"reason\":\"\"}");
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"transferring\",\"path\":\"relay\",\"reason\":\"\"}");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(a.isFinishing());
+        CheckBox confirm = a.findViewById(R.id.confirm);
+        confirm.setChecked(true);
+        ((Button) a.findViewById(R.id.allow)).performClick();
+        assertEquals(1, core.session.approved.size());
+        assertEquals(7L, (long) core.session.approved.get(0));
     }
 
     @Test
@@ -107,7 +126,7 @@ public class ApprovalActivityTest {
 
     @Test
     public void finishesImmediatelyWithoutPendingRequest() {
-        core.listener.onEvent("{\"type\":\"state\",\"state\":\"waiting\",\"path\":\"\",\"reason\":\"\"}");
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"connected\",\"path\":\"\",\"reason\":\"\"}");
         shadowOf(Looper.getMainLooper()).idle();
         ApprovalActivity a = Robolectric.buildActivity(ApprovalActivity.class).setup().get();
         assertTrue(a.isFinishing());

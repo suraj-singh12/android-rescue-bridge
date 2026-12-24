@@ -11,6 +11,9 @@ const KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"; // bytes 0x00..0x1f (
 const OTHER_KEY = "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA"; // bytes 0x1f..0x00
 const K = keyFromB64url(KEY);
 const nowS = () => Math.floor(Date.now() / 1000);
+// Same 2 data bits as c, but non-zero padding bits: decodes to the same bytes.
+const B64U = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const nonCanonical = (c) => B64U[(B64U.indexOf(c) & 0x30) | 1];
 
 // Worked example from docs/RELAY_PROTOCOL.md.
 const EX = { route: "r03ExampleRoute_abc123XYZ", exp: 1798761600 };
@@ -39,6 +42,8 @@ rtest(S, "token format: worked example and JS reference interop", async (d) => {
   const env = { RELAY_KEY: KEY };
   assert.deepEqual(await verifyToken(env, EX.route, tok, EX.exp - 3600), { ok: true, exp: EX.exp });
   assert.equal((await verifyToken(env, EX.route, tok, EX.exp)).reason, "expired");
+  // R0.4 SR-07: only the canonical encoding is accepted.
+  assert.equal((await verifyToken(env, EX.route, tok.slice(0, 53) + nonCanonical(tok[53]), EX.exp - 3600)).reason, "malformed");
   assert.equal((await verifyToken(env, EX.route, tok, EX.exp - 86401)).reason, "too_far_future");
   assert.equal((await verifyToken(env, EX.route + "x", tok, EX.exp - 3600)).reason, "bad_mac");
   assert.equal((await verifyToken({ RELAY_KEY: OTHER_KEY }, EX.route, tok, EX.exp - 3600)).reason, "bad_mac");
@@ -63,7 +68,11 @@ rtest(S, "token: valid / wrong key / wrong route / expired / too far / missing /
     truncated: { tok: valid.slice(0, 53), want: 403, reason: "malformed" },
     padded: { tok: valid + "==", want: 403, reason: "malformed" },
     bad_chars: { tok: valid.slice(0, 50) + "+/+/", want: 403, reason: "malformed" },
-    flipped_mac_bit: { tok: valid.slice(0, 53) + (valid[53] === "A" ? "B" : "A"), want: 403, reason: "bad_mac" },
+    // Index 30 lies inside the MAC and carries 6 data bits, so any other
+    // character changes the decoded MAC (R0.3 flipped the last character,
+    // whose low 4 bits are padding: the test passed only by chance).
+    flipped_mac_bit: { tok: valid.slice(0, 30) + (valid[30] === "A" ? "B" : "A") + valid.slice(31), want: 403, reason: "bad_mac" },
+    non_canonical_last_char: { tok: valid.slice(0, 53) + nonCanonical(valid[53]), want: 403, reason: "malformed" },
     exp_tampered: { tok: Buffer.concat([Buffer.from([0, 0, 0, 0]), Buffer.from(valid, "base64url").subarray(4, 7), Buffer.from([1]), Buffer.from(valid, "base64url").subarray(8)]).toString("base64url"), want: 403 },
   };
   d.cases = {};

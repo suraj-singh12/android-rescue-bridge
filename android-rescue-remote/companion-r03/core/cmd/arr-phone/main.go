@@ -119,6 +119,15 @@ func main() {
 			}
 		}}
 	go lst.Run(ctx)
+	if sig := stopSignals(); len(sig) > 0 {
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, sig...)
+		go func() {
+			<-stop
+			logf("phone: owner tapped Stop sharing (signal)")
+			agent.Revoke()
+		}()
+	}
 	if *revokeAfter > 0 {
 		time.AfterFunc(*revokeAfter, func() { logf("phone: owner tapped Stop sharing"); agent.Revoke() })
 	}

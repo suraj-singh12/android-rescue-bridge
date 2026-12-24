@@ -42,6 +42,7 @@ tok      = base64url_nopad( exp_be64 || mac )             (40 bytes -> exactly 5
 
 - Alphabet: RFC 4648 §5 (`A–Z a–z 0–9 - _`), **no `=` padding**.
 - The relay rejects any `tok` that is not exactly 54 characters of that alphabet.
+- **Canonical encoding only (R0.4).** The last character carries 4 unused bits, which must be zero; otherwise the relay answers `malformed`. Go's `base64.RawURLEncoding` and Node's `base64url` both produce canonical output.
 - `route` is the exact path segment, which is case-sensitive.
 - **Validity:** the relay requires `now < exp <= now + 86400`. Expired tokens and tokens more than 24 h ahead are refused. Allow for clock skew by minting `exp = now + TTL` with TTL well under 24 h, for example the session TTL.
 - **Key:** `RELAY_KEY` is the base64url encoding (padding optional) of at least 32 random bytes, for example `node scripts/mint-token.mjs --gen-key`.

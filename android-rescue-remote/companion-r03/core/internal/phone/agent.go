@@ -32,6 +32,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/netutil"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/proto"
@@ -398,10 +400,7 @@ func (a *Agent) approve(ctx context.Context, fp secure.Fingerprint, hello proto.
 	if err != nil {
 		return err
 	}
-	name := hello.Name
-	if len(name) > 64 {
-		name = name[:64]
-	}
+	name := DisplayName(hello.Name)
 	a.Stats.Prompts.Add(1)
 	actx, cancel := context.WithTimeout(ctx, a.cfg.ApprovalTimeout)
 	ok := a.cfg.Approver(actx, ApprovalRequest{DesktopName: name, DesktopKey: fp.Short(), SAS: sas,
@@ -423,6 +422,52 @@ func (a *Agent) approve(ctx context.Context, fp secure.Fingerprint, hello proto.
 	a.approved = &f
 	a.cfg.Logf("phone: owner approved desktop %q key %s", name, fp.Short())
 	return nil
+}
+
+// MaxNameRunes bounds the desktop name shown in the approval prompt.
+const MaxNameRunes = 40
+
+// invisibleFiller lists printable code points that render as blank (Hangul
+// fillers, Braille blank, Mongolian vowel separator, Khmer inherent vowels);
+// they are treated as whitespace so a name cannot look empty or padded.
+var invisibleFiller = map[rune]bool{0x115F: true, 0x1160: true, 0x3164: true, 0xFFA0: true,
+	0x2800: true, 0x180E: true, 0x17B4: true, 0x17B5: true}
+
+// DisplayName makes the helper-supplied desktop name safe to show to the
+// owner: invalid UTF-8 becomes U+FFFD; control, format (including bidi
+// overrides and zero-width characters), line/paragraph separators and
+// private-use characters are dropped; whitespace runs collapse to one
+// space; the result is at most MaxNameRunes runes. The name is a hint
+// only: the owner decides on the code, not the name.
+func DisplayName(n string) string {
+	var b strings.Builder
+	runes, space := 0, false
+	for _, r := range strings.ToValidUTF8(n, string(utf8.RuneError)) {
+		switch {
+		case unicode.IsSpace(r) || invisibleFiller[r]:
+			space = b.Len() > 0
+			continue
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Zl, unicode.Zp) || !unicode.IsPrint(r) && r != utf8.RuneError:
+			continue
+		}
+		if runes >= MaxNameRunes {
+			break
+		}
+		if space {
+			if runes+2 > MaxNameRunes {
+				break // never end on a space
+			}
+			b.WriteByte(' ')
+			runes++
+			space = false
+		}
+		b.WriteRune(r)
+		runes++
+	}
+	if b.Len() == 0 {
+		return "unnamed computer"
+	}
+	return b.String()
 }
 
 // cleanRel validates a client path as a relative, slash-separated path.
@@ -491,18 +536,44 @@ func (a *Agent) list(pc *proto.Conn, req proto.Request) error {
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, mapFSErr(err))
 	}
-	resp := proto.ListResp{Entries: []proto.Entry{}}
-	if len(ents) > a.cfg.MaxListEntries {
-		ents, resp.Truncated = ents[:a.cfg.MaxListEntries], true
-	}
-	for _, e := range ents {
-		resp.Entries = append(resp.Entries, proto.Entry{Name: e.Name, Dir: e.Dir, Size: e.Size, Mtime: e.Mtime.UnixNano()})
-	}
-	b, _ := json.Marshal(resp)
-	if len(b) > proto.MaxFrame {
+	b, err := encodeList(ents, a.cfg.MaxListEntries, proto.MaxFrame)
+	if err != nil {
 		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrInternal, Message: "listing too large"})
 	}
 	return pc.Write(proto.TResp, b)
+}
+
+// encodeList returns the JSON listing with at most maxEntries entries that
+// fits in maxBytes. Large folders (for example a camera folder with long
+// names) are cut to the largest prefix that fits and marked Truncated
+// instead of failing as a whole.
+func encodeList(ents []Entry, maxEntries, maxBytes int) ([]byte, error) {
+	enc := func(n int) []byte {
+		resp := proto.ListResp{Entries: make([]proto.Entry, 0, n), Truncated: n < len(ents)}
+		for _, e := range ents[:n] {
+			resp.Entries = append(resp.Entries, proto.Entry{Name: e.Name, Dir: e.Dir, Size: e.Size, Mtime: e.Mtime.UnixNano()})
+		}
+		b, _ := json.Marshal(resp)
+		return b
+	}
+	n := min(len(ents), maxEntries)
+	if b := enc(n); len(b) <= maxBytes {
+		return b, nil
+	}
+	// Largest prefix that fits: binary search over the entry count.
+	lo, hi := 0, n
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if len(enc(mid)) <= maxBytes {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if b := enc(lo); len(b) <= maxBytes {
+		return b, nil
+	}
+	return nil, errors.New("listing too large")
 }
 
 func (a *Agent) get(pc *proto.Conn, req proto.Request) error {

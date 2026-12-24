@@ -1,5 +1,7 @@
 # R0.3 qualification summary
 
+> Historical (R0.3, Go 1.25.1). Not re-run in R0.4; see `QUALIFICATION_R04.md`.
+
 > SIMULATION — Pion vnet virtual networks, userspace TCP proxy, local workerd. Not physical-device evidence.
 
 Generated from `evidence/qualification`. Go go1.25.1, 8 CPUs, wrangler None, workerd None.

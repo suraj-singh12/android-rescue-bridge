@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command build of the Android Rescue Companion (R0.3).
+# One-command build of the Android Rescue Companion (R0.3 prototype, R0.4 fixes).
 #
 #   scripts/build-apk.sh [core.aar | go-module-dir]
 #
@@ -56,8 +56,10 @@ echo "core AAR: $LIB sha256=$(sha256sum "$LIB" | cut -d' ' -f1)"
 # ---- collect outputs ----
 REL="$ROOT/companion/build/outputs/apk/release/companion-release.apk"
 DBG="$ROOT/companion/build/outputs/apk/debug/companion-debug.apk"
-cp "$REL" "$OUT/apk/arr-companion-0.3.0-proto-release-TESTKEY.apk"
-cp "$DBG" "$OUT/apk/arr-companion-0.3.0-proto-debug.apk"
+VER="$(sed -n 's/^ *versionName "\(.*\)"/\1/p' companion/build.gradle)"
+rm -f "$OUT"/apk/*.apk
+cp "$REL" "$OUT/apk/arr-companion-$VER-release-TESTKEY.apk"
+cp "$DBG" "$OUT/apk/arr-companion-$VER-debug.apk"
 rm -rf "$OUT/reports/tests" "$OUT/reports/lint" "$OUT/reports/manifest-policy"
 mkdir -p "$OUT/reports/tests" "$OUT/reports/lint"
 cp -r companion/build/reports/tests/* "$OUT/reports/tests/"

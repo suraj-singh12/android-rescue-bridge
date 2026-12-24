@@ -158,8 +158,14 @@ public class CompanionSessionServiceTest {
         assertEquals(1, core.session.denied.size());
         assertEquals(7L, (long) core.session.denied.get(0));
 
-        // Core timed the request out and went back to waiting.
-        core.listener.onEvent("{\"type\":\"state\",\"state\":\"waiting\",\"path\":\"\",\"reason\":\"\"}");
+        // R0.4 SR-02: another connection returning to "waiting" keeps the prompt.
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"waiting\",\"path\":\"p2p\",\"reason\":\"\"}");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(8, SessionModel.get().pending.id);
+        assertNotNull(shadowOf(nm).getNotification(Notifications.ID_APPROVAL));
+
+        // The core timed the request out.
+        core.listener.onEvent("{\"type\":\"approval_closed\",\"request_id\":8,\"reason\":\"timeout\"}");
         shadowOf(Looper.getMainLooper()).idle();
         assertNull(SessionModel.get().pending);
         assertNull(shadowOf(nm).getNotification(Notifications.ID_APPROVAL));

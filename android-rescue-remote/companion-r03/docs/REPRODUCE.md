@@ -15,7 +15,7 @@ cd ..
 
 ```bash
 cd core
-go vet ./... && go test ./... && go test -race ./...         # 21 tests; relay tests need step 1
+go vet ./... && go test ./... && go test -race ./...         # 29 tests (R0.4, Go 1.26.12); relay tests need step 1
 go build -o bin/ ./cmd/...
 ./bin/arr-qualify --out evidence/run --trials 2 --suites all  # about 15 minutes on 8 cores
 python3 scripts/summarize.py evidence/run > evidence/run/SUMMARY.md
@@ -50,7 +50,7 @@ Building the iroh benchmark needs cargo with crates.io access. The iroh no-direc
 ## 5. Install on a phone (physical acceptance)
 
 ```bash
-adb install android/out/apk/arr-companion-0.3.0-proto-release-TESTKEY.apk   # local USB install by the tester only
+cd acceptance && ./accept-mac.sh   # R0.4: installs the debug APK over USB, runs every check
 ```
 
-The procedure is in `docs/PHYSICAL_ACCEPTANCE.md`.
+The procedure is in `docs/PHYSICAL_ACCEPTANCE.md`. R0.4 records: `docs/QUALIFICATION_R04.md`.

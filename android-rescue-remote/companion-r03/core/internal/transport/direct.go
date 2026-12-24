@@ -106,22 +106,39 @@ func laneChannel(l *icequic.Lane) (net.Conn, error) {
 	return &laneConn{Conn: l.NetConn(), cs: cs, peer: secure.FingerprintOf(cs.PeerCertificates[0])}, nil
 }
 
+// MaxExtraLanes caps concurrent extra lanes per direct session on the phone
+// (the desktop uses at most 4 lanes in total: the session stream plus 3).
+// Further lanes are closed at once, so a misbehaving desktop cannot make
+// the phone hold unbounded QUIC connections and goroutines.
+const MaxExtraLanes = 3
+
 // AcceptLanes serves extra lanes on the phone until the session closes.
 func AcceptLanes(ctx context.Context, c net.Conn, serve func(net.Conn)) {
 	d, ok := c.(*directConn)
 	if !ok {
 		return
 	}
+	slots := make(chan struct{}, MaxExtraLanes)
 	for ctx.Err() == nil {
 		l, err := d.sess.AcceptLane(ctx)
 		if err != nil {
 			return
 		}
-		lc, err := laneChannel(l)
-		if err != nil {
+		select {
+		case slots <- struct{}{}:
+		default:
+			_ = l.Conn.CloseWithError(2, "lane limit")
 			continue
 		}
-		go serve(lc)
+		lc, err := laneChannel(l)
+		if err != nil {
+			<-slots
+			continue
+		}
+		go func() {
+			defer func() { <-slots }()
+			serve(lc)
+		}()
 	}
 }
 func (d *directConn) ExportKeyingMaterial(label string, ctx []byte, n int) ([]byte, error) {

@@ -90,6 +90,7 @@ func main() {
 	relayKeyFile := flag.String("relay-key-file", "", "file with the relay operator's base64url RELAY_KEY (mints admission tokens); or set ARR_RELAY_KEY")
 	lanes := flag.Int("lanes", 4, "parallel QUIC lanes for multi-file recovery on the direct path (1 on the relay)")
 	relayToken := flag.String("relay-token", "", "pre-minted relay admission token (alternative to --relay-key-file)")
+	waitBefore := flag.Duration("wait-before", 0, "test: after approval stay connected (keepalive pings) this long before listing or downloading, e.g. with the phone screen off")
 	flag.Parse()
 
 	logf := func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05.000 ")+f+"\n", a...) }
@@ -145,6 +146,14 @@ func main() {
 	left := *interruptAt
 	var dials []transport.DialResult
 	client, err := desktop.New(desktop.Config{Invite: inv, Name: hostname(), Logf: logf, ReconnectWindow: *window,
+		OnSAS: func(sas string) {
+			// The owner must see this same code on the phone before tapping Allow.
+			fmt.Fprintf(os.Stderr, "\n==================================================\n"+
+				"  CODE FOR THE PHONE OWNER:  %s\n"+
+				"  Read it to the owner. Allow only if the phone\n"+
+				"  shows exactly the same code.\n"+
+				"==================================================\n\n", sas)
+		},
 		Dial: func(ctx context.Context) (net.Conn, desktop.PathInfo, error) {
 			c, r, err := strat.Dial(ctx)
 			dials = append(dials, r)
@@ -183,6 +192,14 @@ func main() {
 		}
 	}
 	report["rtt_ms"] = rtts
+	if *waitBefore > 0 {
+		logf("desktop: approved; staying connected for %s before transferring", *waitBefore)
+		select {
+		case <-time.After(*waitBefore):
+		case <-ctx.Done():
+		}
+		report["waited_s"] = waitBefore.Seconds()
+	}
 	if *list != "" {
 		sc, p, _ := strings.Cut(*list, ":")
 		ls, err := client.List(ctx, sc, p)
@@ -195,6 +212,10 @@ func main() {
 	for _, g := range gets {
 		sc, p, _ := strings.Cut(g, ":")
 		items = append(items, desktop.Item{Scope: sc, Path: p})
+	}
+	if max := transport.MaxExtraLanes + 1; *lanes > max {
+		logf("desktop: --lanes %d reduced to %d (the phone serves at most %d)", *lanes, max, max)
+		*lanes = max
 	}
 	for _, x := range client.DownloadMany(ctx, items, *out, *lanes) {
 		r := x.Result

@@ -1,4 +1,4 @@
-// Android Rescue Remote R0.3 — bounded, opaque rendezvous relay (v0.3).
+// Android Rescue Remote R0.3 — bounded, opaque rendezvous relay (v0.3; R0.4 security fixes, version 0.4.0).
 //
 // One Durable Object ("room") per pairing route. A room pairs exactly one
 // phone socket with one desktop socket per channel kind:
@@ -24,7 +24,7 @@ import { QuotaGovernor } from "./governor.js";
 
 export { QuotaGovernor };
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const ROUTE_RE = /^\/v1\/(sig|data)\/([A-Za-z0-9_-]{22,64})$/;
 const ROLES = new Set(["phone", "desktop"]);
 const SIG_BUDGET = 1024 * 1024; // bytes of signaling per room lifetime (in memory)

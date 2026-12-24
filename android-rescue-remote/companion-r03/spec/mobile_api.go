@@ -32,6 +32,8 @@ type FileSource interface {
 //   {"type":"state","state":"waiting|connected|transferring|ended","path":"p2p|relay|","reason":""}
 //   {"type":"progress","bytes_served":123,"file":"DCIM/IMG_1.jpg"}
 //   {"type":"log","msg":"..."}
+//   {"type":"approval_closed","request_id":7,"reason":"timeout"}   (R0.4: the UI must
+//    dismiss that request; "waiting"/"transferring" never dismiss a prompt)
 // "ended" carries reason "revoked|expired|denied|error".
 type Listener interface {
 	OnApprovalRequest(requestID int, desktopName string, desktopKey string, sas string)

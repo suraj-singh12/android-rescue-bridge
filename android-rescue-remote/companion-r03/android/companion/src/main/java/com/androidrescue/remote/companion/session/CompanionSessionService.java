@@ -217,12 +217,15 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                 }
                 model.coreState = ev.state;
                 model.path = ev.path;
-                // The core has moved on (approved, denied/timed out -> waiting):
-                // the request on screen is no longer answerable.
-                if (model.pending != null) clearPending();
+                // Only "connected" means the shown request was answered (approved).
+                // "waiting"/"transferring" also come from unrelated connections
+                // (an abandoned parallel dial, a closed lane) and must not remove
+                // a prompt the owner is still reading. Denial and timeout end the
+                // session ("ended") or send approval_closed.
+                if (model.pending != null && "connected".equals(ev.state)) clearPending();
                 updateNotification();
                 break;
-            case "approval_closed": // optional, not in the R0.3 contract
+            case "approval_closed": // core timed the request out (contract since R0.4)
                 if (model.pending != null && (ev.requestId < 0 || ev.requestId == model.pending.id)) clearPending();
                 break;
             case "progress":

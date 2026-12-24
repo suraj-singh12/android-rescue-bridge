@@ -1,8 +1,8 @@
-# Android Rescue Companion — R0.3 prototype
+# Android Rescue Companion — R0.3 prototype (R0.4 security review)
 
-R0.3 is an installable Android Companion prototype, with a desktop test client, a hardened zero-cost relay and the transport qualification. It sits at the **prototype acceptance gate** and is not integrated with Android Rescue Local, which is unchanged.
+R0.3 is an installable Android Companion prototype, with a desktop test client, a hardened zero-cost relay and the transport qualification. R0.4 added an independent security review with fixes (`docs/SECURITY_REVIEW_R04.md`) and a one-script physical acceptance procedure. It sits at the **physical acceptance gate** and is not integrated with Android Rescue Local, which is unchanged.
 
-> All results come from simulations and host builds. Nothing ran on a physical phone, an emulator (none available) or a Mac. See [TEST_REPORT.md](TEST_REPORT.md).
+> All results come from simulations and host builds. Nothing ran on a physical phone, an emulator (none available) or a Mac. See [TEST_REPORT.md](docs/TEST_REPORT.md) (R0.3) and [QUALIFICATION_R04.md](docs/QUALIFICATION_R04.md) (R0.4).
 
 | Directory | Contents |
 |---|---|
@@ -12,16 +12,20 @@ R0.3 is an installable Android Companion prototype, with a desktop test client, 
 | `bench/transport/` | Identical-condition comparison of Pion, tuned Pion, ICE+QUIC and iroh |
 | `spec/mobile_api.go` | Go ↔ Android contract |
 | `docs/` | This documentation |
+| `acceptance/` | R0.4 physical acceptance script for macOS (`accept-mac.sh`), shared session checks (`lib.sh`) and the host rehearsal (`rehearse-host.sh`) |
 
 | Document | Purpose |
 |---|---|
-| [TRANSPORT_SELECTION.md](TRANSPORT_SELECTION.md) | Comparison and final transport recommendation |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How the Companion, core, desktop and relay fit together |
-| [THREAT_MODEL.md](THREAT_MODEL.md) | Updated threat model |
-| [DECISIONS.md](DECISIONS.md) | D-23…D-36 |
-| [ROADMAP.md](ROADMAP.md) | Gates and next items |
-| [TEST_REPORT.md](TEST_REPORT.md) | Results, defects fixed, limits |
-| [PHYSICAL_ACCEPTANCE.md](PHYSICAL_ACCEPTANCE.md) | Minimal device procedure |
-| [REPRODUCE.md](REPRODUCE.md) | Commands |
+| [TRANSPORT_SELECTION.md](docs/TRANSPORT_SELECTION.md) | Comparison and final transport recommendation |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the Companion, core, desktop and relay fit together |
+| [THREAT_MODEL.md](docs/THREAT_MODEL.md) | Updated threat model |
+| [DECISIONS.md](docs/DECISIONS.md) | D-23…D-41 |
+| [ROADMAP.md](docs/ROADMAP.md) | Gates and next items |
+| [TEST_REPORT.md](docs/TEST_REPORT.md) | Results, defects fixed, limits |
+| [PHYSICAL_ACCEPTANCE.md](docs/PHYSICAL_ACCEPTANCE.md) | R0.4 device procedure: one script on a Mac (`acceptance/`) |
+| [SECURITY_REVIEW_R04.md](docs/SECURITY_REVIEW_R04.md) | R0.4 independent security review: findings SR-01…SR-19 |
+| [QUALIFICATION_R04.md](docs/QUALIFICATION_R04.md) | R0.4 qualification record (host and simulation evidence) |
+| [HANDOFF_R04.md](docs/HANDOFF_R04.md) | R0.4 handoff and next safe action |
+| [REPRODUCE.md](docs/REPRODUCE.md) | Commands |
 | `relay-worker/docs/` | Relay design, wire protocol, terms review |
 | `android/docs/` | Android test environment, core integration notes |

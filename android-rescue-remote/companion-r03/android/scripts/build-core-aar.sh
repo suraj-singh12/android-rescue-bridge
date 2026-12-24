@@ -38,6 +38,14 @@ if ! go list -m golang.org/x/mobile >/dev/null 2>&1; then
   go get "golang.org/x/mobile/bind@$GOMOBILE_VERSION"
 fi
 
+# R0.4 (SR-12): never bind the phone library with an unsupported or
+# vulnerable standard library, even with GOTOOLCHAIN=local.
+GOMIN="${GOMIN:-go1.26.12}"
+GOV="$(go env GOVERSION)"
+if [ "$(printf '%s\n%s\n' "$GOMIN" "$GOV" | sort -V | head -1)" != "$GOMIN" ]; then
+  echo "error: $GOV is older than $GOMIN (core/go.mod toolchain); install $GOMIN" >&2
+  exit 1
+fi
 echo "== go:        $(go version)"
 echo "== gomobile:  $(go version -m "$(command -v gomobile)" | awk '$1=="mod"{print $3}')"
 echo "== NDK:       $(grep Pkg.Revision "$ANDROID_NDK_HOME/source.properties" | cut -d= -f2 | tr -d ' ')"

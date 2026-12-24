@@ -291,7 +291,7 @@ func (s *Session) ExpiresAtUnixMs() int64 { return s.agent.Invite().Expires.Unix
 func (s *Session) State() string { return string(s.agent.State()) }
 
 // Version identifies the core build.
-func Version() string { return "r03-core-0.3.0" }
+func Version() string { return "r04-core-0.4.0" }
 
 func (s *Session) onAgentEvent(kind string, f map[string]any) {
 	switch kind {
@@ -357,7 +357,8 @@ func javaPath(rel string) string {
 }
 
 // FileSource calls cross into Java and may block on slow providers.
-const fsTimeout = 30 * time.Second
+// A variable only so tests can shorten it.
+var fsTimeout = 30 * time.Second
 
 func call[T any](f func() (T, error)) (T, error) {
 	type res struct {
@@ -439,7 +440,7 @@ func (s *safSource) Open(scope, rel string) (phone.File, phone.Entry, error) {
 	if st.Dir {
 		return nil, phone.Entry{}, os.ErrNotExist
 	}
-	fd, err := call(func() (int, error) { return s.fs.OpenFd(scope, javaPath(rel)) })
+	fd, err := openFdBounded(func() (int, error) { return s.fs.OpenFd(scope, javaPath(rel)) })
 	if err != nil {
 		return nil, phone.Entry{}, mapJavaErr(err)
 	}
@@ -454,3 +455,28 @@ func (s *safSource) Open(scope, rel string) (phone.File, phone.Entry, error) {
 }
 
 func (s *safSource) Close() error { return nil }
+
+// openFdBounded is call() for OpenFd. Go owns a detached descriptor, so one
+// that arrives after the timeout is closed instead of leaking for the rest
+// of the process.
+func openFdBounded(open func() (int, error)) (int, error) {
+	type res struct {
+		fd  int
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { fd, err := open(); ch <- res{fd, err} }()
+	select {
+	case r := <-ch:
+		return r.fd, r.err
+	case <-time.After(fsTimeout):
+		go func() {
+			if r := <-ch; r.err == nil && r.fd >= 0 {
+				if f := os.NewFile(uintptr(r.fd), "late-saf-fd"); f != nil {
+					_ = f.Close()
+				}
+			}
+		}()
+		return -1, errors.New("storage provider did not answer in time")
+	}
+}
