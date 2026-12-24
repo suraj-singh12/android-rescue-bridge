@@ -23,6 +23,8 @@ This package changes no application code, test, script, workflow or release reco
 | 11 | [Sources](11-SOURCES.md) | Every external URL and the date it was read. |
 | 12 | [Handoff and continuation](12-HANDOFF.md) | Open decisions, next tasks, check results, PR text. Start here if you are a new engineering agent. |
 
+**R0.1 addendum (zero-cost connectivity):** [r0.1/](r0.1/README.md). It supersedes the relay-first decision (ADR-3), O4, O12 and the paid-relay cost assessment; the R0 text is kept and marked.
+
 Experiment scripts are in [`experiments/`](experiments/). They use only the Python standard library and `openssl`.
 
 ## Evidence labels used throughout

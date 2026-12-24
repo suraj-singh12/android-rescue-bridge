@@ -105,3 +105,18 @@ Expose ADB or port 5555 to the internet. Add hidden persistence, boot start or s
 2. Should the Mac key live in the Keychain with access control, or in a 0600 file like Local's other private state?
 3. Is the "All files access" permission acceptable to the owner's threat model if scope is enforced in-app (O2)?
 4. What revocation latency is acceptable when the phone is offline?
+
+## R0.1 additions (T23 to T30)
+
+Added by the [R0.1 addendum](r0.1/README.md). Design-stage; nothing is implemented. Evidence labels as above.
+
+| ID | Threat | Control | Residual | Evidence |
+| --- | --- | --- | --- | --- |
+| T23 | Leaked invite lets an attacker complete pairing | Single use, short life, short string compared by two humans (at least 32 bits proposed) | Human error; string strength unreviewed | SIM X4 check 5 |
+| T24 | Direct path shows each peer's IP address to the other; STUN and signaling see addresses | Disclose in the pairing screen; use only after phone owner approval | Location inference | INF |
+| T25 | Signaling server (Worker or other) swaps SDP or fingerprints | Fingerprint pinned at pairing, checked before `setRemoteDescription`; DTLS fails on mismatch | Denial of service | SIM X3 |
+| T26 | Free relay or Cloudflare account suspended or throttled mid-session | Fail closed, resume, direct path, USB fallback | Availability lost | DOC, SIM E3 |
+| T27 | Free-service abuse by us (bulk relay breaches terms) | Operator-owned account, caps, no promise, gate G3 | Terms read as prohibiting bulk relay | DOC, INF |
+| T28 | Third-party library (aiortc, libwebrtc, iroh) vulnerability | Isolated Internet component; pinned versions; review at M2 | Supply chain | INF |
+| T29 | WebRTC leaks local network addresses in SDP | Only after owner approval; gather policy chosen in M2 | Local address disclosure | SIM X3 |
+| T30 | Fallback to an unauthenticated path on failure | No fallback transport skips the pin check; tested per transport | Implementation error | SIM X3, X4 |

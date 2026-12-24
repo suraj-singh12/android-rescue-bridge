@@ -68,6 +68,8 @@ Notes on the less obvious cells:
 
 ### ADR-3: Relay-first, direct paths later
 
+> **Superseded in R0.1** by [ADR-3b: direct-first with an optional bounded relay](r0.1/04-DECISION_RECORDS.md#adr-3b-direct-first-with-an-optional-bounded-relay), because the infrastructure budget is now zero. The R0 text below is kept unchanged. The claim under ADR-2 that E2 proved the pairing design is amended in [R0.1 pairing](r0.1/03-PAIRING_AND_TRANSPORT.md#1-the-mismatches).
+
 - **Context.** CGNAT, hairpinning and hard NAT mean a relay is always required as fallback (DOC: Tailscale). The simplest viable system has one path.
 - **Decision.** First release uses the relay for all traffic. The protocol treats the transport as an ordered byte stream so a direct TCP or UDP-based path can be added without changing the file protocol.
 - **Consequences.** Relay bandwidth equals recovered data. Cost stays small at this scale ([connectivity and cost](05-CONNECTIVITY_AND_COST.md)). Throughput is limited by phone uplink, which a direct path would not improve either.

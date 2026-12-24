@@ -68,7 +68,7 @@ Full list with recommendations is in the [handoff](12-HANDOFF.md#open-decisions)
 | --- | --- | --- |
 | O1 | Allow Local to gain an outbound-only Internet transport and amend its "not a relay" wording | Yes, relay server stays in Remote |
 | O2 | Broad All files access, or narrower pickers only | All files access, with scope enforced inside the app |
-| O4 | Who runs the relay and where | Owner-run small VPS, with Oracle free tier as a trial |
+| O4 | Who runs the relay and where | Owner-run small VPS, with Oracle free tier as a trial. **Superseded in R0.1** by [O4 revised](r0.1/04-DECISION_RECORDS.md#o4-revised-relay-provision-at-zero-cost) |
 | O5 | First release read-only, or read and Share | Read-only first |
 | O6 | Ever offer ADB over the Internet | No for R1. Revisit after R7 |
 | O7 | Link Internet phones to USB identities | One-time optional link, otherwise a separate identity class |

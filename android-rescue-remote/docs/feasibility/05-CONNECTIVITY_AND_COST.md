@@ -2,6 +2,8 @@
 
 Part of the [feasibility package](README.md). Prices and terms were read on 2026-12-23. URLs are in [Sources](11-SOURCES.md). No account was created and nothing was purchased or deployed. Provider pages change; re-read before relying on any number here.
 
+> **Superseded in R0.1 for infrastructure and cost.** The owner's budget is now zero, so the VPS and Oracle recommendations below no longer apply. Current assessment: [R0.1 cost table](r0.1/01-ADDENDUM.md#7-costs-and-quotas-one-table), [comparison matrix](r0.1/02-COMPARISON_MATRIX.md), [fallback verdict](r0.1/01-ADDENDUM.md#5-is-there-a-reliable-zero-cost-fallback). Section 1 (network realities) still holds. R0 text is kept unchanged.
+
 ## 1. Network realities
 
 | Topic | Finding | Evidence | Consequence |

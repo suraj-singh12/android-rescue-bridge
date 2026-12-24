@@ -1,0 +1,5 @@
+PASS listener printed a connect ticket
+PASS 1 MiB synthetic file byte-exact through iroh QUIC  [27.6s incl. connect, 37 KiB/s]
+PASS connect by ticket for key A gets nothing from a listener with key B
+
+SIM/NETWORK result: 3/3 checks passed (one host, n0 public dev relay/discovery, synthetic data; not a physical test)

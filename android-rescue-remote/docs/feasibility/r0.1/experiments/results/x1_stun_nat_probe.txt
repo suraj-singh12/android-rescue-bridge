@@ -1,0 +1,12 @@
+X1 STUN/NAT/IPv6 probe (this Mac only, no addresses printed)
+host has an IPv6 route/address toward the internet: True
+host IPv6 source address is global (not ULA/link-local): True
+IPv4: servers answered 2/2  (stun.cloudflare.com=ok, stun.l.google.com=ok)
+IPv4: mapped address equals local address (no NAT on path): False
+IPv4: mapped address in CGNAT range 100.64.0.0/10: False
+IPv4: mapped address is private (double NAT upstream): False
+IPv4: same mapped address+port seen by both servers (endpoint-independent mapping): True
+IPv6: servers answered 2/2  (stun.cloudflare.com=ok, stun.l.google.com=ok)
+IPv6: mapped address equals local address (no NAT on path): True
+IPv6: same mapped address+port seen by both servers (endpoint-independent mapping): True
+NOT tested: inbound reachability, other networks, carrier NAT, phones.

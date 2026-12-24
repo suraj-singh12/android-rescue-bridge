@@ -1,0 +1,10 @@
+PASS Q1 channel opens when both pinned fingerprints match
+PASS ICE candidate types gathered (no STUN/TURN configured)  [host]
+PASS only the loopback address appears in the SDP
+PASS Q3 16 MiB file byte-exact over data channel  [11.2 MB/s loopback, aiortc pure Python, not a network figure]
+PASS Q3 same serve()/fetch() code byte-exact over plain TCP  [461 MB/s loopback, plaintext, only to show the protocol is transport-agnostic]
+PASS Q1 swapped fingerprint refused by pin check
+PASS Q1 impostor phone refused by Mac pin check
+PASS Q2 DTLS refuses certificate that differs from SDP fingerprint  [ice=completed conn=failed]
+
+SIMULATED result: 8/8 checks passed (loopback, one process, synthetic data, host candidates only; not a physical or NAT test)

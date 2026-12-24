@@ -1,0 +1,6 @@
+INFO real adapters (IPv4 LAN + global IPv6 host candidates): channel opened 0/6 times
+NOTE: an earlier run of the same command on the same host gave "channel opened 5/6 times", and two
+runs of an unpinned debug variant gave 1 open and 2 stalls. The channel therefore opens unreliably when aiortc
+gathers this Mac's real adapters (IPv4 LAN address plus global IPv6 addresses), in the same process, with no
+STUN or TURN. Cause not investigated: possibly aioice candidate pairing across address families or this
+network. It is an observation about aiortc on this host, not about WebRTC in general.

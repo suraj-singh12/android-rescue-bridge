@@ -26,7 +26,7 @@ Each needs an owner answer. "Blocks" says which milestone cannot start without i
 | O1 | Amend Local's "not a remote access service or relay" wording and the root AGENTS boundary so Local may contain an **outbound** Internet source. The relay server and app stay in Remote. | Yes | M4 |
 | O2 | Permission posture: All files access with scope enforced in the app, or narrower pickers only. Distribution by signed APK, not Google Play. | All files access | M1, M3 |
 | O3 | Minimum Android version | API 29 (Android 10): TLS 1.3 and scoped-storage baseline | M1 |
-| O4 | Who runs the relay, and where | Owner-run small VPS, with an Oracle Always Free trial | M2 (testing), M7 |
+| O4 | Who runs the relay, and where | Owner-run small VPS, with an Oracle Always Free trial. **Superseded in R0.1** (zero budget): see [O4 revised](r0.1/04-DECISION_RECORDS.md#o4-revised-relay-provision-at-zero-cost) | M2 (testing), M7 |
 | O5 | First-release scope: read-only, or read plus Share | Read-only | M1 |
 | O6 | ADB over Internet, ever | Not in R1. Revisit after M6 as M9 | M9 |
 | O7 | Identity continuity: separate class, or optional one-time link to a USB-verified serial | Separate class now, optional link later | M1, M4 |
@@ -34,7 +34,7 @@ Each needs an owner answer. "Blocks" says which milestone cannot start without i
 | O9 | Session defaults: duration, idle stop, extend rules | 2 hours, 15 minutes idle, extend on the phone only | M1 |
 | O10 | Acceptable relay metadata and logging policy | Counts only, no content, no names | M2 |
 | O11 | Independent security review before release | Yes | M6 |
-| O12 | Timing of a direct peer-to-peer path | Defer until measured (ADR-3) | M9 |
+| O12 | Timing of a direct peer-to-peer path | Defer until measured (ADR-3). **Superseded in R0.1**: see [O12 revised](r0.1/04-DECISION_RECORDS.md#o12-revised-direct-path-is-first). New decisions O15 to O18 are in [R0.1](r0.1/04-DECISION_RECORDS.md#new-decisions) | M9 |
 | O13 | Python minimum for the new Mac code: keep 3.9 (Local's stated minimum) or raise it | Keep 3.9, test on 3.9 in M2 | M2 |
 | O14 | Whether to add Android build verification to CI | Yes, in M3, with the owner's approval of a new required check | M3 |
 

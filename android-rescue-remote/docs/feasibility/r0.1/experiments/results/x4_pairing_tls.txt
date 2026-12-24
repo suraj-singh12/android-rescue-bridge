@@ -1,0 +1,13 @@
+PASS 1 pairing completes with a phone key the Mac had never seen
+PASS 1 both screens show the same short string  [8 digits]
+PASS 1 relay tap holds no certificate bytes or secret
+PASS 2 burned rendezvous id refused  [ConnectionError:ERR session_used]
+PASS 3 wrong invite secret rejected by Mac
+PASS 4 relay-in-the-middle certificate refused by phone pin  [pin mismatch]
+PASS 5 leaked-invite attacker passes the proof but the short strings differ  [residual risk: only the human comparison stops this; see addendum]
+PASS 6 paired phone gets a mutual TLS 1.3 session
+PASS 6 unpaired key refused in session phase
+PASS 6 revoked phone key refused at once on the next session
+PASS 7 stdlib ssl exposes no TLS exporter (RFC 5705/8446), so no exporter-based channel binding  [python 3.15.2, OpenSSL 4.1.1 1 Dec 2026]
+
+SIMULATED result: 11/11 checks passed (loopback, synthetic, temporary EC P-256 keys; Android Keystore and real networks not exercised)

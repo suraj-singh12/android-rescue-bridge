@@ -119,3 +119,12 @@ All targets are **provisional**. They come from arithmetic and from Local's simu
 | Phone memory during a session | Under 100 MB | Guess. Measure. |
 | Phone battery cost per idle hour with a session open | Measure and publish. No target until measured. | The keepalive interval trades battery for NAT mapping lifetime. |
 | Relay capacity | 20 concurrent sessions on 1 vCPU and 1 GB | Guess. Measure in M2. |
+
+## R0.1 revisions
+
+From the [R0.1 addendum](r0.1/README.md). R0 text above is kept.
+
+- **M2 (revised).** Build the transport-independent file protocol and Mac client first. Transports: a WebRTC data channel (direct, free STUN) and the TLS relay stream used for tests. A paid or hosted relay is **not** in scope. Spike gates G1 to G4 from the [handoff](r0.1/07-HANDOFF.md#gates) run before the transport choice is final. Investigate the aiortc stalls found in X3b.
+- **M7 (revised).** "Deploy relay" becomes "optional operator-owned Cloudflare Worker relay", only if G3 passed. No other hosted component.
+- **M9 (revised).** The direct path moves from M9 to M2 ([O12 revised](r0.1/04-DECISION_RECORDS.md#o12-revised-direct-path-is-first)). M9 keeps only optional ADB-over-Internet research.
+- **New acceptance.** Every session ends cleanly with "no path" when neither a direct nor a relay path works, and Local USB or Wi-Fi remains the stated fallback.
