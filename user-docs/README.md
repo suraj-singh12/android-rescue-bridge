@@ -1,0 +1,15 @@
+# Android Rescue Bridge · owner guide
+
+Use Local to copy accessible files between an authorized phone and a Mac. Start with [installation](DEPLOYMENT_CYCLE.md). Remote is a separate support prototype. A rescue only covers files Android permits you to access.
+
+| Guide | Use it to |
+|---|---|
+| [System map](SYSTEM_MAP.md) | See which parts run on the Mac, phone and relay |
+| [Architecture](ARCHITECTURE.md) | Follow a reviewed file copy |
+| [Infrastructure](INFRASTRUCTURE.md) | Check prerequisites and responsibility |
+| [Development cycle](DEVELOPMENT_CYCLE.md) | Understand the three checks and stable approval |
+| [Release cycle](RELEASE_CYCLE.md) | Distinguish CI archives from published downloads |
+| [Installation and recovery](DEPLOYMENT_CYCLE.md) | Install Local and recover after an interruption |
+| [Commands](COMMANDS.md) | Check the Mac and inspect the launcher |
+
+[Current record](../docs/PROJECT_STATE.md) · [Developer handoff](../docs/HANDOFF.md) · [Operating procedure](../docs/SOP.md) · [Repository](../README.md)
