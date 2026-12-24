@@ -1,0 +1,17 @@
+{
+  "name": "arr-relay-r03",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Android Rescue Remote R0.3: hardened bounded opaque relay (Cloudflare Workers + SQLite Durable Objects). Local qualification only; deployment disabled.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787 --ip 127.0.0.1 --var RELAY_ENABLED:1 --var TEST_MODE:1 --var ALLOW_NO_TOKEN:1",
+    "guard": "node scripts/check-deploy-disabled.mjs",
+    "mint": "node scripts/mint-token.mjs",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

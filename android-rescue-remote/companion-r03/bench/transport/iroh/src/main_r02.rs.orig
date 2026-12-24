@@ -1,0 +1,391 @@
+//! R0.2 loopback benchmark for iroh 1.x.
+//!
+//! `server` plays the phone: accepts connections; for each bi-stream request it
+//! streams `size` bytes of ChaCha8 data (seeded) followed by the 32-byte SHA-256.
+//! `client` plays the desktop: dials the server's EndpointAddr (JSON file),
+//! requests `size` bytes, hashes them, verifies, prints one JSON line of metrics.
+//!
+//! No public relays, no address lookup: endpoints start from `presets::Minimal`
+//! (crypto provider only; RelayMode::Disabled; no DNS/pkarr address lookup).
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{Context, Result, bail};
+use iroh::{
+    Endpoint, EndpointAddr, RelayMode, RelayUrl, SecretKey, TransportAddr,
+    endpoint::{Connection, PathEvent, presets},
+};
+use rand_chacha::ChaCha8Rng;
+use rand_core::{RngCore, SeedableRng};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+const ALPN: &[u8] = b"arr/r02-bench/1";
+const CHUNK: usize = 256 * 1024;
+const DEFAULT_SEED: u64 = 0x5EED_0002;
+
+#[derive(Debug, Default)]
+struct Args {
+    mode: String,
+    addr_file: PathBuf,
+    relay: Option<RelayUrl>,
+    relay_only: bool,
+    size: u64,
+    seed: u64,
+    key_seed: Option<u8>,
+    label: String,
+}
+
+fn parse_args() -> Result<Args> {
+    let mut a = Args {
+        size: 256 * 1024 * 1024,
+        seed: DEFAULT_SEED,
+        ..Default::default()
+    };
+    let mut it = std::env::args().skip(1);
+    a.mode = it
+        .next()
+        .context("usage: iroh-bench <server|client> --addr-file F [--relay URL] [--relay-only] [--size N] [--seed S] [--key-seed B] [--label L]")?;
+    while let Some(k) = it.next() {
+        let mut v = || it.next().with_context(|| format!("missing value for {k}"));
+        match k.as_str() {
+            "--addr-file" => a.addr_file = v()?.into(),
+            "--relay" => a.relay = Some(v()?.parse()?),
+            "--relay-only" => a.relay_only = true,
+            "--size" => a.size = v()?.parse()?,
+            "--seed" => a.seed = v()?.parse()?,
+            "--key-seed" => a.key_seed = Some(v()?.parse()?),
+            "--label" => a.label = v()?,
+            other => bail!("unknown arg {other}"),
+        }
+    }
+    if a.addr_file.as_os_str().is_empty() {
+        bail!("--addr-file is required");
+    }
+    if a.relay_only && a.relay.is_none() {
+        bail!("--relay-only requires --relay");
+    }
+    Ok(a)
+}
+
+fn now_unix_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+        * 1000.0
+}
+
+fn ms(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
+/// Peak resident set size of this process (VmHWM) in KiB.
+fn vm_hwm_kib() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/self/status").ok()?;
+    s.lines()
+        .find(|l| l.starts_with("VmHWM:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+/// Milliseconds between kernel process start and `Instant::now()` at main entry.
+fn exec_to_main_ms() -> Option<f64> {
+    // /proc/self/stat field 22 = starttime in clock ticks since boot.
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let after = stat.rsplit_once(')')?.1;
+    let start_ticks: f64 = after.split_whitespace().nth(19)?.parse().ok()?;
+    let uptime: f64 = std::fs::read_to_string("/proc/uptime")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let hz = 100.0; // CLK_TCK on Linux x86_64
+    Some((uptime - start_ticks / hz) * 1000.0)
+}
+
+async fn build_endpoint(a: &Args, is_server: bool) -> Result<Endpoint> {
+    let mut b = Endpoint::builder(presets::Minimal);
+    if let Some(k) = a.key_seed {
+        b = b.secret_key(SecretKey::from_bytes(&[k; 32]));
+    }
+    if is_server {
+        b = b.alpns(vec![ALPN.to_vec()]);
+    }
+    if a.relay_only {
+        // Relay-only: remove *all* IP (UDP) transports. The endpoint then has no
+        // UDP socket at all, so the only possible path is the relay transport.
+        b = b.clear_ip_transports();
+    } else {
+        // Direct: only bind loopback IPv4 (removes the default 0.0.0.0 bind);
+        // drop the default [::] socket too.
+        b = b.clear_ip_transports().bind_addr("127.0.0.1:0")?;
+    }
+    match &a.relay {
+        Some(url) => b = b.relay_mode(RelayMode::custom([url.clone()])),
+        None => b = b.relay_mode(RelayMode::Disabled),
+    }
+    Ok(b.bind().await?)
+}
+
+fn paths_json(conn: &Connection) -> Vec<Value> {
+    conn.paths()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": format!("{:?}", p.id()),
+                "remote": format!("{:?}", p.remote_addr()),
+                "local": format!("{:?}", p.local_addr()),
+                "selected": p.is_selected(),
+                "is_ip": p.is_ip(),
+                "is_relay": p.is_relay(),
+                "rtt_us": p.rtt().as_micros() as u64,
+            })
+        })
+        .collect()
+}
+
+/// Record every path event (opened/closed/selected) for later verification.
+fn spawn_path_event_log(conn: &Connection, start: Instant) -> Arc<Mutex<Vec<Value>>> {
+    use n0_future::StreamExt;
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut events = conn.path_events();
+    let log2 = log.clone();
+    tokio::spawn(async move {
+        while let Some(ev) = events.next().await {
+            let kind = match &ev {
+                PathEvent::Opened { .. } => "opened",
+                PathEvent::Closed { .. } => "closed",
+                PathEvent::Selected { .. } => "selected",
+                _ => "other",
+            };
+            log2.lock().unwrap().push(json!({
+                "t_ms": ms(start),
+                "kind": kind,
+                "event": format!("{ev:?}"),
+            }));
+        }
+    });
+    log
+}
+
+fn selected_kind(conn: &Connection) -> &'static str {
+    match conn.paths().iter().find(|p| p.is_selected()) {
+        Some(p) if p.is_relay() => "relay",
+        Some(p) if p.is_ip() => "ip",
+        Some(_) => "custom",
+        None => "none",
+    }
+}
+
+async fn run_server(a: Args, start: Instant) -> Result<()> {
+    let ep = build_endpoint(&a, true).await?;
+    let bind_ms = ms(start);
+    if a.relay.is_some() {
+        // Wait until the home relay connection is up so the ticket is usable.
+        tokio::time::timeout(std::time::Duration::from_secs(20), ep.online())
+            .await
+            .context("timed out waiting for home relay")?;
+    }
+    let mut addr: EndpointAddr = ep.addr();
+    if a.relay_only {
+        addr.addrs.retain(|t| matches!(t, TransportAddr::Relay(_)));
+    }
+    let tmp = a.addr_file.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&addr)?)?;
+    std::fs::rename(&tmp, &a.addr_file)?;
+    eprintln!(
+        "{}",
+        json!({"role":"server","event":"ready","t_ms":ms(start),"bind_ms":bind_ms,
+               "addr":addr,"bound_sockets":format!("{:?}", ep.bound_sockets())})
+    );
+
+    let seed = a.seed;
+    let mut n: u64 = 0;
+    while let Some(incoming) = ep.accept().await {
+        n += 1;
+        let conn_no = n;
+        let label = a.label.clone();
+        tokio::spawn(async move {
+            let res = serve_one(incoming, seed, start, conn_no).await;
+            let mut v = match res {
+                Ok(v) => v,
+                Err(e) => json!({"ok": false, "error": format!("{e:#}")}),
+            };
+            v["role"] = json!("server");
+            v["label"] = json!(label);
+            v["conn_no"] = json!(conn_no);
+            v["vm_hwm_kib"] = json!(vm_hwm_kib());
+            println!("{v}");
+        });
+    }
+    Ok(())
+}
+
+async fn serve_one(
+    incoming: iroh::endpoint::Incoming,
+    seed: u64,
+    start: Instant,
+    conn_no: u64,
+) -> Result<Value> {
+    let t_in = Instant::now();
+    let conn = incoming.accept()?.await?;
+    let accepted_ms = ms(start);
+    let events = spawn_path_event_log(&conn, start);
+    let (mut send, mut recv) = conn.accept_bi().await?;
+    let mut req = [0u8; 8];
+    recv.read_exact(&mut req).await?;
+    let size = u64::from_be_bytes(req);
+    eprintln!(
+        "{}",
+        json!({"role":"server","event":"request","conn_no":conn_no,"size":size,
+               "remote":conn.remote_id().to_string(),"paths":paths_json(&conn)})
+    );
+    let t0 = Instant::now();
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; CHUNK];
+    let mut left = size;
+    while left > 0 {
+        let n = left.min(CHUNK as u64) as usize;
+        rng.fill_bytes(&mut buf[..n]);
+        hasher.update(&buf[..n]);
+        send.write_all(&buf[..n]).await?;
+        left -= n as u64;
+    }
+    let digest = hasher.finalize();
+    send.write_all(&digest).await?;
+    send.finish()?;
+    let paths_end = paths_json(&conn);
+    // Wait for the client to close the connection after it has read everything.
+    let close = conn.closed().await;
+    let ev = events.lock().unwrap().clone();
+    Ok(json!({
+        "ok": true,
+        "accepted_ms_since_start": accepted_ms,
+        "handshake_ms": t_in.elapsed().as_secs_f64()*1000.0 - t0.elapsed().as_secs_f64()*1000.0,
+        "send_ms": ms(t0),
+        "size": size,
+        "sha256": hex::encode(digest),
+        "selected_path_at_end": paths_end.iter().find(|p| p["selected"]==json!(true)).cloned(),
+        "paths_at_end": paths_end,
+        "path_events": ev,
+        "close_reason": format!("{close:?}"),
+    }))
+}
+
+async fn run_client(a: Args, start: Instant, exec_to_main: Option<f64>) -> Result<()> {
+    let ep = build_endpoint(&a, false).await?;
+    let bind_ms = ms(start);
+    let addr: EndpointAddr = serde_json::from_slice(&std::fs::read(&a.addr_file)?)?;
+    let conn = ep.connect(addr.clone(), ALPN).await?;
+    let connected_ms = ms(start);
+    let connected_unix_ms = now_unix_ms();
+    let events = spawn_path_event_log(&conn, start);
+    let paths_at_connect = paths_json(&conn);
+    let kind_at_connect = selected_kind(&conn);
+    eprintln!(
+        "{}",
+        json!({"role":"client","event":"connected","t_ms":connected_ms,
+               "unix_ms":connected_unix_ms,"paths":paths_at_connect})
+    );
+
+    let (mut send, mut recv) = conn.open_bi().await?;
+    send.write_all(&a.size.to_be_bytes()).await?;
+    send.finish()?;
+
+    let t0 = Instant::now();
+    let mut first_byte_ms = None;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; CHUNK];
+    let mut left = a.size;
+    while left > 0 {
+        let want = left.min(CHUNK as u64) as usize;
+        match recv.read(&mut buf[..want]).await? {
+            Some(n) => {
+                if first_byte_ms.is_none() {
+                    first_byte_ms = Some(ms(t0));
+                }
+                hasher.update(&buf[..n]);
+                left -= n as u64;
+            }
+            None => bail!("stream ended early, {left} bytes missing"),
+        }
+    }
+    let transfer_s = t0.elapsed().as_secs_f64();
+    let mut remote_digest = [0u8; 32];
+    recv.read_exact(&mut remote_digest).await?;
+    let local = hasher.finalize();
+
+    // Independently recompute the expected digest from the seed (not timed).
+    let mut rng = ChaCha8Rng::seed_from_u64(a.seed);
+    let mut h2 = Sha256::new();
+    let mut left = a.size;
+    while left > 0 {
+        let n = left.min(CHUNK as u64) as usize;
+        rng.fill_bytes(&mut buf[..n]);
+        h2.update(&buf[..n]);
+        left -= n as u64;
+    }
+    let expected = h2.finalize();
+
+    let paths_end = paths_json(&conn);
+    let kind_end = selected_kind(&conn);
+    let stats = conn.stats();
+    conn.close(0u32.into(), b"done");
+    ep.close().await;
+    let ev = events.lock().unwrap().clone();
+    let any_ip_path_event = ev
+        .iter()
+        .any(|e| e["event"].as_str().unwrap_or("").contains("Ip("));
+    let mib = a.size as f64 / (1024.0 * 1024.0);
+    let out = json!({
+        "role": "client",
+        "label": a.label,
+        "ok": local[..] == remote_digest[..] && local == expected,
+        "relay_only": a.relay_only,
+        "relay": a.relay.as_ref().map(|u| u.to_string()),
+        "size_bytes": a.size,
+        "exec_to_main_ms": exec_to_main,
+        "bind_ms_since_main": bind_ms,
+        "connect_ms_since_main": connected_ms,
+        "connect_ms_since_exec": exec_to_main.map(|e| e + connected_ms),
+        "first_byte_ms": first_byte_ms,
+        "transfer_ms": transfer_s * 1000.0,
+        "throughput_mib_s": mib / transfer_s,
+        "sha256_local": hex::encode(local),
+        "sha256_remote": hex::encode(remote_digest),
+        "sha256_expected": hex::encode(expected),
+        "sha256_match": local[..] == remote_digest[..] && local == expected,
+        "selected_path_at_connect": kind_at_connect,
+        "selected_path_at_end": kind_end,
+        "paths_at_connect": paths_at_connect,
+        "paths_at_end": paths_end,
+        "path_events": ev,
+        "any_ip_path_event": any_ip_path_event,
+        "dialed_addr": addr,
+        "conn_stats": format!("{stats:?}"),
+        "vm_hwm_kib": vm_hwm_kib(),
+    });
+    println!("{out}");
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let start = Instant::now();
+    let exec_to_main = exec_to_main_ms();
+    let a = parse_args()?;
+    match a.mode.as_str() {
+        "server" => run_server(a, start).await,
+        "client" => run_client(a, start, exec_to_main).await,
+        m => bail!("unknown mode {m}"),
+    }
+}

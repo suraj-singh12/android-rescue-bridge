@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release/main: no cleartext anywhere, system CAs only.
+     NOTE: this policy is enforced by Java networking stacks (HttpURLConnection,
+     OkHttp, WebView). Sockets opened by the Go core do NOT consult it; the core
+     and SessionConfig enforce wss:// themselves. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

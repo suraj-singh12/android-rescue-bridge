@@ -1,0 +1,92 @@
+# Android Rescue Companion — R0.3 architecture
+
+The Companion is a separate Android app with a desktop test client. It is not part of Android Rescue Local (unchanged) or of the ADB-tunnel Rescue Bridge. It never uses ADB.
+
+```text
+Android Companion (Java UI + Go core AAR)                       Desktop test client (Go, macOS/Linux/Windows)
+ SAF folder picker ─ SafFileSource ─┐                                   arr-desktop
+ Foreground service, notification   │  mobile.Session (gomobile)              │
+ with countdown and Stop            ├─ phone agent: approval, scopes,         ├─ recovery client: resume,
+ Approval screen with 6-digit code  │   read-only list/get, TTL, revoke       │   SHA-256, no-clobber, lanes
+ ConnectivityManager callback ──────┘                                         │
+            │  direct: ICE (free STUN) + QUIC, TLS 1.3 pinned both ways ─────┤ preferred
+            │  relay: WSS → Workers Free + Durable Object room, TLS 1.3 ─────┤ fallback (opaque, bounded,
+            │          inside; also carries signaling and "moved" notices    │  token-admitted, fail-closed)
+```
+
+## Layers (transport independent of recovery)
+
+| Layer | Package | Notes |
+|---|---|---|
+| Recovery protocol | `core/internal/proto`, `phone`, `desktop` | Closed op set: hello, list, get (offset resume), ping. Runs over any authenticated byte stream. |
+| Session security | `core/internal/secure` | Ephemeral Ed25519 identities; phone key pinned from the invite; SAS from the TLS 1.3 exporter; desktop bound after approval |
+| Secure channel | relay: TLS 1.3 over the relay stream; direct: QUIC's TLS 1.3 with the same identities (`secure.Channel`) | Same pin checks and SAS derivation on both paths; no double encryption on the direct path |
+| Paths | `core/internal/transport`, `core/internal/icequic` | Race direct against relay; 1.5 s grace; sticky relay after a direct failure; up to 4 QUIC lanes per ICE pair |
+| Platform bridge | `core/mobile` (gomobile) ↔ `android/companion` (Java) | Contract `spec/mobile_api.go`; SAF reads arrive as detached read-only file descriptors |
+
+## Session lifecycle
+
+1. **Start.** The owner adds folders (SAF tree grants, not persisted), picks 15/30/60 min and taps Start. A foreground `dataSync` service starts with an ongoing notification showing a countdown and Stop. The core creates an ephemeral key and the invite `ARR1-…`.
+2. **Reachable.**
+   - The phone keeps one relay data socket and one signaling socket open if a relay URL is configured.
+   - It answers ICE offers arriving through signaling.
+   - With no relay URL there is no signaling channel and the phone is not reachable over the internet. Manual signaling is a roadmap item.
+3. **Connect.** The desktop races direct ICE+QUIC against the relay. It requires the phone's QUIC/TLS key to equal the invite pin.
+4. **Approve.** The desktop proves the invite secret. The phone shows the desktop name, key and 6-digit code. The owner must tick "the helper read me this same code" before Allow is enabled. Denial or a 2-minute timeout ends the session.
+5. **Recover.**
+   - The desktop can only list and get files inside approved scopes.
+   - Multi-file recovery on the direct path uses up to 4 lanes; the relay path uses 1.
+   - Each file is verified against the phone's SHA-256 and saved under a new name if one exists.
+6. **Network change.**
+   - ConnectivityManager invokes `NetworkChanged()`. The phone drops live connections, redials its relay sockets on the new network and sends `moved`.
+   - The desktop's control socket receives `moved`, drops its stale path and resumes.
+   - QUIC/ICE also survives NAT rebinding without any of this.
+7. **End.**
+   - Stop, expiry or Android's dataSync timeout revokes at once: connections close and reconnects get an authenticated refusal for 5 s.
+   - The service then stops (`START_NOT_STICKY`).
+   - The app has no boot receiver and nothing persists.
+
+## Relay v0.3 (relay-worker/)
+
+The design and details are in `relay-worker/docs/RELAY.md` and `RELAY_PROTOCOL.md`.
+
+- **Fail closed.**
+  - `RELAY_ENABLED` defaults to `"0"`, which makes every route return 503.
+  - `workers_dev` and `preview_urls` are off and there are no routes.
+  - The check `scripts/check-deploy-disabled.mjs` enforces this and runs first in `npm test`.
+- **Admission tokens.**
+  - Desktops need `tok = base64url(u64be(exp) ‖ HMAC-SHA256(RELAY_KEY, "arr-relay-v1|route|exp"))`, valid for 24 h at most.
+  - Without a valid `RELAY_KEY` the relay refuses desktops.
+  - A room forwards nothing until a token-holding desktop joins.
+- **Quota governor.**
+  - It meters per UTC day, with defaults at 80 % of the Workers Free limits.
+  - Incoming messages are counted 1:1, which is conservative.
+  - When the budget is exhausted, new upgrades get 503 `quota_exhausted` with a retry time and data sockets close with 4029.
+  - If the governor fails, the relay refuses.
+- **Rate limit.** A per-IP token bucket allows 30 upgrades per minute with a burst of 10. Bucket keys are HMACs of the IP, so raw IPs are never stored.
+- **R0.2 bounds kept:**
+  - 1 MiB message cap, 4 GiB per room, 1 h room lifetime, 1 MiB signaling budget.
+  - Single-use pairing and the hibernation API.
+  - `webSocketMessage` stays synchronous.
+
+## Android app (android/)
+
+| Item | Value |
+|---|---|
+| Package | `com.androidrescue.remote.companion`, version 0.3.0-proto |
+| SDK levels | minSdk 31, targetSdk/compileSdk 36. minSdk 31 was chosen for `SSLEngines.exportKeyingMaterial`. The Go core no longer needs it, so it could be lowered to 29 after device tests. |
+| Permissions | INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS. No storage permissions, no boot receiver (enforced by a Gradle manifest-policy check). |
+| Native code | `libgojni.so` for arm64-v8a and x86_64, 16 KB-page aligned |
+| Signing | Release is signed with a public TEST-ONLY key (`android/signing/README.md`); debug uses the debug key |
+| Build | AGP 8.13.2, Gradle 8.14.9, NDK r27c, gomobile pinned (`android/README.md`) |
+
+## Desktop test client
+
+`core/cmd/arr-desktop` is pure Go (CGO off) and cross-compiles to darwin/arm64, darwin/amd64, linux and windows. Mach-O headers are recorded in `evidence/desktop-build/build.log`. It has never been run on a Mac.
+
+Its options include:
+- `--invite-file`;
+- `--relay-key-file` or `ARR_RELAY_KEY` (the helper operates the relay and mints tokens);
+- `--lanes`, `--get`, `--list` and `--out`.
+
+`core/cmd/arr-phone` runs the same core on host directories for tests and demos.

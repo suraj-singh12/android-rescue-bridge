@@ -1,0 +1,12 @@
+package com.androidrescue.remote.companion.core;
+
+/**
+ * App-side view of the gomobile core (r03/spec/mobile_api.go). Production
+ * uses {@link GomobileCoreBridge}; tests substitute a fake via {@link Core}.
+ * Go {@code int} maps to Java {@code long} in gomobile, hence the long ids/fds.
+ */
+public interface CoreBridge {
+    CoreSession newSession(String configJson, CoreFileSource fs, CoreListener listener) throws Exception;
+
+    String version();
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="pad">16dp</dimen>
+    <dimen name="gap">8dp</dimen>
+    <dimen name="sas_text">56sp</dimen>
+    <dimen name="stop_height">72dp</dimen>
+</resources>

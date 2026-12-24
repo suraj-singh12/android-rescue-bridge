@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rescue Companion</string>
+    <string name="intro">Share selected folders with a helper you trust, for a limited time. Nothing is shared until you approve the helper\'s computer. You can stop at any time.</string>
+    <string name="folders_title">Folders to share</string>
+    <string name="folders_none">No folders selected yet.</string>
+    <string name="add_folder">Add folder</string>
+    <string name="clear_folders">Remove all</string>
+    <string name="session_length">Session length</string>
+    <string name="minutes_15">15 min</string>
+    <string name="minutes_30">30 min</string>
+    <string name="minutes_60">60 min</string>
+    <string name="relay_url">Relay URL (optional)</string>
+    <string name="relay_url_hint">wss://… (no relay deployed yet)</string>
+    <string name="relay_token">Relay token (optional)</string>
+    <string name="demo_mode">Demo: fake helper request after start (stub core, debug build only)</string>
+    <string name="start_sharing">Start sharing</string>
+    <string name="stop_sharing">Stop sharing</string>
+    <string name="invite_title">Invite for your helper</string>
+    <string name="invite_explain">Send this to your helper. It only works while sharing is on.</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share…</string>
+    <string name="copied">Invite copied</string>
+    <string name="time_left">Time left</string>
+    <string name="state_fmt">Status: %1$s</string>
+    <string name="path_fmt">Connection: %1$s</string>
+    <string name="bytes_fmt">Served: %1$s</string>
+    <string name="last_file_fmt">Last file: %1$s</string>
+    <string name="ended_fmt">Sharing ended: %1$s</string>
+    <string name="err_no_folders">Add at least one folder first.</string>
+    <string name="err_notifications">Notifications are required so you can always see and stop sharing. Allow notifications to continue.</string>
+    <string name="open_notification_settings">Open notification settings</string>
+    <string name="err_folder">Could not read that folder.</string>
+    <string name="core_version_fmt">Core: %1$s</string>
+    <string name="log_title">Activity</string>
+
+    <string name="channel_session">Sharing session</string>
+    <string name="channel_session_desc">Shown while folders are being shared. Tap Stop to end.</string>
+    <string name="channel_approval">Helper requests</string>
+    <string name="channel_approval_desc">A helper\'s computer asks to connect.</string>
+    <string name="notif_title_active">Sharing folders with a helper</string>
+    <string name="notif_title_starting">Starting sharing…</string>
+    <string name="notif_approval_title">Helper wants to connect</string>
+    <string name="notif_approval_text">%1$s: check code %2$s</string>
+
+    <string name="approval_title">A helper wants to connect</string>
+    <string name="approval_desktop">Computer</string>
+    <string name="approval_key">Computer key</string>
+    <string name="approval_code">Code</string>
+    <string name="approval_instructions">Ask your helper to read their code aloud. Only allow if it is exactly the same as the code above.</string>
+    <string name="approval_confirm">The helper read me this same code</string>
+    <string name="allow">Allow</string>
+    <string name="deny">Deny</string>
+</resources>

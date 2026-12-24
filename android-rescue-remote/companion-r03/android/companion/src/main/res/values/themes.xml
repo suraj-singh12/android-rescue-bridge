@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:colorAccent">@color/brand</item>
+    </style>
+    <style name="AppTheme.Dialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:colorAccent">@color/brand</item>
+    </style>
+</resources>

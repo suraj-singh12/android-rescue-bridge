@@ -1,0 +1,195 @@
+import com.android.build.api.artifact.SingleArtifact
+
+plugins {
+    id "com.android.application"
+}
+
+// ---- Signing -------------------------------------------------------------
+// Default: the TEST-ONLY key in ../signing (password is public, see
+// signing/test-release.properties). A real key can be supplied via env vars.
+def signingProps = new Properties()
+def signingPropsFile = rootProject.file("signing/test-release.properties")
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+def envOr = { String env, String prop ->
+    def v = System.getenv(env)
+    return (v != null && !v.isEmpty()) ? v : signingProps.getProperty(prop)
+}
+def keystorePath = envOr("ARR_KEYSTORE", "storeFile")
+
+android {
+    namespace "com.androidrescue.remote.companion"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.androidrescue.remote.companion"
+        minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
+        targetSdk 36
+        versionCode 3
+        versionName "0.3.0-proto"
+        // gomobile AAR ships arm64-v8a and x86_64 only.
+        ndk {
+            abiFilters "arm64-v8a", "x86_64"
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath != null) {
+                storeFile System.getenv("ARR_KEYSTORE") ? file(keystorePath) : rootProject.file("signing/" + keystorePath)
+                storePassword envOr("ARR_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias envOr("ARR_KEY_ALIAS", "keyAlias")
+                keyPassword envOr("ARR_KEY_PASSWORD", "keyPassword")
+                enableV1Signing false
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            signingConfig signingConfigs.release
+        }
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // gomobile .so files are already stripped (-ldflags=-s -w).
+            keepDebugSymbols += ["**/libgojni.so"]
+        }
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                maxHeapSize = "2g"
+                systemProperty "robolectric.logging.enabled", "true"
+                // Robolectric downloads android-all jars from Maven Central into a
+                // local Maven repo; HOME is read-only here, so use GRADLE_USER_HOME.
+                systemProperty "maven.repo.local", new File(gradle.gradleUserHomeDir, "robolectric-m2").absolutePath
+            }
+        }
+    }
+
+    lint {
+        abortOnError true
+        warningsAsErrors false
+        checkReleaseBuilds true
+        htmlReport true
+        xmlReport true
+        textReport true
+        sarifReport false
+    }
+}
+
+dependencies {
+    // gomobile-generated core (stub now; real core later via scripts/build-core-aar.sh).
+    implementation files("libs/arrcore.aar")
+
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.18.1"
+}
+
+// ---- Merged-manifest policy check -----------------------------------------
+// Fails the build if the merged manifest (app + AAR) requests anything the
+// Companion must never have, or lacks the required safety attributes.
+abstract class ManifestPolicyCheck extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getMergedManifest()
+
+    @OutputFile
+    abstract RegularFileProperty getReport()
+
+    @TaskAction
+    void check() {
+        def ns = "http://schemas.android.com/apk/res/android"
+        def xml = new groovy.xml.XmlParser(false, true).parse(getMergedManifest().get().asFile)
+        def attr = { node, String name -> node.attributes().find { k, v -> k.toString() == "android:" + name || k.toString().endsWith("}" + name) }?.value }
+        def perms = xml["uses-permission"].collect { attr(it, "name") } as Set
+        def forbidden = [
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            "android.permission.MANAGE_EXTERNAL_STORAGE",
+            "android.permission.MANAGE_DOCUMENTS",
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VIDEO",
+            "android.permission.READ_MEDIA_AUDIO",
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+            "android.permission.ACCESS_MEDIA_LOCATION",
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.BIND_ACCESSIBILITY_SERVICE",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.QUERY_ALL_PACKAGES",
+            "android.permission.USE_FULL_SCREEN_INTENT",
+            "android.permission.WAKE_LOCK",
+        ]
+        def required = [
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            "android.permission.POST_NOTIFICATIONS",
+        ]
+        def errors = []
+        forbidden.each { if (perms.contains(it)) errors << "forbidden permission: " + it }
+        required.each { if (!perms.contains(it)) errors << "missing permission: " + it }
+        def app = xml.application[0]
+        if (attr(app, "allowBackup") != "false") errors << "application allowBackup must be false"
+        if (attr(app, "usesCleartextTraffic") != "false") errors << "application usesCleartextTraffic must be false"
+        if (attr(app, "dataExtractionRules") == null) errors << "application dataExtractionRules missing"
+        if (attr(app, "networkSecurityConfig") == null) errors << "application networkSecurityConfig missing"
+        app.receiver.each { r -> errors << "no broadcast receivers allowed: " + attr(r, "name") }
+        app.service.each { s ->
+            if (attr(s, "exported") != "false") errors << "service must be exported=false: " + attr(s, "name")
+            if (attr(s, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE") errors << "accessibility service: " + attr(s, "name")
+            if (s["intent-filter"]) errors << "service must not have intent filters: " + attr(s, "name")
+        }
+        def fgs = app.service.find { attr(it, "name")?.endsWith("CompanionSessionService") }
+        if (fgs == null) errors << "CompanionSessionService missing"
+        else if (attr(fgs, "foregroundServiceType") != "dataSync") errors << "CompanionSessionService foregroundServiceType must be dataSync"
+        xml.depthFirst().findAll { it instanceof groovy.util.Node && it.name().toString() == "action" }.each { a ->
+            def n = attr(a, "name")
+            if (n in ["android.intent.action.BOOT_COMPLETED", "android.intent.action.LOCKED_BOOT_COMPLETED",
+                      "android.intent.action.MY_PACKAGE_REPLACED", "android.accessibilityservice.AccessibilityService"]) {
+                errors << "forbidden intent action: " + n
+            }
+        }
+        def lines = ["merged manifest: " + getMergedManifest().get().asFile, "permissions: " + perms.sort().join(", ")]
+        lines += errors.isEmpty() ? ["RESULT: PASS"] : errors.collect { "ERROR: " + it } + ["RESULT: FAIL"]
+        getReport().get().asFile.text = lines.join("\n") + "\n"
+        lines.each { logger.lifecycle(it) }
+        if (!errors.isEmpty()) throw new GradleException("Manifest policy check failed:\n" + errors.join("\n"))
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def cap = variant.name.substring(0, 1).toUpperCase() + variant.name.substring(1)
+        def t = tasks.register("check${cap}ManifestPolicy", ManifestPolicyCheck) {
+            mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST.INSTANCE))
+            report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
+        }
+        tasks.named("check").configure { dependsOn t }
+        tasks.matching { it.name == "assemble${cap}".toString() }.configureEach { dependsOn t }
+    }
+}

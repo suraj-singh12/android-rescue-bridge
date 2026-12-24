@@ -1,0 +1,456 @@
+// Package mobile is the gomobile-facing API of the Android Rescue Companion
+// core (R0.3). Java sees it as com.androidrescue.core.mobile.* when bound with
+//
+//	gomobile bind -javapkg com.androidrescue.core ./mobile
+//
+// The contract is spec/mobile_api.go (R0.3). The core serves owner-selected
+// SAF folders read-only to one approved desktop for a limited time, over a
+// direct ICE+QUIC path or the opaque relay. There is no write, shell, ADB or
+// install capability anywhere in this package.
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
+)
+
+// FileSource is implemented in Java over the Storage Access Framework (SAF).
+// See spec/mobile_api.go for the JSON formats.
+type FileSource interface {
+	ListJSON(scope string, path string) (string, error)
+	StatJSON(scope string, path string) (string, error)
+	OpenFd(scope string, path string) (int, error)
+}
+
+// Listener receives events for the UI. It must return quickly.
+type Listener interface {
+	OnApprovalRequest(requestID int, desktopName string, desktopKey string, sas string)
+	OnEvent(json string)
+}
+
+// Session is one owner-started, time-limited sharing session.
+type Session struct {
+	cfg      config
+	agent    *phone.Agent
+	listener *transport.PhoneListener
+	ui       Listener
+	ctx      context.Context
+	cancel   context.CancelFunc
+
+	started atomic.Bool
+	reqID   atomic.Int64
+	mu      sync.Mutex
+	pending map[int]chan bool
+	path    atomic.Value // string
+	stopped atomic.Bool
+}
+
+type config struct {
+	Scopes     []string `json:"scopes"`
+	TTLSeconds int      `json:"ttl_seconds"`
+	RelayURL   string   `json:"relay_url"`
+	STUN       *[]string `json:"stun"` // absent: DefaultSTUN; [] disables STUN
+	P2P        *bool    `json:"p2p"`
+	ApprovalS  int      `json:"approval_timeout_seconds"`
+	// Loopback restricts ICE to loopback candidates (single-host tests).
+	Loopback bool `json:"loopback_candidates"`
+	// AllowLANWs (debug builds only) permits ws:// to a private LAN IPv4
+	// relay for physical acceptance tests before any relay is deployed.
+	AllowLANWs bool `json:"allow_lan_ws"`
+	// Unknown keys (e.g. "demo", "relay_token") are ignored.
+}
+
+// DefaultSTUN is used when the config names none (free, no account).
+var DefaultSTUN = []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}
+
+// Bounds enforced regardless of what the UI sends.
+const (
+	minTTL = 60
+	maxTTL = 2 * 3600
+)
+
+func privateLAN(h string) bool {
+	ip := net.ParseIP(h)
+	return ip != nil && ip.To4() != nil && ip.IsPrivate()
+}
+
+func validRelayURL(s string, allowLAN bool) error {
+	if s == "" {
+		return nil
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return errors.New("relay URL is not a URL")
+	}
+	switch u.Scheme {
+	case "wss":
+		return nil
+	case "ws":
+		// Plain WebSocket only for local testing (host loopback / emulator host).
+		h := u.Hostname()
+		if h == "127.0.0.1" || h == "localhost" || h == "10.0.2.2" || h == "::1" || (allowLAN && privateLAN(h)) {
+			return nil
+		}
+		return errors.New("relay URL must use wss:// (ws:// only for local testing)")
+	}
+	return errors.New("relay URL must use wss://")
+}
+
+// NewSession validates the config and creates the session (not yet reachable).
+func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) {
+	var c config
+	if err := json.Unmarshal([]byte(configJSON), &c); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if fs == nil || l == nil {
+		return nil, errors.New("file source and listener are required")
+	}
+	if len(c.Scopes) == 0 {
+		return nil, errors.New("select at least one folder")
+	}
+	if c.TTLSeconds < minTTL || c.TTLSeconds > maxTTL {
+		return nil, fmt.Errorf("session length must be between %d and %d seconds", minTTL, maxTTL)
+	}
+	if err := validRelayURL(c.RelayURL, c.AllowLANWs); err != nil {
+		return nil, err
+	}
+	if c.ApprovalS <= 0 || c.ApprovalS > 600 {
+		c.ApprovalS = 120
+	}
+	p2p := c.P2P == nil || *c.P2P
+	if !p2p && c.RelayURL == "" {
+		return nil, errors.New("enable direct connections or set a relay URL")
+	}
+	stun := DefaultSTUN
+	if c.STUN != nil {
+		stun = *c.STUN
+	}
+	s := &Session{cfg: c, ui: l, pending: map[int]chan bool{}}
+	s.path.Store("")
+	src, err := newSAFSource(fs, c.Scopes)
+	if err != nil {
+		return nil, err
+	}
+	agent, err := phone.New(phone.Config{
+		Source:          src,
+		TTL:             time.Duration(c.TTLSeconds) * time.Second,
+		Relay:           c.RelayURL,
+		Approver:        s.approve,
+		ApprovalTimeout: time.Duration(c.ApprovalS) * time.Second,
+		IdleTimeout:     12 * time.Second,
+		Logf:            func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Events:          s.onAgentEvent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.agent = agent
+	inv := agent.Invite()
+	s.listener = &transport.PhoneListener{Route: inv.Route(), Me: agent.Identity(),
+		Logf: func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Serve: func(ctx context.Context, c net.Conn, kind, detail string) {
+			s.path.Store(kind)
+			_ = s.agent.ServeConn(ctx, c)
+			if s.agent.State() == phone.StateActive {
+				s.state("waiting", "")
+			}
+		}}
+	if p2p {
+		s.listener.P2P = &transport.DirectConfig{STUN: stun}
+		if c.Loopback {
+			s.listener.P2P.IncludeLoopback, s.listener.P2P.Interfaces = true, []string{"lo"}
+		}
+	}
+	if c.RelayURL != "" {
+		s.listener.Relay = &transport.RelayConfig{BaseURL: c.RelayURL}
+	}
+	return s, nil
+}
+
+// Invite returns the invite string ("ARR1-...") the owner shares with the helper.
+func (s *Session) Invite() string { return s.agent.Invite().Encode() }
+
+// Start makes the phone reachable on the enabled paths. Non-blocking.
+func (s *Session) Start() error {
+	if s.agent.State() != phone.StateActive {
+		return errors.New("session already ended")
+	}
+	if !s.started.CompareAndSwap(false, true) {
+		return nil
+	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	if s.cfg.RelayURL == "" {
+		// Without a relay there is no signaling channel: direct connections
+		// need the relay room (or a future manual exchange).
+		s.event(map[string]any{"type": "log", "msg": "no relay URL: the desktop cannot reach this phone over the internet"})
+	}
+	go s.listener.Run(s.ctx)
+	go s.progress()
+	go func() {
+		<-s.agent.Done()
+		s.finish()
+	}()
+	s.state("waiting", "")
+	return nil
+}
+
+func (s *Session) finish() {
+	reason := map[phone.State]string{phone.StateRevoked: "revoked", phone.StateExpired: "expired", phone.StateDenied: "denied"}[s.agent.State()]
+	if reason == "" {
+		reason = "error"
+	}
+	s.mu.Lock()
+	for id, ch := range s.pending {
+		close(ch)
+		delete(s.pending, id)
+	}
+	s.mu.Unlock()
+	s.state("ended", reason)
+	// Keep answering reconnects briefly with an authenticated refusal, then
+	// release every socket. Nothing keeps running after this.
+	time.AfterFunc(5*time.Second, func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+	})
+}
+
+// Approve / Deny answer an approval request. Stale IDs are ignored.
+func (s *Session) Approve(requestID int) { s.answer(requestID, true) }
+func (s *Session) Deny(requestID int)    { s.answer(requestID, false) }
+
+func (s *Session) answer(id int, ok bool) {
+	s.mu.Lock()
+	ch := s.pending[id]
+	delete(s.pending, id)
+	s.mu.Unlock()
+	if ch != nil {
+		ch <- ok
+	}
+}
+
+// approve is called by the agent (one request at a time).
+func (s *Session) approve(ctx context.Context, r phone.ApprovalRequest) bool {
+	id := int(s.reqID.Add(1))
+	ch := make(chan bool, 1)
+	s.mu.Lock()
+	s.pending[id] = ch
+	s.mu.Unlock()
+	go s.ui.OnApprovalRequest(id, r.DesktopName, r.DesktopKey, r.SAS)
+	select {
+	case ok, open := <-ch:
+		return open && ok
+	case <-ctx.Done():
+		s.mu.Lock()
+		delete(s.pending, id)
+		s.mu.Unlock()
+		s.event(map[string]any{"type": "approval_closed", "request_id": id, "reason": "timeout"})
+		return false
+	}
+}
+
+// Stop ends the session immediately (owner tapped Stop). Idempotent.
+func (s *Session) Stop() {
+	if s.stopped.CompareAndSwap(false, true) {
+		go s.agent.Revoke()
+		if !s.started.Load() {
+			go s.finish()
+		}
+	}
+}
+
+// NetworkChanged is called from ConnectivityManager callbacks so live
+// connections are re-established at once instead of after a timeout.
+func (s *Session) NetworkChanged() {
+	if !s.started.Load() || s.agent.State() != phone.StateActive {
+		return
+	}
+	go func() {
+		s.listener.Kick()
+		n := s.agent.DropConnections()
+		s.event(map[string]any{"type": "log", "msg": fmt.Sprintf("network changed: reconnecting (%d connection(s) dropped)", n)})
+	}()
+}
+
+// ExpiresAtUnixMs returns the session expiry time.
+func (s *Session) ExpiresAtUnixMs() int64 { return s.agent.Invite().Expires.UnixMilli() }
+
+// State returns "active", "revoked", "expired" or "denied".
+func (s *Session) State() string { return string(s.agent.State()) }
+
+// Version identifies the core build.
+func Version() string { return "r03-core-0.3.0" }
+
+func (s *Session) onAgentEvent(kind string, f map[string]any) {
+	switch kind {
+	case "connected":
+		s.state("connected", "")
+	case "transfer":
+		s.event(map[string]any{"type": "state", "state": "transferring", "path": s.path.Load(), "file": f["file"]})
+	}
+}
+
+func (s *Session) state(st, reason string) {
+	s.event(map[string]any{"type": "state", "state": st, "path": s.path.Load(), "reason": reason})
+}
+
+func (s *Session) event(m map[string]any) {
+	b, _ := json.Marshal(m)
+	s.ui.OnEvent(string(b))
+}
+
+func (s *Session) progress() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	var last int64 = -1
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-t.C:
+			if n := s.agent.Stats.BytesServed.Load(); n != last {
+				last = n
+				s.event(map[string]any{"type": "progress", "bytes_served": n})
+			}
+		}
+	}
+}
+
+// --- SAF bridge ---
+
+type safSource struct {
+	fs     FileSource
+	scopes []string
+}
+
+func newSAFSource(fs FileSource, scopes []string) (*safSource, error) {
+	seen := map[string]bool{}
+	for _, n := range scopes {
+		if n == "" || strings.ContainsAny(n, "/\\\x00") || n == "." || n == ".." || seen[n] {
+			return nil, fmt.Errorf("invalid folder name %q", n)
+		}
+		seen[n] = true
+	}
+	return &safSource{fs: fs, scopes: append([]string(nil), scopes...)}, nil
+}
+
+func (s *safSource) Scopes() []string { return append([]string(nil), s.scopes...) }
+
+// javaPath maps the agent's cleaned path ("." = root) to the contract's ("" = root).
+func javaPath(rel string) string {
+	if rel == "." {
+		return ""
+	}
+	return rel
+}
+
+// FileSource calls cross into Java and may block on slow providers.
+const fsTimeout = 30 * time.Second
+
+func call[T any](f func() (T, error)) (T, error) {
+	type res struct {
+		v   T
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { v, err := f(); ch <- res{v, err} }()
+	select {
+	case r := <-ch:
+		return r.v, r.err
+	case <-time.After(fsTimeout):
+		var zero T
+		return zero, errors.New("storage provider did not answer in time")
+	}
+}
+
+type jsonEntry struct {
+	Name  string `json:"name"`
+	Dir   bool   `json:"dir"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+}
+
+func (e jsonEntry) entry() phone.Entry {
+	return phone.Entry{Name: e.Name, Dir: e.Dir, Size: e.Size, Mtime: time.UnixMilli(e.Mtime)}
+}
+
+func mapJavaErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	m := strings.ToLower(err.Error())
+	if strings.Contains(m, "not found") || strings.Contains(m, "no such") || strings.Contains(m, "filenotfound") {
+		return os.ErrNotExist
+	}
+	if strings.Contains(m, "invalid path") || strings.Contains(m, "scope") {
+		return phone.ErrScope
+	}
+	return err
+}
+
+func (s *safSource) List(scope, rel string) ([]phone.Entry, error) {
+	js, err := call(func() (string, error) { return s.fs.ListJSON(scope, javaPath(rel)) })
+	if err != nil {
+		return nil, mapJavaErr(err)
+	}
+	var ents []jsonEntry
+	if err := json.Unmarshal([]byte(js), &ents); err != nil {
+		return nil, errors.New("storage provider returned an invalid listing")
+	}
+	out := make([]phone.Entry, 0, len(ents))
+	for _, e := range ents {
+		if e.Name == "" || strings.ContainsAny(e.Name, "/\\\x00") || e.Name == "." || e.Name == ".." {
+			continue
+		}
+		out = append(out, e.entry())
+	}
+	return out, nil
+}
+
+func (s *safSource) Stat(scope, rel string) (phone.Entry, error) {
+	js, err := call(func() (string, error) { return s.fs.StatJSON(scope, javaPath(rel)) })
+	if err != nil {
+		return phone.Entry{}, mapJavaErr(err)
+	}
+	var e jsonEntry
+	if err := json.Unmarshal([]byte(js), &e); err != nil {
+		return phone.Entry{}, errors.New("storage provider returned an invalid entry")
+	}
+	return e.entry(), nil
+}
+
+func (s *safSource) Open(scope, rel string) (phone.File, phone.Entry, error) {
+	st, err := s.Stat(scope, rel)
+	if err != nil {
+		return nil, phone.Entry{}, err
+	}
+	if st.Dir {
+		return nil, phone.Entry{}, os.ErrNotExist
+	}
+	fd, err := call(func() (int, error) { return s.fs.OpenFd(scope, javaPath(rel)) })
+	if err != nil {
+		return nil, phone.Entry{}, mapJavaErr(err)
+	}
+	if fd < 0 {
+		return nil, phone.Entry{}, errors.New("storage provider returned no descriptor")
+	}
+	f := os.NewFile(uintptr(fd), scope+"/"+rel) // Go owns and closes the fd
+	if f == nil {
+		return nil, phone.Entry{}, errors.New("invalid descriptor")
+	}
+	return f, st, nil
+}
+
+func (s *safSource) Close() error { return nil }

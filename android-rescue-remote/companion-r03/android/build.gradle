@@ -1,0 +1,4 @@
+// Root build file. Plugin versions are pinned here.
+plugins {
+    id "com.android.application" version "8.13.2" apply false
+}

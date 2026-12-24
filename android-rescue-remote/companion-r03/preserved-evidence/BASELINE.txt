@@ -1,0 +1,4 @@
+repository: suraj-singh12/android-rescue-bridge
+baseline:   origin/dev 7209f44f5d311475224cb8ee5754e470293ce02b
+patches:    0001 (R0.2 connectivity-r02), 0002 (R0.3 companion-r03); sha256 in SHA256SUMS
+scope:      android-rescue-remote/connectivity-r02/ and android-rescue-remote/companion-r03/ only

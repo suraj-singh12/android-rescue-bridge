@@ -1,0 +1,70 @@
+# Android Rescue Remote R0.3 relay (v0.3). LOCAL QUALIFICATION ONLY.
+#
+# Deployment is disabled by design (docs/RELAY.md, docs/TERMS_REVIEW.md):
+#   - RELAY_ENABLED = "0": every route except /healthz returns 503 relay_disabled
+#   - workers_dev = false, preview_urls = false, no routes, no custom domains
+#   - package.json has no deploy script
+# `node scripts/check-deploy-disabled.mjs` enforces all of the above.
+#
+# Local run (no account, no login):
+#   npx wrangler dev --local --ip 127.0.0.1 --var RELAY_ENABLED:1 --var TEST_MODE:1 \
+#     --var RELAY_KEY:<base64url 32-byte key>
+name = "arr-relay-r03"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RelayRoom"
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "QuotaSim"
+
+[[durable_objects.bindings]]
+name = "GOVERNOR"
+class_name = "QuotaGovernor"
+
+# Workers Free supports only SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom", "QuotaSim"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["QuotaGovernor"]
+
+[vars]
+# Fail-closed guard. Only "1" enables the relay.
+RELAY_ENABLED = "0"
+TEST_MODE = "0"
+# Only honoured when TEST_MODE = "1": lets desktops in without a token when
+# RELAY_KEY is unset. Never set in production.
+ALLOW_NO_TOKEN = "0"
+# RELAY_KEY is a secret (wrangler secret in production; --var in local tests).
+# It must NOT appear here.
+
+# Per-room bounds (unchanged from R0.2).
+MAX_ROOM_BYTES = "4294967296"
+MAX_ROOM_SECONDS = "3600"
+MAX_MESSAGE_BYTES = "1048576"
+
+# Quota governor: ~80% of the Workers Free daily limits (reset 00:00 UTC).
+DAILY_REQUEST_BUDGET = "80000"   # estimated DO requests (100,000/day on Free)
+DAILY_UPGRADE_BUDGET = "80000"   # admitted upgrades = Worker requests (100,000/day)
+DAILY_ROWS_BUDGET = "80000"      # SQLite rows written (100,000/day)
+DAILY_BYTES_BUDGET = "0"         # optional relayed-bytes cap; 0 = not enforced
+INCOMING_MSG_RATIO = "1"         # incoming WS messages per DO request (platform bills 20:1; 1 = conservative)
+REPORT_FIRST_MSGS = "16"         # first prepaid usage batch per room (doubles each time)
+REPORT_EVERY_MSGS = "1000"       # ... up to this many messages per batch
+REPORT_EVERY_BYTES = "67108864"  # ... or this many bytes (64 MiB)
+QUOTA_PERSIST_EVERY = "25"       # governor writes its state row after N unsaved calls
+QUOTA_PERSIST_REQUESTS = "100"   # ... or once 100 estimated requests are unsaved
+QUOTA_FLUSH_MS = "30000"         # smaller changes flushed by one alarm 30 s later
+
+# Per-client-IP token bucket on WebSocket upgrades.
+RATE_LIMIT_PER_MIN = "30"
+RATE_LIMIT_BURST = "10"
+RATE_LIMIT_MAX_KEYS = "10000"
