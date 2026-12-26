@@ -1,6 +1,6 @@
-# Physical acceptance — R0.4 (gate G1)
+# Physical acceptance — R0.5 (gate G1)
 
-**Status: pending.** Nothing here has run on a phone or a Mac yet. All R0.4 results so far come from host tests and simulation (`QUALIFICATION_R04.md`).
+**Status: pending.** Nothing here has run on a phone or a Mac yet. See the R0.5 [handoff](HANDOFF_R05.md) for host evidence.
 
 One script on the Mac runs the whole check. You answer a few yes/no questions about what the phone shows. It takes about 45 minutes, mostly waiting. Everything stays on your Wi-Fi: nothing is deployed, no account is created and nothing costs money. Only synthetic files are used.
 
@@ -14,6 +14,12 @@ One script on the Mac runs the whole check. You answer a few yes/no questions ab
 - **About 2 GB** free on the Mac and **600 MB** free on the phone.
 - A way to send a line of text from the phone to the Mac, for example email to yourself or any messaging app.
 
+Use a test phone with no existing ARR-Test folder. The script writes synthetic files there. A previous debug build may have a different test signature. If Android reports INSTALL_FAILED_UPDATE_INCOMPATIBLE, uninstall only the previous debug Companion before retrying.
+
+## Visual checks
+
+Try light and dark mode, large type, TalkBack and rotation. Check that folder removal is spoken by name, the timer and Stop remain reachable, and the keyboard leaves Done accessible. Before the scripted run try denying notification permission and returning from Settings. During approval make sure Allow stays disabled until confirmation. Record device, Android version and any clipping or confusing wording. Never include real invites or keys in screenshots.
+
 ## Run
 
 1. Extract the delivery ZIP. Open Terminal in the `acceptance` folder.
@@ -26,13 +32,15 @@ One script on the Mac runs the whole check. You answer a few yes/no questions ab
 
 4. Follow the prompts. The script:
    - checks the delivery checksums;
-   - installs the TEST app `arr-companion-0.4.0-proto-debug.apk` over USB;
+   - installs the TEST app `arr-companion-0.5.0-proto-debug.apk` over USB;
    - copies 22 synthetic files, including a 512 MiB one, to `/sdcard/ARR-Test`;
    - starts a relay on the Mac for your Wi-Fi only;
    - prints the **relay URL** to type into the app.
 
-   Each session starts with **Start sharing** on the phone. Each session has a new invite: tap **Share…** or **Copy**, send it to the Mac and copy it there. The script reads it from the clipboard.
-5. At the end, let the script uninstall the TEST app. It writes `~/arr-r04-acceptance/results.md` and an evidence ZIP that contains no invite, key or token.
+   In Rescue Companion tap the sliders at top right (**Connection settings**), enter that URL, then tap **Done**. Tap **Add folder**, select only **ARR-Test**, allow access, choose **15 min** and tap **Start sharing**. Allow notifications. The timer includes the wait for approval. On each new request compare every digit with the Mac before checking the box and tapping **Allow**. Deny any mismatch. After Stop, tap **Review folders** to reuse the selection.
+
+   Each session starts with **Start sharing** on the phone. Each session has a new invite: tap **Share invite** or **Copy invite**, send it to the Mac and copy it there. The script reads it from the clipboard.
+5. At the end, let the script uninstall the TEST app. It writes `~/arr-r05-acceptance/results.md` and an evidence ZIP that contains no invite, key or token.
 
 If macOS asks whether `node` or `workerd` may accept incoming network connections, click **Allow**. Without it the phone cannot reach the relay.
 
@@ -61,7 +69,7 @@ These checks need a relay on the internet. That waits for the Cloudflare terms d
 
 ## If a check fails
 
-Keep `results.md` and the evidence ZIP and record the failure in `QUALIFICATION_R04.md` as **physical** evidence. `adb logcat` is allowed for your own diagnosis; do not attach logs that contain personal data. Never distribute the TEST APK: its signing key is public.
+Keep `results.md` and the evidence ZIP and record the failure in the R0.5 handoff as **physical** evidence. `adb logcat` is allowed for your own diagnosis; do not attach logs that contain personal data. Never distribute the TEST APK: it uses a disposable debug signature.
 
 ## Developer rehearsal
 

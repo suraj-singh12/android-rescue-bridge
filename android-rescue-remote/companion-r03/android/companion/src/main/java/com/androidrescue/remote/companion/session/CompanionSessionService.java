@@ -216,6 +216,7 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                     return;
                 }
                 model.coreState = ev.state;
+                if (!ev.file.isEmpty()) model.lastFile = ev.file;
                 model.path = ev.path;
                 // Only "connected" means the shown request was answered (approved).
                 // "waiting"/"transferring" also come from unrelated connections
@@ -257,6 +258,7 @@ public class CompanionSessionService extends Service implements SessionModel.Con
         clearPending();
         if (allow) {
             session.approve(requestId);
+            model.approvedName = p.desktopName;
             model.addLog("Allowed " + p.desktopName);
         } else {
             session.deny(requestId);
@@ -311,6 +313,7 @@ public class CompanionSessionService extends Service implements SessionModel.Con
         nm.cancel(Notifications.ID_APPROVAL);
         model.pending = null;
         model.controller = null;
+        model.invite = "";
         model.phase = SessionModel.Phase.ENDED;
         model.endedReason = reason;
         model.endedDetail = detail == null ? "" : detail;
@@ -346,9 +349,16 @@ public class CompanionSessionService extends Service implements SessionModel.Con
         networkCallback = new ConnectivityManager.NetworkCallback() {
             private boolean sawInitial;
             private Boolean lastValidated;
+            private void showNetworkLoss(boolean lost) {
+                if (ended || networkCallback != this || model.networkLost == lost) return;
+                model.networkLost = lost;
+                updateNotification();
+                model.changed();
+            }
 
             @Override
             public void onAvailable(Network network) {
+                showNetworkLoss(false);
                 // The first callback just reports the current default network.
                 if (!sawInitial) {
                     sawInitial = true;
@@ -360,6 +370,7 @@ public class CompanionSessionService extends Service implements SessionModel.Con
 
             @Override
             public void onLost(Network network) {
+                showNetworkLoss(true);
                 sawInitial = true;
                 lastValidated = null;
                 scheduleNetworkChanged();

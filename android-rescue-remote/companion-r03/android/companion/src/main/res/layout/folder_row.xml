@@ -1,0 +1,23 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="16dp"
+    android:paddingEnd="6dp"
+    android:paddingVertical="5dp">
+    <TextView style="@style/Label"
+        android:id="@+id/folder_name"
+        android:drawableStart="@drawable/folder"
+        android:drawablePadding="12dp"
+        android:gravity="center_vertical"
+        android:layout_weight="1"
+        android:layout_width="0dp"/>
+    <ImageButton
+        android:id="@+id/remove"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:src="@drawable/close"
+        android:contentDescription="@string/remove_folder"
+        android:background="?android:attr/selectableItemBackgroundBorderless"/>
+</LinearLayout>

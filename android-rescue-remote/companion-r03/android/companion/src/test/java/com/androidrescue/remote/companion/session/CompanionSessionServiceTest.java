@@ -119,6 +119,7 @@ public class CompanionSessionServiceTest {
         assertTrue(shadowOf(svc).isForegroundStopped());
         assertEquals("expired", SessionModel.get().endedReason);
         assertNull(SessionModel.get().controller);
+        assertEquals("", SessionModel.get().invite);
     }
 
     @Test
@@ -146,6 +147,7 @@ public class CompanionSessionServiceTest {
         Notification n = shadowOf(nm).getNotification(Notifications.ID_APPROVAL);
         assertNotNull(n);
         assertEquals(Notifications.CHANNEL_APPROVAL, n.getChannelId());
+        assertFalse(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("557 059"));
         assertEquals(NotificationManager.IMPORTANCE_HIGH,
                 nm.getNotificationChannel(Notifications.CHANNEL_APPROVAL).getImportance());
         assertNotNull(n.contentIntent);
@@ -223,5 +225,17 @@ public class CompanionSessionServiceTest {
         assertNull(SessionModel.get().pending);
         assertEquals("revoked", SessionModel.get().endedReason);
         assertNotNull(RuntimeEnvironment.getApplication());
+    }
+
+    @Test
+    public void transferFilenameArrivesOnStateBeforeByteCounts() {
+        ServiceTestSupport.startService();
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"transferring\",\"file\":\"DCIM/test.jpg\"}");
+        core.listener.onEvent("{\"type\":\"progress\",\"bytes_served\":128}");
+        shadowOf(Looper.getMainLooper()).idle();
+        SessionModel m = SessionModel.get();
+        assertEquals("DCIM/test.jpg", m.lastFile);
+        assertEquals(SessionStatus.TRANSFER, SessionStatus.from(m));
+        assertEquals(128, m.bytesServed);
     }
 }

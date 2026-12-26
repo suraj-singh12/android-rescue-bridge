@@ -1,3 +1,5 @@
+> **R0.5 owner evaluation** · [Design and maintenance](docs/DESIGN_R05.md) · [Handoff](docs/HANDOFF_R05.md) · [Mac acceptance](docs/PHYSICAL_ACCEPTANCE.md). Historical results below describe R0.3 and R0.4.
+
 # Android Rescue Companion — R0.3 prototype (R0.4 security review)
 
 R0.3 is an installable Android Companion prototype, with a desktop test client, a hardened zero-cost relay and the transport qualification. R0.4 added an independent security review with fixes (`docs/SECURITY_REVIEW_R04.md`) and a one-script physical acceptance procedure. It sits at the **physical acceptance gate** and is not integrated with Android Rescue Local, which is unchanged.

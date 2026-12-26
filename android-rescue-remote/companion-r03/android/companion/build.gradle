@@ -26,8 +26,8 @@ android {
         applicationId "com.androidrescue.remote.companion"
         minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
         targetSdk 36
-        versionCode 4
-        versionName "0.4.0-proto"
+        versionCode 5
+        versionName "0.5.0-proto"
         // gomobile AAR ships arm64-v8a and x86_64 only.
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -102,7 +102,7 @@ android {
 }
 
 dependencies {
-    // gomobile-generated core (stub now; real core later via scripts/build-core-aar.sh).
+    // gomobile-generated core (see scripts/build-core-aar.sh).
     implementation files("libs/arrcore.aar")
 
     testImplementation "junit:junit:4.13.2"

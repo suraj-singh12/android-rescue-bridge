@@ -29,7 +29,10 @@ public class ApprovalActivity extends Activity implements SessionModel.Observer 
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_approval);
-        setFinishOnTouchOutside(false);
+        ReadingColumn.install(this);
+        if (getResources().getConfiguration().screenHeightDp < 600) {
+            findViewById(R.id.approval_art).setVisibility(android.view.View.GONE);
+        }
         confirm = findViewById(R.id.confirm);
         allow = findViewById(R.id.allow);
         Button deny = findViewById(R.id.deny);
@@ -74,6 +77,9 @@ public class ApprovalActivity extends Activity implements SessionModel.Observer 
         ((TextView) findViewById(R.id.desktop_name)).setText(r.desktopName);
         ((TextView) findViewById(R.id.desktop_key)).setText(r.desktopKey);
         ((TextView) findViewById(R.id.sas)).setText(r.sas);
+        findViewById(R.id.sas).setContentDescription(r.sas.replace(" ", "").replaceAll("([0-9])", "$1 "));
+        findViewById(R.id.desktop_key).setContentDescription(getString(R.string.key, r.desktopKey));
+        ((TextView) findViewById(R.id.scopes)).setText(String.join("\n", model.scopes));
     }
 
     private void answer(boolean allowIt) {

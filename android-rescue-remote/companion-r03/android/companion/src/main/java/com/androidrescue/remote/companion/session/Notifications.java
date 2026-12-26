@@ -44,17 +44,9 @@ public final class Notifications {
     }
 
     static String stateText(Context ctx, SessionModel m) {
-        if (m.phase == SessionModel.Phase.STARTING) return ctx.getString(R.string.notif_title_starting);
-        String s;
-        switch (m.coreState) {
-            case "connected": s = "Helper connected"; break;
-            case "transferring": s = "Helper is copying files"; break;
-            case "waiting": s = "Waiting for helper"; break;
-            default: s = "Sharing is on"; break;
-        }
-        if ("p2p".equals(m.path)) s += " · direct";
-        else if ("relay".equals(m.path)) s += " · via relay";
-        if (m.bytesServed > 0) s += " · " + Formatter.formatShortFileSize(ctx, m.bytesServed) + " sent";
+        String s = ctx.getString(SessionStatus.from(m).title);
+        if (m.bytesServed > 0) s += " · " + ctx.getString(R.string.sent,
+                Formatter.formatShortFileSize(ctx, m.bytesServed));
         return s;
     }
 
@@ -67,13 +59,12 @@ public final class Notifications {
                 Icon.createWithResource(ctx, R.drawable.ic_stat_share),
                 ctx.getString(R.string.stop_sharing),
                 serviceAction(ctx, CompanionSessionService.ACTION_STOP, 1)).build();
-        String folders = String.join(", ", m.scopes);
+
         Notification.Builder b = new Notification.Builder(ctx, CHANNEL_SESSION)
                 .setSmallIcon(R.drawable.ic_stat_share)
-                .setContentTitle(ctx.getString(m.phase == SessionModel.Phase.STARTING
-                        ? R.string.notif_title_starting : R.string.notif_title_active))
+                .setContentTitle(ctx.getString(R.string.notif_title_active))
                 .setContentText(stateText(ctx, m))
-                .setStyle(new Notification.BigTextStyle().bigText(stateText(ctx, m) + "\nFolders: " + folders))
+                .setColor(ctx.getColor(R.color.brand))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -106,7 +97,7 @@ public final class Notifications {
         return new Notification.Builder(ctx, CHANNEL_APPROVAL)
                 .setSmallIcon(R.drawable.ic_stat_share)
                 .setContentTitle(ctx.getString(R.string.notif_approval_title))
-                .setContentText(ctx.getString(R.string.notif_approval_text, r.desktopName, r.sas))
+                .setContentText(ctx.getString(R.string.notif_approval_text, r.desktopName))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(pub)

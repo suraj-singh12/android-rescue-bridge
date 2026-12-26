@@ -55,7 +55,13 @@ public class MainActivityTest {
         Core.setForTesting(null);
     }
 
-    private static void pickTree(MainActivity a, String docId) {
+    static void configure(MainActivity a) {
+        a.findViewById(R.id.settings).performClick();
+        ((TextView) a.findViewById(R.id.relay_url)).setText("wss://relay.example.test");
+        a.findViewById(R.id.done).performClick();
+    }
+
+    static void pickTree(MainActivity a, String docId) {
         ShadowActivity sa = shadowOf(a);
         ShadowActivity.IntentForResult req = sa.getNextStartedActivityForResult();
         assertNotNull(req);
@@ -72,8 +78,11 @@ public class MainActivityTest {
         pickTree(a, "root");
         a.findViewById(R.id.add_folder).performClick();
         pickTree(a, "root"); // same tree again: ignored
-        String folders = ((TextView) a.findViewById(R.id.folders)).getText().toString();
-        assertEquals("• DCIM", folders);
+        String folders = ((TextView) a.findViewById(R.id.folder_name)).getText().toString();
+        assertEquals("DCIM", folders);
+        assertEquals(1, ((android.view.ViewGroup) a.findViewById(R.id.folders)).getChildCount());
+        a.findViewById(R.id.remove).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.welcome).getVisibility());
         assertTrue(a.getContentResolver().getPersistedUriPermissions().isEmpty());
     }
 
@@ -87,6 +96,7 @@ public class MainActivityTest {
 
         a.findViewById(R.id.add_folder).performClick();
         pickTree(a, "root");
+        configure(a);
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
         a.findViewById(R.id.start).performClick();
         ShadowActivity.PermissionsRequest pr = shadowOf(a).getLastRequestedPermission();
@@ -115,6 +125,7 @@ public class MainActivityTest {
         a.findViewById(R.id.add_folder).performClick();
         pickTree(a, "root");
 
+        configure(a);
         shadowOf(nm).setNotificationsEnabled(false);
         a.findViewById(R.id.start).performClick();
         assertNull(shadowOf(a).getLastRequestedPermission());
@@ -125,5 +136,26 @@ public class MainActivityTest {
         a.findViewById(R.id.start).performClick();
         assertNull(shadowOf(a).getLastRequestedPermission());
         assertNotNull(shadowOf(app).getNextStartedService());
+    }
+
+    @Test public void missingRelayGuidesOwnerAndRotationKeepsReview() {
+        var activity = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = activity.get();
+        a.findViewById(R.id.add_folder).performClick();
+        pickTree(a, "root");
+        a.findViewById(R.id.ttl_15).performClick();
+        a.findViewById(R.id.start).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.settings_panel).getVisibility());
+        ((TextView) a.findViewById(R.id.relay_url)).setText("https://example.test");
+        a.findViewById(R.id.done).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.error).getVisibility());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+        a.findViewById(R.id.back).performClick();
+        configure(a);
+        a = activity.recreate().get();
+        assertEquals("DCIM", ((TextView) a.findViewById(R.id.folder_name)).getText().toString());
+        assertTrue(((android.widget.RadioButton) a.findViewById(R.id.ttl_15)).isChecked());
+        a.findViewById(R.id.settings).performClick();
+        assertEquals("wss://relay.example.test", ((TextView) a.findViewById(R.id.relay_url)).getText().toString());
     }
 }
