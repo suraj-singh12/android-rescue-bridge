@@ -35,6 +35,8 @@ public final class SessionModel {
     public Phase phase = Phase.IDLE;
     /** waiting|connected|transferring (core "state" events). */
     public String coreState = "";
+    public String approvedName = "";
+    public boolean networkLost;
     /** p2p|relay|"" */
     public String path = "";
     public long bytesServed;
@@ -56,6 +58,8 @@ public final class SessionModel {
         checkMain();
         phase = Phase.STARTING;
         coreState = "";
+        approvedName = "";
+        networkLost = false;
         path = "";
         bytesServed = 0;
         lastFile = "";

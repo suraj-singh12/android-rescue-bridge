@@ -1,5 +1,5 @@
 #!/bin/bash
-# Android Rescue Companion R0.4 — physical acceptance on one Android phone and
+# Android Rescue Companion R0.5 — physical acceptance on one Android phone and
 # one Apple-silicon Mac on the same Wi-Fi. Run from this folder:
 #
 #   ./accept-mac.sh
@@ -7,13 +7,14 @@
 # The script installs the TEST-ONLY app over USB, copies synthetic test files
 # to the phone, runs a relay on this Mac for the local network only (nothing
 # is deployed, no account is used), and walks through each check. It writes
-# results.md and an evidence ZIP to ~/arr-r04-acceptance. See
-# PHYSICAL_ACCEPTANCE_R04.md for what each step proves.
+# results.md and an evidence ZIP to ~/arr-r05-acceptance. See
+# PHYSICAL_ACCEPTANCE.md for what each step proves.
 set -euo pipefail
+export ARR_WORK="${ARR_WORK:-$HOME/arr-r05-acceptance}"
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
 PKG="com.androidrescue.remote.companion.debug"
-APK="$ARR_DIR/arr-companion-0.4.0-proto-debug.apk"
+APK="$ARR_DIR/arr-companion-0.5.0-proto-debug.apk"
 ADB="${ADB:-adb}"
 
 pause() { printf '\n  -> %s\n     Press Enter when done. ' "$*"; read -r _; }
@@ -28,7 +29,7 @@ ask() { # ask STEP "question" -> records PASS/FAIL with an optional note
 }
 get_invite() {
   while true; do
-    pause "On the phone tap 'Share invite' (or Copy), send it to this Mac with any app, and copy the ARR1-... text here."
+    pause "On the phone tap 'Share invite' (or Copy invite), send it to this Mac with any app, and copy the ARR1-... text here."
     read_invite && return 0
     if [ "${INVITE_REUSED:-0}" = 1 ]; then info "That is the previous session's invite. Copy the new one shown in the app."
     else info "The clipboard does not hold an invite (it must start with ARR1-). Try again."; fi
@@ -41,13 +42,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 cd "$WORK"
 
-say "Android Rescue Companion R0.4 — physical acceptance (about 45 minutes, mostly waiting)"
+say "Android Rescue Companion R0.5 — physical acceptance (about 45 minutes, mostly waiting)"
 info "Work folder: $WORK  (synthetic data only; uninstall the TEST app at the end)"
 
 # ---- 0. preflight -----------------------------------------------------------
 say "0. Checks on this Mac"
 [ "$(uname -s)/$(uname -m)" = "Darwin/arm64" ] || die "this script is for an Apple-silicon Mac (found $(uname -s)/$(uname -m))"
-for c in "$ADB" node npm curl shasum pbpaste; do command -v "$c" >/dev/null || die "missing '$c' (see PHYSICAL_ACCEPTANCE_R04.md, Needs)"; done
+for c in "$ADB" node npm curl shasum pbpaste; do command -v "$c" >/dev/null || die "missing '$c' (see PHYSICAL_ACCEPTANCE.md, Needs)"; done
 node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' || die "Node.js 20 or newer is needed (node --version)"
 verify_delivery >/dev/null || die "SHA256SUMS does not match this folder; do not continue"
 info "delivery checksums OK"
@@ -56,7 +57,7 @@ if xattr -p com.apple.quarantine "$DESKTOP" >/dev/null 2>&1; then quarantined=ye
 chmod +x "$DESKTOP"
 gk="runs"; "$DESKTOP" -h >/dev/null 2>&1 || [ $? -eq 2 ] || gk="blocked"
 {
-  echo "# R0.4 physical acceptance results"
+  echo "# R0.5 physical acceptance results"
   echo
   echo "Date: $(date -u +%Y-%m-%dT%H:%MZ). Mac: $(sw_vers -productVersion 2>/dev/null || uname -r), $(uname -m)."
   echo "Delivery: $(sha256_of "$ARR_DIR/SHA256SUMS" | cut -c1-16) (SHA256SUMS hash prefix)."
@@ -81,7 +82,7 @@ direct_to "$IP"
 
 # ---- 1. install and test files ---------------------------------------------
 say "1. Install the TEST app and copy synthetic files to the phone (USB)"
-"$ADB" install -r "$APK" >/dev/null || die "adb install failed"
+"$ADB" install -r "$APK" >/dev/null || die "Installation failed. If Android reports a signature conflict, remove only the previous debug Companion from the test phone and retry."
 make_test_files "$WORK/files"
 "$ADB" shell mkdir -p "/sdcard/$SCOPE" >/dev/null
 "$ADB" push "$WORK/files/$SCOPE/." "/sdcard/$SCOPE/" >/dev/null || die "adb push failed"
@@ -99,7 +100,7 @@ now_wifi() { printf '\n\n  >>> NOW unlock the phone, turn Wi-Fi OFF, wait about 
 pass_fail() { local step="$1" d; shift; if d="$("$@")"; then record "$step" PASS "$d"; else record "$step" FAIL "$d"; fi; }
 
 say "Session 1 — consent, recovery and no-clobber (checks A1, A2, A3, A9)"
-pause "On the phone open 'Rescue Companion'. Type $URL into 'Relay URL'. Tap 'Add folder', open the $SCOPE folder and tap 'Use this folder' / Allow. Choose 15 min and tap 'Start sharing' (allow notifications if asked)."
+pause "On the phone open 'Rescue Companion'. Tap the sliders at the top right. Enter $URL in 'Relay URL' and tap Done. Tap 'Add folder', open the $SCOPE folder and tap 'Use this folder' / Allow. Choose 15 min and tap 'Start sharing' (allow notifications if asked)."
 ask "A1 Start: notification with countdown and Stop; no storage-permission prompt" "Did a notification with a countdown and a Stop button appear, with no request for storage or photo permission?"
 get_invite
 info "The phone now shows an approval request, and the code is printed below in a box."
@@ -115,7 +116,7 @@ pass_fail "A9 desktop side: second key refused" second_check s1-second
 
 # ---- session 2: relay path and Stop mid-transfer ------------------------------
 say "Session 2 — relay path and Stop during a transfer (check A7)"
-pause "On the phone tap Stop sharing, then Start sharing again (same folder and relay URL, 15 min). Each session has a new invite."
+pause "On the phone tap Stop sharing, then Review folders and Start sharing again (same folder and relay URL, 15 min). Each session has a new invite."
 get_invite
 info "This run forces the relay path and copies the large file three times in a row."
 info "Approve as before (compare the code). When the script says NOW, tap Stop sharing in the phone notification."
@@ -126,7 +127,7 @@ ask "A7 phone side: sharing ended and the notification disappeared" "Did the sha
 
 # ---- session 3: screen off, network loss, expiry ------------------------------
 say "Session 3 — screen off, Wi-Fi loss and expiry (checks A6, A5-LAN, A8)"
-pause "On the phone tap Start sharing again (same folder, 15 min)."
+pause "On the phone tap Review folders, then Start sharing again (same folder, 15 min)."
 s3_start="$(date +%s)"
 get_invite
 info "Approve as before. Then LOCK THE PHONE (screen off) and do not touch it until the script says NOW."

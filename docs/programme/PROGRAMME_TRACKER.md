@@ -1,4 +1,18 @@
-# Android Rescue Local programme tracker
+# Android Rescue programme tracker
+
+[Project state](../PROJECT_STATE.md) · [Agent handoff](../HANDOFF.md) · [Standing orders](../../AGENTS.md) · [Evidence procedure](../SOP.md)
+
+## Live milestones
+
+### 26 December 2026 · R0.5 Companion evidence preserved
+
+[PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) is open for owner evaluation on `redesign/r0.5-companion` targeting `experimental/rescue-remote` at `2bb79e04`. The implementation at `7f04cad9` separates setup, private invitation and explicit code comparison so owners can see who has access and reach Stop. [Design decisions](../../android-rescue-remote/companion-r03/preserved-evidence-r05/DESIGN.md) · [Gallery](../../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md) · [Evidence and digests](../../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md)
+
+* **Host qualification** — Both Android builds, 49 tests per variant, debug lint, manifest policies and Go checks passed. The initial relay run passed 18/25. All failed cases passed on smaller reruns. [Per-run record](../../android-rescue-remote/companion-r03/preserved-evidence-r05/QUALIFICATION.md). Relay maintainer to investigate timing and isolation before relying on concurrency.
+* **Owner acceptance pending** — Review 95 native renders and record feedback. Run the [G1 Mac procedure](../../android-rescue-remote/companion-r03/preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md) with synthetic files and record each applicable physical result. No physical or emulator results, merge, publication, installation or deployment. G2–G4 remain open.
+* **Continuity** — R0–R0.4 evidence remains in place. Later physical evidence belongs in a new dated entry. The repository [state](../PROJECT_STATE.md) and [handoff](../HANDOFF.md) carry the next steps. The historical Local entries below describe their original milestones.
+
+## Local programme history
 
 Historical record of the product-engineering programme tracked by issue #3. The baselines and pending items below describe the programme at the time of writing. For the current product and maintenance workflow, start with the [repository README](../../README.md) and the [release policy](../../android-rescue-local/docs/RELEASING.md).
 
@@ -83,7 +97,7 @@ The owner authorized corrective integration and stable promotion for #63 through
 
 PR #68 integrated reviewed sending and APK installation into dev. The owner accepted the Share workspace, same-phone retry, dialog and Terminal improvements in PR #70 at `9bf404e0e9a15f3ec73c76bc3a5a7b74745bc902`. Merge `a5e91ffba24bdc1d493584e8f1cc54a7568883f8` passed [post-merge CI](https://github.com/suraj-singh12/android-rescue-bridge/actions/runs/50854995729). Issue #69 is closed. See [acceptance](../../android-rescue-local/docs/ACCEPTANCE_69.md) for controlled evidence and outstanding physical checks. Owner acceptance authorizes integration; individual physical test results were not independently recorded. Release preparation and publication are tracked in [#71](https://github.com/suraj-singh12/android-rescue-bridge/issues/71) under the existing protected workflow.
 
-## Remote experimental programme (R0–R0.4)
+## Remote experimental programme (R0–R0.5)
 
 Separate from Local and not integrated with it. The record and next safe action are in the [preservation record](../../android-rescue-remote/docs/feasibility/PRESERVATION.md).
 
@@ -93,3 +107,4 @@ Separate from Local and not integrated with it. The record and next safe action 
 | R0.2 | Connectivity prototype | preserved |
 | R0.3 | Companion app, Go core (ICE + QUIC), relay v0.3 | preserved |
 | R0.4 | Independent security review: 13 defects fixed, 1 procedure correction, 5 open or accepted items. Go 1.26.12. One-script physical acceptance. | branch `experimental/rescue-remote`, local commit on `06f1faa`; physical acceptance (G1) **pending**; relay deployment disabled (G2 open) |
+| R0.5 | 2026-12-26 · [Companion owner experience](../../android-rescue-remote/companion-r03/docs/HANDOFF_R05.md), based on experimental `2bb79e04`. | UI implemented and host tested. See linked handoff for relay reruns. Visual and G1 physical acceptance pending with owner. Relay deployment disabled. |

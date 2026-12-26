@@ -1,5 +1,15 @@
 # Android Rescue Bridge project state
 
+## 26 December 2026 · Companion R0.5 review
+
+[Live tracker](programme/PROGRAMME_TRACKER.md) · [Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md) · [Handoff](HANDOFF.md)
+
+At preservation, [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) was open from `redesign/r0.5-companion` into `experimental/rescue-remote` at `2bb79e04`. Its implementation snapshot is `7f04cad9`. GitHub reported no checks on that head. Host results are recorded separately. Stable main was `c0a78adb` and dev was `5a080d72`. No branch promotion, Local change, release, deployment or installation was performed.
+
+The debug and test-key release variants built, 49 Android tests passed per variant, debug lint and both manifest policies passed, and Go vet and tests passed. The [qualification record](../android-rescue-remote/companion-r03/preserved-evidence-r05/QUALIFICATION.md) retains initial relay failures and smaller retries. The 95 Android renders cover synthetic states. No emulator or physical evidence was collected. Earlier Remote validation below concerns a separate prototype.
+
+The owner reviews the [gallery](../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md) and completes G1 on a test phone and Apple-silicon Mac. The relay maintainer should investigate concurrent test variance. G2–G4 remain open and deployment stays disabled. [Issue #81](https://github.com/suraj-singh12/android-rescue-bridge/issues/81) tracks continuity. The standing orders here apply to this branch and have not been promoted by this work.
+
 ## 24 December 2026 · stable documentation baseline
 
 Reviewed [main at 29bd1317](https://github.com/suraj-singh12/android-rescue-bridge/commit/29bd1317b9a107ff6219c7e7f91f37bc4a4d6847) against the committed implementation. [Local v3.1.0](https://github.com/suraj-singh12/android-rescue-bridge/releases/tag/v3.1.0) was published on 22 December from `ab2d211d83bd16ff42b8bf75740f4a88081a21b8`. The subsequent stable README and illustrations describe that build. See the [candidate record](https://github.com/suraj-singh12/android-rescue-bridge/issues/71#issuecomment-7941855433) for the extent of qualification. The CLI engine still identifies as 2.1.1. Neither an installation on a particular Mac nor device compatibility follows from publication.
