@@ -2,6 +2,15 @@
 
 [Owner guides](../user-docs/README.md) · [Instructions](../AGENTS.md) · [Operating procedure](SOP.md) · [Project state](PROJECT_STATE.md)
 
+## Resume R0.5 · 26 December 2026
+
+Start with the [live tracker](programme/PROGRAMME_TRACKER.md), [current state](PROJECT_STATE.md) and [evidence index](../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md). Check [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) against `experimental/rescue-remote`. The implementation is `7f04cad9`. The preservation update adds documentation and evidence only.
+
+1. **Agent** — Fetch the review branch, then from `android-rescue-remote/companion-r03/preserved-evidence-r05/` run `shasum -a 256 -c SHA256SUMS`. Check the [qualification results](../android-rescue-remote/companion-r03/preserved-evidence-r05/QUALIFICATION.md) before repeating any tests. Preserve the original failures and all earlier snapshots.
+2. **Owner** — Review [19 states in five configurations](../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md). Record approval or specific issues by state and configuration. Verify the separately supplied private kit against [provenance](../android-rescue-remote/companion-r03/preserved-evidence-r05/PROVENANCE.md). If unavailable, record the dependency. A rebuild needs a new digest and a distinct acceptance record.
+3. **Owner** — Follow the [Mac guide](../android-rescue-remote/companion-r03/preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md) with synthetic files. G1 remains open until all applicable LAN checks pass with recorded physical evidence. Record failures, skipped steps and follow-up separately. Keep new evidence in a dated directory linked from the tracker.
+4. **Relay maintainer** — Investigate timing and worker isolation before relying on concurrent tests. Record a full passing run or reproducible failures. Leave deployment disabled and respect the [remaining gates](../android-rescue-remote/companion-r03/docs/ROADMAP.md).
+
 ## Choose the affected path
 
 - **Local** · Start with the [component index](../android-rescue-local/docs/README.md) and [architecture](../android-rescue-local/ARCHITECTURE.md). From `android-rescue-local/`, trace the launcher to `rescue_app/webapp.py`, bundled `ui/` inside that package, then connection and operation managers. Check the phone generation and reviewed scope before following any worker.

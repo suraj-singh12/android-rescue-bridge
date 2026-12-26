@@ -22,7 +22,18 @@ This repository contains two independent authorized-device tools. Keep their res
 - Preserve CLI compatibility and existing case/resume compatibility unless a migration is explicit and tested.
 - Treat `main` as the stable owner-approved baseline. Promotion and publication require explicit owner authorization and exact-commit qualification. [Branch and release policy](android-rescue-local/docs/RELEASING.md)
 
+## Live Project Tracker Standard
+
+These standing orders apply to every agent, including documentation and evidence work.
+
+1. Before starting, follow the mandatory reading order above. Read the [live programme tracker](docs/programme/PROGRAMME_TRACKER.md), [project state](docs/PROJECT_STATE.md) and [system map](user-docs/SYSTEM_MAP.md). Reconcile the records with GitHub refs, open issues, PRs, checks, applicable decisions and approvals. Preserve unrelated work. Revisit a settled decision only for a recorded reason.
+2. At every milestone, update the tracker and preserve the relevant engineering evidence, design decisions and rationale, screenshots, walkthroughs, recordings, qualification results and limitations. Follow the [evidence procedure](docs/SOP.md). Keep history intact. Add a new dated or versioned record for corrections and reruns and link it to the earlier evidence.
+3. Before finishing, update the tracker, [handoff](docs/HANDOFF.md) and state with outcomes, known gaps, responsible person and the next action and acceptance criterion. A new agent must be able to resume from GitHub without chat history. Separate simulation, emulator and physical results. Record owner approval, implementation, merge, release, deployment, installation and independent verification separately.
+4. After every merge into main, complete the technical and owner documentation review below and record the outcome in the tracker. Leave no milestone dependent on an ephemeral workspace.
+
 ## Change workflow
+
+Use the default workflow below unless the owner has specified a different base and target. Keep an assigned experimental PR on its existing branch.
 
 1. Verify the live refs and branch from current `dev`. Develop on the issue branch.
 2. Use one self-contained issue, one issue branch and one reviewed PR to `dev`.

@@ -1,4 +1,18 @@
-# Android Rescue Local programme tracker
+# Android Rescue programme tracker
+
+[Project state](../PROJECT_STATE.md) · [Agent handoff](../HANDOFF.md) · [Standing orders](../../AGENTS.md) · [Evidence procedure](../SOP.md)
+
+## Live milestones
+
+### 26 December 2026 · R0.5 Companion evidence preserved
+
+[PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) is open for owner evaluation on `redesign/r0.5-companion` targeting `experimental/rescue-remote` at `2bb79e04`. The implementation at `7f04cad9` separates setup, private invitation and explicit code comparison so owners can see who has access and reach Stop. [Design decisions](../../android-rescue-remote/companion-r03/preserved-evidence-r05/DESIGN.md) · [Gallery](../../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md) · [Evidence and digests](../../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md)
+
+* **Host qualification** — Both Android builds, 49 tests per variant, debug lint, manifest policies and Go checks passed. The initial relay run passed 18/25. All failed cases passed on smaller reruns. [Per-run record](../../android-rescue-remote/companion-r03/preserved-evidence-r05/QUALIFICATION.md). Relay maintainer to investigate timing and isolation before relying on concurrency.
+* **Owner acceptance pending** — Review 95 native renders and record feedback. Run the [G1 Mac procedure](../../android-rescue-remote/companion-r03/preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md) with synthetic files and record each applicable physical result. No physical or emulator results, merge, publication, installation or deployment. G2–G4 remain open.
+* **Continuity** — R0–R0.4 evidence remains in place. Later physical evidence belongs in a new dated entry. The repository [state](../PROJECT_STATE.md) and [handoff](../HANDOFF.md) carry the next steps. The historical Local entries below describe their original milestones.
+
+## Local programme history
 
 Historical record of the product-engineering programme tracked by issue #3. The baselines and pending items below describe the programme at the time of writing. For the current product and maintenance workflow, start with the [repository README](../../README.md) and the [release policy](../../android-rescue-local/docs/RELEASING.md).
 

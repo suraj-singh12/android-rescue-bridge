@@ -2,11 +2,31 @@
 
 [Instructions](../AGENTS.md) · [Handoff](HANDOFF.md) · [State](PROJECT_STATE.md) · [Owner guides](../user-docs/README.md)
 
+## Live Project Tracker Standard
+
+The [programme tracker](programme/PROGRAMME_TRACKER.md) is the milestone index. [Project state](PROJECT_STATE.md) records current baselines, remaining gates and decisions. The [handoff](HANDOFF.md) tells the next agent where and how to continue. These records must be sufficient without chat history.
+
+### Before starting
+
+Every agent reads the [required records](../AGENTS.md), tracker, state, handoff, [system map](../user-docs/SYSTEM_MAP.md), owner guides and relevant component instructions. Compare them with the actual tree, live branch tips, open PRs, issues and checks. Identify the intended base and target, current owner, approvals, evidence and outstanding risks. Record the reason for revisiting a decision. An explicitly assigned experimental branch and PR keep their assigned target.
+
+### At each milestone
+
+1. Add a dated tracker entry with the source revision, scope, decision and rationale, status, evidence links, risks and next owner. Keep planned work and proposals distinct from completed work and approvals.
+2. Preserve relevant engineering findings, design decisions, screenshots, recordings, walkthroughs and qualification records in a versioned directory beside the owning project. Include a browsable Markdown index, environment, commands or procedure, inputs, expected and observed results, failures, retries, skipped checks and exclusions. Explain missing media. Reuse unchanged originals by linking them. Never silently replace historical files. Give a correction or rerun its own record and cross-reference the original.
+3. Label host builds, simulations, native renders, emulators and physical tests separately. Record exact revisions and artifact digests. Distinguish implementation, merge, publication, deployment, installation, owner acceptance and independent verification. A successful build does not establish any later stage.
+4. Use synthetic fixtures. Inspect media and metadata, keep only safe fields from results, and omit private data, credentials, private keys, raw logs, signed test packages, executables and caches. Preserve checksums and provenance for excluded artifacts. Avoid duplicate archives and generated noise.
+5. List paths and SHA-256 digests for the snapshot except the manifest itself. Check coverage, open the media, inspect rendered Markdown, validate links and compare the historical trees with the prior commit. After pushing, verify the remote commit, PR target, assets and checksums from a fresh fetch. Record any verification gap.
+
+### Before completing work
+
+Every agent updates the tracker, state and handoff before reporting completion. Include the tested revision, decisions, current status, dependencies, blockers, responsible person, exact next safe action and its acceptance criterion. Link the evidence and affected guides. Record changes and verification separately. After every main merge, follow the review below and record the landed revision, technical and user documentation reviewed, corrections or clean outcome and remaining follow-up.
+
 ## Work on one issue at a time
 
-1. Fetch and compare `main` and `dev`. Check open work and read the affected component instructions. Start an issue branch from current `dev`.
+1. Fetch and compare `main` and `dev`. Check open work and read the affected component instructions. For the default workflow, start an issue branch from current `dev`.
 2. Follow [Local development](../android-rescue-local/docs/DEVELOPMENT.md) and [testing](../android-rescue-local/docs/TESTING.md) or the [Remote validation record](../android-rescue-remote/VALIDATION.md). Check the relevant contracts, launchers and regression cases. For guides, resolve links, compare commands to their entry points and inspect the rendered pages.
-3. Review the PR to `dev`. Require Local checks, Local browser and Android shell, and Remote syntax checks. Compare the landed tree to the reviewed one. Check protection and the complete promotion diff before a separate owner-authorized PR to `main`. Verify stable CI.
+3. For the default workflow, review the PR to `dev`. Require Local checks, Local browser and Android shell, and Remote syntax checks. Compare the landed tree to the reviewed one. Check protection and the complete promotion diff before a separate owner-authorized PR to `main`. Verify stable CI.
 4. Use the [release policy](../android-rescue-local/docs/RELEASING.md) for a separately authorized publication. Record exact source, CI attempt, archive checksums, platform and physical evidence separately. Preserve published tags and assets.
 
 ## When something goes wrong
