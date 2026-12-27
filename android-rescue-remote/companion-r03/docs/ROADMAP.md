@@ -1,5 +1,14 @@
 # Roadmap after the R0.4 security review
 
+## R0.6 priority order · 27 December 2026
+
+1. G1 remains open. Use the [targeted owner run](PHYSICAL_ACCEPTANCE.md) for relay Stop, locked screen and Wi-Fi resume. Verify real Mac Keychain and Android read-grant recovery and removal on synthetic data. Review accessibility and power use.
+2. Record independent assisted direct trials with tiny files across Wi-Fi/mobile, separate homes and carriers in each direction. Record network class, successful or blocked path, verified bytes, duration and consent. No IPs or invitation captures. Establish a measured baseline before any expansion.
+3. Resolve G2–G4 and SR-14 before any public fallback. No provider authorisation, account or billing change is part of this work. Review notification, Keystore and hardware binding risks before broader enrolment. Propose versioned preventive local backup independently if warranted.
+4. Leave release, integration into Local and deployment gated. [Decision and evidence](../preserved-evidence-r06/README.md).
+
+## Earlier roadmap
+
 The gates are carried over from R0.2. They are owner decisions. R0.4 (`SECURITY_REVIEW_R04.md`) prepared G1 and re-checked G2; it attempted none of them.
 
 | Gate | Status |

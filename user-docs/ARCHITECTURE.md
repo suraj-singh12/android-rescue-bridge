@@ -1,5 +1,19 @@
 # Android Rescue Bridge · architecture
 
+## Companion R0.6 architecture map
+
+- Phone → owner-selected Android folders → read-only service with Stop and expiry
+  - Assisted → single session and visible code comparison
+  - My Devices → encrypted pairing, one Mac and an explicit availability window
+- Connection → authenticated encryption
+  - Two private messages → direct network path if possible
+  - Local test listener → direct path or encrypted relay on a reachable private network
+- Mac preview → verified partial copy → SHA-256 receipt → new file without replacing originals
+
+There is no public fallback or remote wake. [Capability matrix](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Technical details](../android-rescue-remote/companion-r03/docs/ARCHITECTURE.md)
+
+## Local and original Remote bridge
+
 [Owner guide](README.md) · [Project state](../docs/PROJECT_STATE.md)
 
 ```mermaid

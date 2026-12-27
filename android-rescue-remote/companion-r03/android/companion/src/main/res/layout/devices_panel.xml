@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/devices_panel"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <TextView android:text="@string/devices" android:layout_marginTop="24dp" style="@style/Title" />
+    <TextView android:id="@+id/device_title" android:text="@string/device_intro"
+        android:drawableStart="@drawable/computer" android:drawablePadding="12dp"
+        android:gravity="center_vertical" android:layout_marginTop="28dp" style="@style/Label" />
+    <TextView android:id="@+id/device_text" android:text="@string/device_detail"
+        android:layout_marginTop="10dp" style="@style/Body" />
+    <TextView android:text="@string/device_control" android:layout_marginTop="26dp" style="@style/Label" />
+    <TextView android:text="@string/device_limits" android:layout_marginTop="6dp" style="@style/Body" />
+    <CheckBox android:id="@+id/unmetered" android:minHeight="48dp"
+        android:layout_marginTop="12dp" android:filterTouchesWhenObscured="true"
+        android:text="@string/access_preference" style="@style/Label" />
+    <TextView android:id="@+id/history" android:text="@string/history" android:layout_marginTop="22dp" style="@style/Label" />
+    <TextView android:id="@+id/history_info" android:layout_marginTop="6dp" style="@style/Caption" />
+    <Button android:id="@+id/remove_device" android:text="@string/device_remove"
+        android:filterTouchesWhenObscured="true" android:layout_marginTop="20dp" style="@style/Action.Stop" />
+</LinearLayout>

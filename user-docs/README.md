@@ -1,5 +1,7 @@
 # Android Rescue Bridge · owner guide
 
+**Remote Companion evaluation.** [Try the separate Mac and Android test](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) with synthetic files only. A trusted Mac can read selected folders while you have made the phone available. Pairing by itself cannot wake a damaged phone. [Check what can be recovered](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md).
+
 Use Local to copy accessible files between an authorized phone and a Mac. Start with [installation](DEPLOYMENT_CYCLE.md). Remote is a separate support prototype. A rescue only covers files Android permits you to access.
 
 | Guide | Use it to |

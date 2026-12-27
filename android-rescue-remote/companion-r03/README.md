@@ -1,3 +1,11 @@
+# Rescue Companion · R0.6 owner evaluation
+
+[Try the debug kit](docs/PHYSICAL_ACCEPTANCE.md) · [What works](preserved-evidence-r06/QUALIFICATION.md) · [Gallery](preserved-evidence-r06/gallery/README.md) · [Security](preserved-evidence-r06/SECURITY.md) · [Handoff](../../docs/HANDOFF.md)
+
+Use a private message for assisted rescue on compatible direct networks. My Devices remembers one Mac and selected folders. The owner starts each 30-minute availability window on the phone. The Mac needs a reachable local listener for personal recovery. No cloud fallback or wake service. Earlier milestones below are historical.
+
+> **R0.5 owner evaluation** · [Design and maintenance](docs/DESIGN_R05.md) · [Handoff](docs/HANDOFF_R05.md) · [Mac acceptance](preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md). Historical results below describe R0.3 and R0.4.
+
 # Android Rescue Companion — R0.3 prototype (R0.4 security review)
 
 R0.3 is an installable Android Companion prototype, with a desktop test client, a hardened zero-cost relay and the transport qualification. R0.4 added an independent security review with fixes (`docs/SECURITY_REVIEW_R04.md`) and a one-script physical acceptance procedure. It sits at the **physical acceptance gate** and is not integrated with Android Rescue Local, which is unchanged.

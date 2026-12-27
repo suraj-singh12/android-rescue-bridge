@@ -23,6 +23,7 @@ import (
 
 // DirectConfig configures the direct path.
 type DirectConfig struct {
+	manual          bool
 	STUN            []string // e.g. "stun:stun.cloudflare.com:3478"
 	Net             tpt.Net  // nil: OS network; vnet in simulations
 	Interfaces      []string // optional interface allow-list
@@ -53,8 +54,19 @@ func (c *DirectConfig) peer(id *secure.Identity) (*icequic.Peer, error) {
 		opts = append(opts, ice.WithInterfaceFilter(func(n string) bool { return allow[n] }))
 	}
 	opts = append(opts, ice.WithSTUNGatherTimeout(c.GatherTimeout))
+	// Keep the IPv4-only virtual topology reproducible. Real adapters can
+	// also gather IPv6 host candidates when the OS exposes them.
+	var networks []ice.NetworkType
+	if c.Net == nil {
+		networks = []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}
+	}
+	var failed time.Duration
+	if c.manual {
+		failed = 5 * time.Minute
+		opts = append(opts, ice.WithMaxBindingRequests(1500))
+	}
 	cert := id.Cert
-	return icequic.NewPeer(icequic.Config{STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
+	return icequic.NewPeer(icequic.Config{FailedTimeout: failed, NetworkTypes: networks, STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
 		Certificate: &cert, ExtraAgentOptions: opts})
 }
 

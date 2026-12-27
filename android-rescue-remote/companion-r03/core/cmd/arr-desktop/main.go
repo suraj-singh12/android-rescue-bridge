@@ -91,7 +91,12 @@ func main() {
 	lanes := flag.Int("lanes", 4, "parallel QUIC lanes for multi-file recovery on the direct path (1 on the relay)")
 	relayToken := flag.String("relay-token", "", "pre-minted relay admission token (alternative to --relay-key-file)")
 	waitBefore := flag.Duration("wait-before", 0, "test: after approval stay connected (keepalive pings) this long before listing or downloading, e.g. with the phone screen off")
+	mode := flag.String("mode", "assisted", "assisted | direct | pair | personal")
+	helper := flag.String("keychain", "", "private macOS Keychain helper")
+	all := flag.Bool("recover-all", false, "copy the owner-selected folders")
 	flag.Parse()
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
 
 	logf := func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05.000 ")+f+"\n", a...) }
 	s := *inviteStr
@@ -100,13 +105,46 @@ func main() {
 		must(err)
 		s = string(b)
 	}
-	inv, err := secure.ParseInvite(s)
+	var inv secure.Invite
+	var err error
+	var seed []byte
+	var me *secure.Identity
+	var direct net.Conn
+	stage = "invitation"
+	switch *mode {
+	case "assisted":
+		inv, err = secure.ParseInvite(s)
+	case "direct":
+		stage = "exchange"
+		me, err = secure.NewIdentity("helper", time.Hour)
+		must(err)
+		wait, stop := context.WithTimeout(ctx, 6*time.Minute)
+		direct, inv, err = transport.RequestDirect(wait, transport.DirectConfig{STUN: []string{"stun:stun.cloudflare.com:3478"}}, me, macExchange(wait))
+		stop()
+		*lanes = 1
+		*window = time.Second
+	case "pair", "personal":
+		stage = "keychain"
+		if *helper == "" || *relayOverride == "" {
+			must(errors.New("need local kit"))
+		}
+		if *mode == "pair" {
+			inv, seed, err = pairing(s)
+		} else {
+			d, e := loadDevice(*helper)
+			must(e)
+			inv = secure.Invite{PhoneFP: d.Pin, Secret: d.Secret, Expires: time.Now().Add(time.Hour)}
+			seed = d.Seed
+		}
+	default:
+		err = errors.New("unknown mode")
+	}
 	must(err)
 	relayURL := inv.Relay
 	if *relayOverride != "" {
 		relayURL = *relayOverride
 	}
-	strat := &transport.Strategy{Route: inv.Route(), Logf: logf, Phone: inv.PhoneFP}
+	strat := &transport.Strategy{Route: inv.Route(), Phone: inv.PhoneFP}
 	if *p2p {
 		if len(stuns) == 0 && !*loop {
 			stuns = []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}
@@ -145,8 +183,23 @@ func main() {
 	var imu sync.Mutex
 	left := *interruptAt
 	var dials []transport.DialResult
-	client, err := desktop.New(desktop.Config{Invite: inv, Name: hostname(), Logf: logf, ReconnectWindow: *window,
+	count := 0
+	client, err := desktop.New(desktop.Config{
+		StopOnFailure: *all,
+		OnRetry:       func() { logf("Connection interrupted. Trying again…") },
+		OnFile: func(verified bool) {
+			if *all && verified {
+				count++
+				if count <= 10 || count%25 == 0 {
+					logf("%d verified", count)
+				}
+			}
+		}, Invite: inv, Name: "Rescue on Mac", PersonalSeed: seed, AssistedIdentity: me, ReconnectWindow: *window,
 		OnSAS: func(sas string) {
+			if *mode == "personal" {
+				return
+			}
+			stage = "approval"
 			// The owner must see this same code on the phone before tapping Allow.
 			fmt.Fprintf(os.Stderr, "\n==================================================\n"+
 				"  CODE FOR THE PHONE OWNER:  %s\n"+
@@ -155,7 +208,17 @@ func main() {
 				"==================================================\n\n", sas)
 		},
 		Dial: func(ctx context.Context) (net.Conn, desktop.PathInfo, error) {
+			if *mode == "direct" {
+				if direct == nil {
+					return nil, desktop.PathInfo{}, transport.ErrNoPath
+				}
+				raw := direct
+				direct = nil
+				return raw, desktop.PathInfo{Kind: "p2p", Detail: "exchange"}, nil
+			}
 			c, r, err := strat.Dial(ctx)
+			r.P2PErr = ""
+			r.RelayErr = ""
 			dials = append(dials, r)
 			if err != nil {
 				return nil, desktop.PathInfo{}, err
@@ -172,19 +235,26 @@ func main() {
 		}})
 	must(err)
 	strat.Me = client.Identity()
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
+
 	if strat.Relay != nil {
 		strat.Control = strat.Relay
 	} else if relayURL != "" {
 		strat.Control = &transport.RelayConfig{BaseURL: relayURL, Token: tokens}
 	}
-	go strat.Watch(ctx, client.Drop) // phone network-change notices
+	if strat.Control != nil {
+		go strat.Watch(ctx, client.Drop)
+	} // phone network-change notices
 	t0 := time.Now()
-	logf("desktop: key %s; waiting for the phone owner to approve", client.Fingerprint().Short())
+	stage = "connect"
+	logf("Connecting to the phone…")
 	must(client.Connect(ctx))
+	if *mode == "pair" {
+		stage = "keychain"
+		must(saveDevice(*helper, inv, seed))
+	}
+	stage = "listing"
 	connectMs := time.Since(t0).Milliseconds()
-	report := map[string]any{"event": "result", "connect_ms": connectMs, "path": client.Path, "sas": client.SAS, "scopes": client.Scopes}
+	report := map[string]any{"event": "result", "connect_ms": connectMs, "path": client.Path, "scopes": client.Scopes}
 	var rtts []float64
 	for i := 0; i < 5; i++ {
 		if d, err := client.Ping(ctx); err == nil {
@@ -209,6 +279,12 @@ func main() {
 	var results []any
 	ok := true
 	var items []desktop.Item
+	if *all {
+		items, err = collect(ctx, client)
+		must(err)
+		logf("Copying %d files…", len(items))
+	}
+	stage = "transfer"
 	for _, g := range gets {
 		sc, p, _ := strings.Cut(g, ":")
 		items = append(items, desktop.Item{Scope: sc, Path: p})
@@ -221,6 +297,13 @@ func main() {
 		r := x.Result
 		if x.Err != "" {
 			ok = false
+			// Never copy raw path, transport or peer-provided error text.
+			switch code, _, _ := strings.Cut(x.Err, ":"); code {
+			case "expired", "denied", "revoked", "scope", "not_found", "source_changed", "busy", "bad_secret", "not_approved":
+				x.Err = code
+			default:
+				x.Err = "unavailable"
+			}
 		}
 		rate := 0.0
 		if r.Elapsed > 0 {
@@ -228,30 +311,22 @@ func main() {
 		}
 		results = append(results, map[string]any{"get": x.Item.Scope + ":" + x.Item.Path, "result": r, "error": x.Err, "mib_per_s": rate, "lane": x.Lane})
 	}
+	if len(results) != len(items) || ctx.Err() != nil {
+		ok = false
+	}
+	report["stage"] = stage
 	report["downloads"] = results
 	report["dials"] = dials
 	report["paths_used"] = client.PathsUsed()
 	report["peak_rss_mib"] = procstat.SelfPeakMiB()
 	report["ok"] = ok
 	client.Close()
+	if ok && *all {
+		logf("Complete · %d files verified", count)
+	}
 	b, _ := json.Marshal(report)
 	fmt.Println(string(b))
 	if !ok {
 		os.Exit(2)
-	}
-}
-
-func hostname() string {
-	h, _ := os.Hostname()
-	if h == "" {
-		h = "desktop"
-	}
-	return "helper@" + h
-}
-
-func must(err error) {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "arr-desktop:", err)
-		os.Exit(1)
 	}
 }

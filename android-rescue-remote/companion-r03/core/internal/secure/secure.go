@@ -38,7 +38,7 @@ func (f Fingerprint) Short() string {
 }
 
 // Identity is an ephemeral endpoint key pair with a self-signed certificate.
-// Identities are generated per session and never persisted in this prototype.
+// Assisted identities are generated per session. My Devices can reissue from a protected seed.
 type Identity struct {
 	Cert        tls.Certificate
 	Fingerprint Fingerprint
@@ -50,6 +50,20 @@ func NewIdentity(commonName string, lifetime time.Duration) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
+	return certificate(commonName, lifetime, pub, priv)
+}
+
+// FromSeed issues a fresh certificate for an explicitly paired device.
+// Never serialize the private key into invitations, reports or logs.
+func FromSeed(name string, lifetime time.Duration, seed []byte) (*Identity, error) {
+	if len(seed) != ed25519.SeedSize {
+		return nil, errors.New("invalid device key")
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	return certificate(name, lifetime, priv.Public().(ed25519.PublicKey), priv)
+}
+
+func certificate(commonName string, lifetime time.Duration, pub ed25519.PublicKey, priv ed25519.PrivateKey) (*Identity, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	if err != nil {
 		return nil, err
