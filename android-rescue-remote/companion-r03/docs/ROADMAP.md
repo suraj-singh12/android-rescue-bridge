@@ -1,5 +1,16 @@
 # Roadmap after the R0.4 security review
 
+## R0.7 priority order · 27 December 2026
+
+1. Owner runs `accept-r07.sh smoke`, then `reboot`, `unavailable`, `independent` and one `extended` run. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, independent-network attempts recorded in both directions.
+2. R7-1: repost forget and emergency-stop notices beyond the 12-hour mailbox cache.
+3. R7-2: second mailbox operator (self-hosted ntfy or a Nostr relay that permits app data) used together with ntfy.sh.
+4. R7-3: NAT-PMP/PCP/UPnP port mapping on the Mac to reach phones behind symmetric carrier NAT.
+5. R7-4: optional owner-provided instant wake (Firebase project or UnifiedPush) if 15-minute latency is too slow in practice.
+6. R7-5: tune single-file throughput under loss; consider a Mac-side prompt for each new job.
+7. Keep public file fallback closed (G2–G4) and the experiment debug-only.
+
+
 ## R0.6 priority order · 27 December 2026
 
 1. G1 remains open. Use the [targeted owner run](PHYSICAL_ACCEPTANCE.md) for relay Stop, locked screen and Wi-Fi resume. Verify real Mac Keychain and Android read-grant recovery and removal on synthetic data. Review accessibility and power use.

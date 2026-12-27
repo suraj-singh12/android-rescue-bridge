@@ -1,5 +1,17 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.7 workflow map
+
+- My Devices on the phone
+  - First time → add computer → choose folders → screen lock → send invitation → compare code → Trust Mac
+  - Turn on ongoing recovery → screen lock → consent → save emergency stop code → optional battery Unrestricted
+  - Later → nothing; status, restrictions, pause, turn off, activity and Stop stay in My Devices and the notification
+- My Devices on the Mac (`Rescue-R07.command` → Open My Devices)
+  - Phone online, offline, paused or needs attention → Quick Rescue or Browse → waits for the next check-in → verified copy
+  - Keep a copy → scheduled incremental copies, phone decides Wi-Fi and charging
+  - Lost Mac → emergency stop code from any computer
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R07.md) → smoke → restart → unavailable → independent networks → extended
+
 ## Companion R0.6 workflow map
 
 - Rescue this phone

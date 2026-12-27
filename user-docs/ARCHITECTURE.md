@@ -1,5 +1,14 @@
 # Android Rescue Bridge · architecture
 
+## Companion R0.7 architecture map
+
+- Phone → persisted check-in about every 15 minutes → sealed public mailbox (ntfy.sh) → request from the paired Mac?
+  - Yes → visible window with Stop → ICE offers through the mailbox → direct pinned QUIC → verified copy on the Mac
+  - No → encrypted presence about hourly → Mac shows last seen
+- Mailbox sees addresses, times and sizes, never files or keys. No internet relay: some network pairs cannot connect.
+
+[Connectivity](../android-rescue-remote/companion-r03/preserved-evidence-r07/CONNECTIVITY.md) · [Technical details](../android-rescue-remote/companion-r03/docs/ARCHITECTURE.md)
+
 ## Companion R0.6 architecture map
 
 - Phone → owner-selected Android folders → read-only service with Stop and expiry

@@ -1,5 +1,23 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.7 · ongoing personal recovery (debug only)
+
+```text
+Phone (Companion .r07)                         Public mailbox (ntfy.sh)            Mac (arr-desktop --mode app)
+ JobScheduler check-in every ~15 min ──GET──▶  sealed topic of the day  ◀──POST──  request (job, kind, filter)
+   PersistentController: consent, grants,        presence · request · serving       Tracker: online/offline/last seen
+   notifications, battery, paused                · signal · ended · done            Runner: journal, retry, resume
+   core CheckIn → serve?                          (AES-GCM + Ed25519, ≤4 KB,
+ PersistentService (FGS) or job-hosted window     no file data)
+   notification with Stop ─ ICE offers/answers via mailbox ─▶ ICE + pinned QUIC direct ◀─ verified, no-clobber copy
+```
+
+* Go: `internal/rendezvous` (keys, envelope, ntfy client, memory and multi-server mailboxes, emergency stop), `internal/personal` (check-in decisions and job state), `internal/remote` (device store, tracker, pairing, jobs, backup manifest), `internal/deskapp` (loopback web app), `internal/r07sim` and `cmd/arr-r07-sim` (host phone simulator), `transport.MailboxSignaler` and `PhoneListener.SignalDial`.
+* Android: `PersistentStore` (separate encrypted consent and history), `PersistentScheduler`, `CheckInJobService`, `PersistentController`, `PersistentServer`, `PersistentService`, `ui/OngoingPanel`. Components and the boot permission are declared only in `src/debug/AndroidManifest.xml`.
+* Mac: `acceptance/r07/device7.swift` Keychain helper (one item per phone), `accept-r07.sh`, `Rescue-R07.command`.
+* Pairing now runs over the mailbox when no LAN address is set. R0.6 local pairings, windows and assisted rescue are unchanged.
+
+
 ## R0.6 · current additions
 
 Two independent entry points reuse the same foreground service, SAF adapter, pinned transport, listing and verified file receiver. The Java views preserve R0.5 typography, action placement, focus and dark palette. A deferred devices panel keeps the setup screen simple. The isolated AppleScript chooser in Rescue.command delegates to the Go endpoint. See the [workflow map](../../../user-docs/SYSTEM_MAP.md), [gallery](../preserved-evidence-r06/gallery/README.md) and [security boundaries](../preserved-evidence-r06/SECURITY.md).

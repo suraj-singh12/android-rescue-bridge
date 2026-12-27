@@ -1,5 +1,15 @@
 # Android Rescue Bridge project state
 
+## 27 December 2026 · Companion R0.7
+
+Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: PR_LINK. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+
+Added opt-in ongoing personal recovery behind explicit consent: a persisted JobScheduler check-in (about every 15 minutes, restored after reboot and first unlock), a sealed public mailbox on the ntfy protocol for availability, requests and ICE signalling, visible serving with Stop, pause, turn off, emergency stop code, 90-day consent, and a loopback Mac app with Quick Rescue, browse, progress, retry and incremental preventive copies. ₹0, no account. Go suite, race, 64 Android checks, lint, both manifest policies and 180 renders pass. Virtual NAT 4/8 direct (symmetric and UDP-blocked phones fail; no internet fallback). Resilience 7/7. 3/3 full recoveries through the real ntfy v2.39.0 server on loopback. Kit command lines 7/7 against a simulated phone. No emulator, phone, Mac or independent-internet result.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r07/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r07/QUALIFICATION.md) · [Connectivity](../android-rescue-remote/companion-r03/preserved-evidence-r07/CONNECTIVITY.md) · [Security](../android-rescue-remote/companion-r03/preserved-evidence-r07/SECURITY.md) · [Owner guide](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R07.md)
+
+**Next gate · owner.** From the delivered kit run `bash accept-r07.sh smoke`, then `reboot`, `unavailable`, `independent` and one `extended` run on the Apple Silicon Mac and test phone. Accept when: no phone touch after consent, notification with Stop seen, Stop ends the copy, restart plus one unlock resumes, and independent-network outcomes are recorded both ways. **Engineering:** R7-1 repost forget and stop notices beyond the 12-hour cache; R7-3 port mapping. G2–G4 stay closed.
+
 ## 27 December 2026 · Companion R0.6
 
 [Draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) · [Preserved snapshot](https://github.com/suraj-singh12/android-rescue-bridge/tree/b8dde751fe4af08ff1c1d6a6cb23b74a8f38585e/android-rescue-remote/companion-r03/preserved-evidence-r06)

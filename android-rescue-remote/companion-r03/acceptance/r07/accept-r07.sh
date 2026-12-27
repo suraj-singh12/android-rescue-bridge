@@ -87,7 +87,7 @@ HELPER=""
 helper() {
   HELPER="$ROOT/device7-$(sha "$KIT/device7.swift" | cut -c1-12)"
   [ -x "$HELPER" ] && return
-  xcrun --find swiftc >/dev/null 2>&1 || die "My Devices keeps keys in the macOS Keychain and needs Apple Command Line Tools. Run: xcode-select --install (no admin password), then try again."
+  xcrun --find swiftc >/dev/null 2>&1 || die "My Devices keeps keys in the macOS Keychain and needs Apple Command Line Tools. Run: xcode-select --install, then try again."
   xcrun swiftc "$KIT/device7.swift" -o "$ROOT/.helper.tmp" && mv "$ROOT/.helper.tmp" "$HELPER" || die "Keychain helper could not be built."
 }
 

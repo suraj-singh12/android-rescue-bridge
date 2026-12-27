@@ -1,4 +1,12 @@
-# Rescue Companion · R0.6 owner evaluation
+# Rescue Companion · R0.7 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R07.md) · [What was tested](preserved-evidence-r07/QUALIFICATION.md) · [Internet connectivity](preserved-evidence-r07/CONNECTIVITY.md) · [Security](preserved-evidence-r07/SECURITY.md) · [Gallery](preserved-evidence-r07/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
+
+Pair your own phone once, turn on ongoing recovery once, then recover from your Mac without touching the phone. The phone checks a free encrypted mailbox about every 15 minutes and copies directly to the Mac when the networks allow it. No account, server or payment. Debug evaluation only; some networks cannot connect directly. R0.6 material below is historical.
+
+> **R0.6** · [Previous owner evaluation](preserved-evidence-r06/README.md) · [R0.6 guide](docs/PHYSICAL_ACCEPTANCE.md)
+
+## Rescue Companion · R0.6 owner evaluation (historical)
 
 [Try the debug kit](docs/PHYSICAL_ACCEPTANCE.md) · [What works](preserved-evidence-r06/QUALIFICATION.md) · [Gallery](preserved-evidence-r06/gallery/README.md) · [Security](preserved-evidence-r06/SECURITY.md) · [Handoff](../../docs/HANDOFF.md)
 
