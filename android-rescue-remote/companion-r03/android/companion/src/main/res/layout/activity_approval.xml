@@ -1,99 +1,109 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:id="@+id/root"
+    android:layout_width="match_parent">
+    <com.androidrescue.remote.companion.ui.ReadingColumn
         android:orientation="vertical"
-        android:padding="@dimen/pad">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/approval_title"
-            android:textAppearance="@android:style/TextAppearance.DeviceDefault.Large" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/pad"
-            android:text="@string/approval_desktop"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/desktop_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/gap"
-            android:text="@string/approval_key"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/desktop_key"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/gap"
-            android:text="@string/approval_code"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/sas"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:textSize="@dimen/sas_text"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/approval_instructions" />
-
-        <CheckBox
-            android:id="@+id/confirm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/gap"
-            android:filterTouchesWhenObscured="true"
-            android:text="@string/approval_confirm" />
-
+        android:layout_height="match_parent"
+        android:paddingHorizontal="20dp"
+        android:layout_width="match_parent">
+        <ScrollView
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="vertical"
+            android:saveEnabled="false"
+            android:id="@+id/scroll"
+            android:layout_width="match_parent">
+            <LinearLayout
+                android:orientation="vertical"
+                android:paddingBottom="16dp"
+                android:paddingTop="14dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <ImageView
+                    android:id="@+id/approval_art"
+                    android:src="@drawable/computer"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:importantForAccessibility="no"
+                    android:layout_gravity="center"
+                    android:padding="18dp"
+                    android:background="@drawable/mint"
+                    android:layout_marginTop="24dp" />
+                <TextView
+                    android:gravity="center"
+                    android:id="@+id/approval_title"
+                    android:text="@string/approval_title"
+                    android:layout_marginTop="14dp" style="@style/Title" />
+                <TextView
+                    android:gravity="center"
+                    android:id="@+id/desktop_name"
+                    android:layout_marginTop="12dp" style="@style/Label" />
+                <TextView
+                    android:gravity="center"
+                    android:id="@+id/desktop_key"
+                    android:layout_marginTop="2dp" style="@style/Caption" />
+                <TextView
+                    android:gravity="center"
+                    android:id="@+id/approval_instructions"
+                    android:text="@string/approval_instructions"
+                    android:layout_marginTop="20dp" style="@style/Body" />
+                <TextView
+                    android:textSize="46sp"
+                    android:background="@drawable/mint"
+                    android:paddingVertical="16dp"
+                    android:fontFeatureSettings="tnum"
+                    android:textColor="@color/brand"
+                    android:textDirection="ltr"
+                    android:gravity="center"
+                    android:autoSizeTextType="uniform"
+                    android:autoSizeMinTextSize="28sp"
+                    android:autoSizeMaxTextSize="46sp"
+                    android:autoSizeStepGranularity="1sp"
+                    android:maxLines="1"
+                    android:id="@+id/sas"
+                    android:layout_marginTop="18dp" style="@style/Label" />
+                <TextView
+                    android:id="@+id/approval_scope"
+                    android:text="@string/approval_scope"
+                    android:layout_marginTop="20dp" style="@style/Label" />
+                <TextView
+                    android:id="@+id/scopes"
+                    android:layout_marginTop="4dp" style="@style/Body" />
+                <CheckBox
+                    android:minHeight="56dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:saveEnabled="false"
+                    android:filterTouchesWhenObscured="true"
+                    android:id="@+id/confirm"
+                    android:text="@string/confirm"
+                    android:layout_marginTop="18dp" style="@style/Label" />
+            </LinearLayout>
+        </ScrollView>
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/gap"
             android:orientation="horizontal"
-            style="?android:attr/buttonBarStyle">
-
+            android:gravity="center_vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
             <Button
-                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:id="@+id/deny"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/deny" />
-
+                android:text="@string/deny" style="@style/Action.Stop" />
             <Button
-                style="?android:attr/buttonBarButtonStyle"
-                android:id="@+id/allow"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/gap"
-                android:layout_weight="1"
                 android:enabled="false"
                 android:filterTouchesWhenObscured="true"
-                android:text="@string/allow" />
+                android:layout_marginStart="12dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:id="@+id/allow"
+                android:text="@string/allow" style="@style/Action" />
         </LinearLayout>
-    </LinearLayout>
-</ScrollView>
+    </com.androidrescue.remote.companion.ui.ReadingColumn>
+</LinearLayout>

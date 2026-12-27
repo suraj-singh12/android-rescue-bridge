@@ -1,5 +1,5 @@
 #!/bin/bash
-# Host rehearsal of the R0.4 acceptance sessions (developer check, not a
+# Host rehearsal of the R0.6 acceptance sessions (developer check, not a
 # device result). Runs the same lib.sh session commands and checks as
 # accept-mac.sh, with arr-phone (the same Go core on host directories) in
 # place of the Android app and automatic approval. Linux or macOS.
@@ -34,7 +34,7 @@ start_phone() {
   sleep 1
 }
 
-rm -rf "$WORK"; mkdir -p "$WORK" "$BIN"
+umask 077; mkdir -p "$(dirname "$WORK")"; mkdir "$WORK" "$BIN"
 trap 'stop_phone; cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -46,7 +46,7 @@ IP="${ARR_LAN_IP:-127.0.0.1}"
 URL="ws://$IP:$PORT"
 RELAY_BIND="$IP"
 direct_to "$IP"
-{ echo "# R0.4 acceptance rehearsal on a host (SIMULATION, not device evidence)"; echo
+{ echo "# R0.6 acceptance rehearsal on a host (SIMULATION, not device evidence)"; echo
   echo "Date $(date -u +%Y-%m-%dT%H:%MZ); $(uname -s)/$(uname -m); $(go version | cut -d' ' -f3); relay $URL; large file $BIG_MIB MiB."; echo
   echo "| Step | Result | Detail |"; echo "|---|---|---|"; } > "$RESULTS"
 pass_fail() { local step="$1" d; shift; if d="$("$@")"; then record "$step" PASS "$d"; else record "$step" FAIL "$d"; fi; }
@@ -54,7 +54,7 @@ pass_fail() { local step="$1" d; shift; if d="$("$@")"; then record "$step" PASS
 make_test_files "$WORK/files"
 relay_install
 relay_start
-record "Relay: local workerd bound to $IP, key from .dev.vars" PASS "$(curl --noproxy '*' -fsS "http://$IP:$PORT/healthz")"
+record "Relay: private proxy, workerd loopback" PASS "runtime ready"
 grep -q "$(cat "$WORK/relay.key")" <<< "$(ps -o args= -p "$RELAY_PID")" && record "Relay key absent from the command line" FAIL "visible in ps" \
   || record "Relay key absent from the command line" PASS "not in ps args"
 

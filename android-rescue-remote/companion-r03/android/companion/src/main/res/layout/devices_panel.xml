@@ -1,0 +1,60 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/devices_panel"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <TextView android:text="@string/devices" android:layout_marginTop="24dp" style="@style/Title" />
+    <TextView android:id="@+id/device_title" android:text="@string/device_intro"
+        android:drawableStart="@drawable/computer" android:drawablePadding="12dp"
+        android:gravity="center_vertical" android:layout_marginTop="28dp" style="@style/Label" />
+    <TextView android:id="@+id/device_text" android:text="@string/device_detail"
+        android:layout_marginTop="10dp" style="@style/Body" />
+    <TextView android:id="@+id/device_control" android:text="@string/device_control" android:layout_marginTop="26dp" style="@style/Label" />
+    <TextView android:id="@+id/device_limits" android:text="@string/device_limits" android:layout_marginTop="6dp" style="@style/Body" />
+    <CheckBox android:id="@+id/unmetered" android:minHeight="48dp"
+        android:layout_marginTop="12dp" android:filterTouchesWhenObscured="true"
+        android:text="@string/access_preference" style="@style/Label" />
+    <LinearLayout android:id="@+id/ongoing" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:visibility="gone">
+        <TextView android:text="@string/ongoing_title" android:layout_marginTop="28dp"
+            android:accessibilityHeading="true" style="@style/Label" />
+        <TextView android:id="@+id/ongoing_status" android:layout_marginTop="6dp"
+            android:accessibilityLiveRegion="polite" style="@style/Body" />
+        <TextView android:id="@+id/ongoing_detail" android:layout_marginTop="4dp" style="@style/Caption" />
+        <TextView android:id="@+id/attention_title" android:text="@string/needs_attention"
+            android:layout_marginTop="14dp" style="@style/Label" />
+        <TextView android:id="@+id/attention" android:layout_marginTop="4dp" style="@style/Body" />
+        <Button android:id="@+id/battery_settings" android:text="@string/battery_settings"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/Action.Link" />
+        <Button android:id="@+id/ongoing_enable" android:text="@string/ongoing_enable"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" android:filterTouchesWhenObscured="true" style="@style/Action.Soft" />
+        <Button android:id="@+id/ongoing_stop" android:text="@string/stop_now"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" style="@style/Action.Stop" />
+        <Button android:id="@+id/ongoing_pause" android:text="@string/pause_day"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:filterTouchesWhenObscured="true" style="@style/Action.Soft" />
+        <Button android:id="@+id/ongoing_off" android:text="@string/turn_off"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:filterTouchesWhenObscured="true" style="@style/Action.Link" />
+        <LinearLayout android:id="@+id/backup_group" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:text="@string/backup_title" android:layout_marginTop="22dp" style="@style/Label" />
+            <TextView android:text="@string/backup_detail" android:layout_marginTop="4dp" style="@style/Caption" />
+            <CheckBox android:id="@+id/backup_allow" android:minHeight="48dp" android:layout_marginTop="6dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/backup_allow" style="@style/Label" />
+            <CheckBox android:id="@+id/backup_wifi" android:minHeight="48dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/backup_wifi" style="@style/Body" />
+            <CheckBox android:id="@+id/backup_charging" android:minHeight="48dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/backup_charging" style="@style/Body" />
+        </LinearLayout>
+        <TextView android:text="@string/activity" android:layout_marginTop="22dp" style="@style/Label" />
+        <TextView android:id="@+id/activity" android:layout_marginTop="6dp" style="@style/Caption" />
+    </LinearLayout>
+    <TextView android:id="@+id/history" android:text="@string/history" android:layout_marginTop="22dp" style="@style/Label" />
+    <TextView android:id="@+id/history_info" android:layout_marginTop="6dp" style="@style/Caption" />
+    <Button android:id="@+id/remove_device" android:text="@string/device_remove"
+        android:filterTouchesWhenObscured="true" android:layout_marginTop="20dp" style="@style/Action.Stop" />
+</LinearLayout>

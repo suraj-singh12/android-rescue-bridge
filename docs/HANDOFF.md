@@ -1,6 +1,41 @@
 # Android Rescue Bridge handoff
 
+## Resume R0.7 · 27 December 2026
+
+Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: [#86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+
+Before editing, compare GitHub refs and the [increment since #85](https://github.com/suraj-singh12/android-rescue-bridge/compare/45e015c988ef91fd13e6f148eda63a7792f53282...feature/r07-persistent-recovery). Read D-47–D-55 and the R0.7 security review. The mailbox carries sealed signalling only. Never serve without the Stop notification, beyond authorised ∩ granted ∩ requested folders, or with approval prompts. Rebuild private deliveries with `acceptance/r07/package-r07.sh` ([provenance](../android-rescue-remote/companion-r03/preserved-evidence-r07/PROVENANCE.md)). Run `TestR07*` and `acceptance/r07/rehearse-host-r07.sh` against a local ntfy server after changing the mailbox, check-in or runner.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r07/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r07/QUALIFICATION.md) · [Connectivity](../android-rescue-remote/companion-r03/preserved-evidence-r07/CONNECTIVITY.md) · [Security](../android-rescue-remote/companion-r03/preserved-evidence-r07/SECURITY.md) · [Owner guide](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R07.md)
+
+**Next gate · owner.** From the delivered kit run `bash accept-r07.sh smoke`, then `reboot`, `unavailable`, `independent` and one `extended` run on the Apple Silicon Mac and test phone. Accept when: no phone touch after consent, notification with Stop seen, Stop ends the copy, restart plus one unlock resumes, and independent-network outcomes are recorded both ways. **Engineering:** R7-1 repost forget and stop notices beyond the 12-hour cache; R7-3 port mapping. G2–G4 stay closed.
+
+## Resume R0.6 · 27 December 2026
+
+[Programme tracker](programme/PROGRAMME_TRACKER.md) · [State](PROJECT_STATE.md) · [Build record](../android-rescue-remote/companion-r03/preserved-evidence-r06/PROVENANCE.md)
+
+[Draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) · [Preserved snapshot](https://github.com/suraj-singh12/android-rescue-bridge/tree/b8dde751fe4af08ff1c1d6a6cb23b74a8f38585e/android-rescue-remote/companion-r03/preserved-evidence-r06)
+
+Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
+
+Before editing, compare GitHub refs and the [increment since #84](https://github.com/suraj-singh12/android-rescue-bridge/compare/6b3478f310e7572532c9f504c43b16ad503995fb...feature/r06-recovery). Read D-42–46, the evidence and security review. Follow acceptance/package.sh to rebuild private deliveries. Keep Node on the selected private address and workerd on loopback. Never extend the general watchdog for human approval. Resume certifies the specific kit and test phone only. Preserve earlier results.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r06/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Personal access review](../android-rescue-remote/companion-r03/preserved-evidence-r06/SECURITY.md) · [Owner instructions](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) · [R0.5 hardware account](../android-rescue-remote/companion-r03/preserved-evidence-r06/R05-PHYSICAL.md)
+
+**Next gate · owner and engineering.** Run A7, A6 and A5 on the Apple Silicon Mac and Samsung with --resume. Require verified forced-relay bytes, Stop during transfer, locked-screen recovery and a positive verified Wi-Fi resume offset. Then check code comparison, pairing, locked read and removal on both ends. Obtain an independent-network direct receipt separately. Preserve reviewed, sanitised evidence in a new linked run. G2–G4 remain closed to deployment.
+
+Missing corrected R0.5 kit, patch and original physical archive must be compared and sanitised if later supplied. Host reproduction does not close a device failure. Escalate any silent access, grant widening, approval mismatch or Stop failure before testing beyond fixtures.
+
 [Owner guides](../user-docs/README.md) · [Instructions](../AGENTS.md) · [Operating procedure](SOP.md) · [Project state](PROJECT_STATE.md)
+
+## Resume R0.5 · 26 December 2026
+
+Start with the [live tracker](programme/PROGRAMME_TRACKER.md), [current state](PROJECT_STATE.md) and [evidence index](../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md). Check [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) against `experimental/rescue-remote`. The implementation is `7f04cad9`. The preservation update adds documentation and evidence only.
+
+1. **Agent** — Fetch the review branch, then from `android-rescue-remote/companion-r03/preserved-evidence-r05/` run `shasum -a 256 -c SHA256SUMS`. Check the [qualification results](../android-rescue-remote/companion-r03/preserved-evidence-r05/QUALIFICATION.md) before repeating any tests. Preserve the original failures and all earlier snapshots.
+2. **Owner** — Review [19 states in five configurations](../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md). Record approval or specific issues by state and configuration. Verify the separately supplied private kit against [provenance](../android-rescue-remote/companion-r03/preserved-evidence-r05/PROVENANCE.md). If unavailable, record the dependency. A rebuild needs a new digest and a distinct acceptance record.
+3. **Owner** — Follow the [Mac guide](../android-rescue-remote/companion-r03/preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md) with synthetic files. G1 remains open until all applicable LAN checks pass with recorded physical evidence. Record failures, skipped steps and follow-up separately. Keep new evidence in a dated directory linked from the tracker.
+4. **Relay maintainer** — Investigate timing and worker isolation before relying on concurrent tests. Record a full passing run or reproducible failures. Leave deployment disabled and respect the [remaining gates](../android-rescue-remote/companion-r03/docs/ROADMAP.md).
 
 ## Choose the affected path
 

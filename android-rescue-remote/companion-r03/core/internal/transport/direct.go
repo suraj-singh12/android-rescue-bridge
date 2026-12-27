@@ -23,12 +23,16 @@ import (
 
 // DirectConfig configures the direct path.
 type DirectConfig struct {
+	manual          bool
 	STUN            []string // e.g. "stun:stun.cloudflare.com:3478"
 	Net             tpt.Net  // nil: OS network; vnet in simulations
 	Interfaces      []string // optional interface allow-list
 	IncludeLoopback bool
 	GatherTimeout   time.Duration
 	ConnectTimeout  time.Duration
+	// MaxCandidates caps the candidates sent in one offer (0 = all). The
+	// R0.7 mailbox keeps each sealed message below 4,000 bytes.
+	MaxCandidates int
 }
 
 func (c *DirectConfig) defaults() {
@@ -53,8 +57,19 @@ func (c *DirectConfig) peer(id *secure.Identity) (*icequic.Peer, error) {
 		opts = append(opts, ice.WithInterfaceFilter(func(n string) bool { return allow[n] }))
 	}
 	opts = append(opts, ice.WithSTUNGatherTimeout(c.GatherTimeout))
+	// Keep the IPv4-only virtual topology reproducible. Real adapters can
+	// also gather IPv6 host candidates when the OS exposes them.
+	var networks []ice.NetworkType
+	if c.Net == nil {
+		networks = []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}
+	}
+	var failed time.Duration
+	if c.manual {
+		failed = 5 * time.Minute
+		opts = append(opts, ice.WithMaxBindingRequests(1500))
+	}
 	cert := id.Cert
-	return icequic.NewPeer(icequic.Config{STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
+	return icequic.NewPeer(icequic.Config{FailedTimeout: failed, NetworkTypes: networks, STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
 		Certificate: &cert, ExtraAgentOptions: opts})
 }
 
@@ -158,12 +173,15 @@ func wrap(sess *icequic.Session) (net.Conn, string, error) {
 	return &directConn{Conn: sess.NetConn(), sess: sess, peer: secure.FingerprintOf(cs.PeerCertificates[0])}, detail, nil
 }
 
-func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration) (string, error) {
+func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration, max int) (string, error) {
 	gctx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
 	defer cancel()
 	off, err := p.LocalOffer(gctx)
 	if err != nil {
 		return "", err
+	}
+	if max > 0 {
+		off.Candidates = TrimOffer(off.Candidates, max)
 	}
 	b, err := json.Marshal(off)
 	return string(b), err
@@ -182,7 +200,7 @@ func DialDirect(ctx context.Context, cfg DirectConfig, sig Signaler, id string, 
 			_ = p.Close()
 		}
 	}()
-	off, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	off, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates)
 	if err != nil {
 		return nil, "", err
 	}
@@ -230,7 +248,7 @@ func AnswerDirect(ctx context.Context, cfg DirectConfig, offer SigMsg, sig Signa
 			_ = p.Close()
 		}
 	}()
-	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates)
 	if err != nil {
 		return nil, "", err
 	}
