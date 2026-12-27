@@ -2,6 +2,8 @@
 
 ## 27 December 2026 · Companion R0.6
 
+[Draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) · [Preserved snapshot](https://github.com/suraj-singh12/android-rescue-bridge/tree/b8dde751fe4af08ff1c1d6a6cb23b74a8f38585e/android-rescue-remote/companion-r03/preserved-evidence-r06)
+
 Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
 
 Host-qualified debug prototype. A private exchange can establish direct access when networks permit. Trusted access requires an owner-started 30-minute window and reachable saved private address. No always-on mode or public relay. No R0.6 hardware or internet certification. The R0.5 observations below are superseded by the linked owner report.

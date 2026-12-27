@@ -6,11 +6,15 @@
 
 ### 27 December 2026 · R0.6 debug evaluation, G1 open
 
+[Draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) · [Preserved snapshot](https://github.com/suraj-singh12/android-rescue-bridge/tree/b8dde751fe4af08ff1c1d6a6cb23b74a8f38585e/android-rescue-remote/companion-r03/preserved-evidence-r06)
+
 Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
 
 Reproduced the initial approval timeout on R0.5. All six real-time host delays through 90 seconds pass after isolating the decision deadline. Added deploy-free private exchange, one-Mac enrolment with owner-started availability, no-clobber recovery and targeted Mac acceptance. 51 Android checks, 135 renders, Go suite and race checks plus two additional mobile tests passed. Virtual direct 1/6, local fallback 6/6, interruption 8/8. No new physical or independent internet result. Owner-reported R0.5 direct copy succeeded. Original repair files and physical ZIP were unavailable.
 
 [Evidence](../../android-rescue-remote/companion-r03/preserved-evidence-r06/README.md) · [Qualification](../../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Personal access review](../../android-rescue-remote/companion-r03/preserved-evidence-r06/SECURITY.md) · [Owner instructions](../../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) · [R0.5 hardware account](../../android-rescue-remote/companion-r03/preserved-evidence-r06/R05-PHYSICAL.md)
+
+A clean GitHub checkout of `b8dde751` passed all 152 evidence digests, 135 PNG structure and dimension checks and 342 repository link checks in the changed Markdown. The private package passed clean extraction, all 15 payload digests and Linux listener start and stop. No macOS runtime claim.
 
 **Next gate · owner and engineering.** Run A7, A6 and A5 on the Apple Silicon Mac and Samsung with --resume. Require verified forced-relay bytes, Stop during transfer, locked-screen recovery and a positive verified Wi-Fi resume offset. Then check code comparison, pairing, locked read and removal on both ends. Obtain an independent-network direct receipt separately. Preserve reviewed, sanitised evidence in a new linked run. G2–G4 remain closed to deployment.
 
