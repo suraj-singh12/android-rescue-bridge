@@ -1,5 +1,20 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.6 workflow map
+
+- Rescue this phone
+  - Select folders → paste private request → send reply → compare codes → Allow or Deny
+  - During sharing → progress and countdown → Stop immediately or let access expire
+  - Connection lost → check Mac receipt → use a fresh request for direct recovery
+- My Devices
+  - First time → add computer → select folders → screen lock → compare → Trust Mac
+  - Later → make available for 30 minutes → screen lock → recover on the Mac
+  - Privacy → Stop → review connection history → remove computer → forget on Mac
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md)
+  - Private Wi-Fi → verified setup → relay Stop → screen off → Wi-Fi resume → filtered results
+
+## Local and original Remote bridge
+
 [Owner guide](README.md) · [Project state](../docs/PROJECT_STATE.md)
 
 ```mermaid

@@ -1,4 +1,10 @@
-> **R0.5 owner evaluation** · [Design and maintenance](docs/DESIGN_R05.md) · [Handoff](docs/HANDOFF_R05.md) · [Mac acceptance](docs/PHYSICAL_ACCEPTANCE.md). Historical results below describe R0.3 and R0.4.
+# Rescue Companion · R0.6 owner evaluation
+
+[Try the debug kit](docs/PHYSICAL_ACCEPTANCE.md) · [What works](preserved-evidence-r06/QUALIFICATION.md) · [Gallery](preserved-evidence-r06/gallery/README.md) · [Security](preserved-evidence-r06/SECURITY.md) · [Handoff](../../docs/HANDOFF.md)
+
+Use a private message for assisted rescue on compatible direct networks. My Devices remembers one Mac and selected folders. The owner starts each 30-minute availability window on the phone. The Mac needs a reachable local listener for personal recovery. No cloud fallback or wake service. Earlier milestones below are historical.
+
+> **R0.5 owner evaluation** · [Design and maintenance](docs/DESIGN_R05.md) · [Handoff](docs/HANDOFF_R05.md) · [Mac acceptance](preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md). Historical results below describe R0.3 and R0.4.
 
 # Android Rescue Companion — R0.3 prototype (R0.4 security review)
 

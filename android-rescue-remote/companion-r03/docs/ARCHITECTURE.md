@@ -1,5 +1,15 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.6 · current additions
+
+Two independent entry points reuse the same foreground service, SAF adapter, pinned transport, listing and verified file receiver. The Java views preserve R0.5 typography, action placement, focus and dark palette. A deferred devices panel keeps the setup screen simple. The isolated AppleScript chooser in Rescue.command delegates to the Go endpoint. See the [workflow map](../../../user-docs/SYSTEM_MAP.md), [gallery](../preserved-evidence-r06/gallery/README.md) and [security boundaries](../preserved-evidence-r06/SECURITY.md).
+
+* Assisted direct uses short-lived offers in core/internal/transport/exchange.go. The desktop holds sockets while the phone sends a reply. A five-minute exchange precedes session-bound approval. No room, alternate route or automatic ICE restart in this mode. ARR1 private LAN acceptance retains existing signaled direct and relay behaviour.
+* My Devices persists only after explicit trust. PersonalStore wraps route, secret, pin, phone seed, folder names and read-only grants' URIs. device.swift stores Mac material. The service validates the precise record, notifications and optional metering policy. The phone agent recreates identities, authenticates both endpoints and admits the pinned key during an owner-started window. End the foreground session on Stop, expiry or task dismissal. No background scheduler.
+* Diagnostics stay in acceptance. Node owns one private socket and upgrades only protocol routes to an ephemeral loopback workerd. No changes to deployed infrastructure. The owner controls the destination copies. Interrupted personal transfers can reuse valid partials. A completed copy is never replaced.
+
+## Historical R0.3 baseline
+
 The Companion is a separate Android app with a desktop test client. It is not part of Android Rescue Local (unchanged) or of the ADB-tunnel Rescue Bridge. It never uses ADB.
 
 ```text

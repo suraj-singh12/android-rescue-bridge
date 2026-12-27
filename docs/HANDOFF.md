@@ -1,5 +1,19 @@
 # Android Rescue Bridge handoff
 
+## Resume R0.6 · 27 December 2026
+
+[Programme tracker](programme/PROGRAMME_TRACKER.md) · [State](PROJECT_STATE.md) · [Build record](../android-rescue-remote/companion-r03/preserved-evidence-r06/PROVENANCE.md)
+
+Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
+
+Before editing, compare GitHub refs and the [increment since #84](https://github.com/suraj-singh12/android-rescue-bridge/compare/6b3478f310e7572532c9f504c43b16ad503995fb...feature/r06-recovery). Read D-42–46, the evidence and security review. Follow acceptance/package.sh to rebuild private deliveries. Keep Node on the selected private address and workerd on loopback. Never extend the general watchdog for human approval. Resume certifies the specific kit and test phone only. Preserve earlier results.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r06/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Personal access review](../android-rescue-remote/companion-r03/preserved-evidence-r06/SECURITY.md) · [Owner instructions](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) · [R0.5 hardware account](../android-rescue-remote/companion-r03/preserved-evidence-r06/R05-PHYSICAL.md)
+
+**Next gate · owner and engineering.** Run A7, A6 and A5 on the Apple Silicon Mac and Samsung with --resume. Require verified forced-relay bytes, Stop during transfer, locked-screen recovery and a positive verified Wi-Fi resume offset. Then check code comparison, pairing, locked read and removal on both ends. Obtain an independent-network direct receipt separately. Preserve reviewed, sanitised evidence in a new linked run. G2–G4 remain closed to deployment.
+
+Missing corrected R0.5 kit, patch and original physical archive must be compared and sanitised if later supplied. Host reproduction does not close a device failure. Escalate any silent access, grant widening, approval mismatch or Stop failure before testing beyond fixtures.
+
 [Owner guides](../user-docs/README.md) · [Instructions](../AGENTS.md) · [Operating procedure](SOP.md) · [Project state](PROJECT_STATE.md)
 
 ## Resume R0.5 · 26 December 2026

@@ -4,6 +4,16 @@
 
 ## Live milestones
 
+### 27 December 2026 · R0.6 debug evaluation, G1 open
+
+Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
+
+Reproduced the initial approval timeout on R0.5. All six real-time host delays through 90 seconds pass after isolating the decision deadline. Added deploy-free private exchange, one-Mac enrolment with owner-started availability, no-clobber recovery and targeted Mac acceptance. 51 Android checks, 135 renders, Go suite and race checks plus two additional mobile tests passed. Virtual direct 1/6, local fallback 6/6, interruption 8/8. No new physical or independent internet result. Owner-reported R0.5 direct copy succeeded. Original repair files and physical ZIP were unavailable.
+
+[Evidence](../../android-rescue-remote/companion-r03/preserved-evidence-r06/README.md) · [Qualification](../../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Personal access review](../../android-rescue-remote/companion-r03/preserved-evidence-r06/SECURITY.md) · [Owner instructions](../../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) · [R0.5 hardware account](../../android-rescue-remote/companion-r03/preserved-evidence-r06/R05-PHYSICAL.md)
+
+**Next gate · owner and engineering.** Run A7, A6 and A5 on the Apple Silicon Mac and Samsung with --resume. Require verified forced-relay bytes, Stop during transfer, locked-screen recovery and a positive verified Wi-Fi resume offset. Then check code comparison, pairing, locked read and removal on both ends. Obtain an independent-network direct receipt separately. Preserve reviewed, sanitised evidence in a new linked run. G2–G4 remain closed to deployment.
+
 ### 26 December 2026 · R0.5 Companion evidence preserved
 
 [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) is open for owner evaluation on `redesign/r0.5-companion` targeting `experimental/rescue-remote` at `2bb79e04`. The implementation at `7f04cad9` separates setup, private invitation and explicit code comparison so owners can see who has access and reach Stop. [Design decisions](../../android-rescue-remote/companion-r03/preserved-evidence-r05/DESIGN.md) · [Gallery](../../android-rescue-remote/companion-r03/preserved-evidence-r05/gallery/README.md) · [Evidence and digests](../../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md)

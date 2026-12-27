@@ -1,4 +1,6 @@
-# Working on the R0.3 Companion prototype (R0.4 fixes)
+# Working on the Companion prototype through R0.6
+
+Read the [programme tracker](../../docs/programme/PROGRAMME_TRACKER.md), [handoff](../../docs/HANDOFF.md) and [R0.6 review](preserved-evidence-r06/SECURITY.md) before work. Apply the root evidence and post-main documentation rules. The first Hello wait is a distinct human decision deadline. Never extend general idle timeouts to accommodate it. Do not promote LAN test capacity into a public relay. Run both acceptance harnesses and the affected Go and Android checks when changing these boundaries.
 
 Scope: `android-rescue-remote/companion-r03/` only. This is a prototype at an acceptance gate. Do not integrate it into Android Rescue Local or the ADB-tunnel Rescue Bridge, and do not publish APKs.
 
@@ -6,10 +8,10 @@ Scope: `android-rescue-remote/companion-r03/` only. This is a prototype at an ac
 
 - **Read-only recovery.** The closed op set is hello, list, get and ping. Never add write, delete, install, shell, ADB, accessibility, root or permission-changing paths.
 - **Owner control.**
-  - The owner approves explicitly, and must confirm the code.
+  - Assisted access and first pairing require explicit approval and code confirmation. Only the exact paired key may reconnect without comparison inside a distinct owner-started personal window. Keep this experiment debug-only.
   - The session is visible as a foreground notification with a countdown and Stop.
   - Sessions are time-limited (≤ 2 h), use `START_NOT_STICKY`, and have no boot receiver.
-  - SAF grants are not persisted. The app requests no storage permissions; the manifest policy check enforces this.
+  - Assisted rescue never persists SAF grants. Only My Devices may persist read grants after Trust Mac. Recheck them per window and release on removal. The app requests no storage permissions; the manifest policy check enforces this.
 - **Security.**
   - Mutually pinned TLS 1.3 on every path: QUIC on direct, TLS-over-relay otherwise.
   - The SAS comes from the TLS exporter. The helper's client must show it before the owner decides (`desktop.Config.OnSAS`, R0.4 SR-01). The Android prompt is cleared only by `connected`, `approval_closed` or the end of the session.

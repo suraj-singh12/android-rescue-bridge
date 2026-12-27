@@ -1,5 +1,15 @@
 # Android Rescue Bridge project state
 
+## 27 December 2026 · Companion R0.6
+
+Implementation `f791e82a`, supplemental tests `364fb74c` on `feature/r06-recovery`, stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84) at `6b3478f3`. Target `experimental/rescue-remote` (`2bb79e04`). No merge, deployment or release. Local and the separate ADB bridge remain unchanged.
+
+Host-qualified debug prototype. A private exchange can establish direct access when networks permit. Trusted access requires an owner-started 30-minute window and reachable saved private address. No always-on mode or public relay. No R0.6 hardware or internet certification. The R0.5 observations below are superseded by the linked owner report.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r06/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md) · [Personal access review](../android-rescue-remote/companion-r03/preserved-evidence-r06/SECURITY.md) · [Owner instructions](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) · [R0.5 hardware account](../android-rescue-remote/companion-r03/preserved-evidence-r06/R05-PHYSICAL.md)
+
+**Next gate · owner and engineering.** Run A7, A6 and A5 on the Apple Silicon Mac and Samsung with --resume. Require verified forced-relay bytes, Stop during transfer, locked-screen recovery and a positive verified Wi-Fi resume offset. Then check code comparison, pairing, locked read and removal on both ends. Obtain an independent-network direct receipt separately. Preserve reviewed, sanitised evidence in a new linked run. G2–G4 remain closed to deployment.
+
 ## 26 December 2026 · Companion R0.5 review
 
 [Live tracker](programme/PROGRAMME_TRACKER.md) · [Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r05/README.md) · [Handoff](HANDOFF.md)

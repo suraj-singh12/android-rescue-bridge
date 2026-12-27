@@ -1,5 +1,7 @@
 # Android Rescue Bridge operating procedure
 
+**Codex and Kiro continuity.** Every agent reads the live tracker before starting and reconciles it with GitHub. Before finishing, update it, the handoff and state. Each milestone needs a versioned record of relevant engineering decisions, sanitised checks, visual and media evidence, build identity, known failures and next acceptance steps. Link corrections without replacing originals. Mark reported observations, simulation, emulator, hardware, independent networks and release separately. After each main merge review all relevant technical and owner guides against the landed commit. Record the outcome even when no edits are needed. Keep the record sufficient for a new agent without the chat.
+
 [Instructions](../AGENTS.md) · [Handoff](HANDOFF.md) · [State](PROJECT_STATE.md) · [Owner guides](../user-docs/README.md)
 
 ## Live Project Tracker Standard

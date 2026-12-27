@@ -24,7 +24,7 @@ This repository contains two independent authorized-device tools. Keep their res
 
 ## Live Project Tracker Standard
 
-These standing orders apply to every agent, including documentation and evidence work.
+These standing orders apply to every agent, including Codex and Kiro, and to documentation and evidence work. Read the tracker before starting and update it before completing any milestone. Treat an owner account without reviewable originals as reported evidence. Record missing inputs and keep any later correction additive.
 
 1. Before starting, follow the mandatory reading order above. Read the [live programme tracker](docs/programme/PROGRAMME_TRACKER.md), [project state](docs/PROJECT_STATE.md) and [system map](user-docs/SYSTEM_MAP.md). Reconcile the records with GitHub refs, open issues, PRs, checks, applicable decisions and approvals. Preserve unrelated work. Revisit a settled decision only for a recorded reason.
 2. At every milestone, update the tracker and preserve the relevant engineering evidence, design decisions and rationale, screenshots, walkthroughs, recordings, qualification results and limitations. Follow the [evidence procedure](docs/SOP.md). Keep history intact. Add a new dated or versioned record for corrections and reruns and link it to the earlier evidence.

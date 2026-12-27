@@ -1,5 +1,7 @@
 # Reproduce R0.3
 
+For R0.6 follow the [build record](../preserved-evidence-r06/PROVENANCE.md) and [owner guide](PHYSICAL_ACCEPTANCE.md). Below are historical commands, counts and assumptions.
+
 All paths are relative to `android-rescue-remote/companion-r03/`. Nothing needs an account, a deployment or internet access beyond package registries, the Android SDK site, Maven Central and the Gradle sites.
 
 ## 1. Relay (local only)

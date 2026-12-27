@@ -1,4 +1,4 @@
-# Decision records — R0.3 and R0.4
+# Decision records through R0.6
 
 These continue R0.2's D-01…D-22 (`connectivity-r02/docs/DECISIONS.md`). R0.2 decisions stand unless superseded here.
 
@@ -23,3 +23,13 @@ These continue R0.2's D-01…D-22 (`connectivity-r02/docs/DECISIONS.md`). R0.2 d
 | D-39 | **R0.4: the helper's client shows the code before the owner decides** (`desktop.Config.OnSAS`) | Accepted | The approval ritual depends on it (SR-01) |
 | D-40 | **R0.4: phone lane cap 3 + 1**; desktop scope names are one plain path component; relay accepts canonical tokens only | Accepted | SR-03, SR-05, SR-07 |
 | D-41 | **R0.4: physical acceptance uses the debug APK and a relay on the helper's Mac, LAN only.** The release TEST-key APK waits for G2/G3. | Accepted (prototype only) | Release builds accept only `wss://`; deploying a relay needs G2 and G3. The local relay needs no account and involves no Cloudflare service. |
+
+## R0.6 · 27 December 2026
+
+| ID | Decision | Scope and reason |
+|---|---|---|
+| D-42 | Separate human and transport deadlines | Only extend the first Hello response. The [elapsed test](../preserved-evidence-r06/QUALIFICATION.md) reproduced early disconnection. |
+| D-43 | Two private messages for direct assisted recovery | Reuse ICE and QUIC without central rendezvous, port setup or a service account. Short-lived manual exchange trades automatic reconnect for independence from hosted signaling. |
+| D-44 | Narrow D-29 for explicit My Devices only | Retain read grants and one pinned key across sessions. Require fresh local authorisation to open each visible window. No boot listener. See [review](../preserved-evidence-r06/SECURITY.md). |
+| D-45 | Retain local relay for tests and personal prototype | Node restricts access to loopback workerd. Private LAN setup remains an explicit limitation. No public Workers file relay assumed. |
+| D-46 | Verify before resuming or publishing | Check fixture and APK hashes, separate blocked checks, use bounded retries and exclusive atomic publication. Keep diagnostics out of the ordinary journey. |
