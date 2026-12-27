@@ -91,10 +91,13 @@ func main() {
 	lanes := flag.Int("lanes", 4, "parallel QUIC lanes for multi-file recovery on the direct path (1 on the relay)")
 	relayToken := flag.String("relay-token", "", "pre-minted relay admission token (alternative to --relay-key-file)")
 	waitBefore := flag.Duration("wait-before", 0, "test: after approval stay connected (keepalive pings) this long before listing or downloading, e.g. with the phone screen off")
-	mode := flag.String("mode", "assisted", "assisted | direct | pair | personal")
+	mode := flag.String("mode", "assisted", "assisted | direct | pair | personal | R0.7: app | devices | recover | backup | forget | stop-code")
 	helper := flag.String("keychain", "", "private macOS Keychain helper")
 	all := flag.Bool("recover-all", false, "copy the owner-selected folders")
 	flag.Parse()
+	if runR07(*mode, *helper, *inviteFile, *out) {
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
@@ -114,6 +117,9 @@ func main() {
 	switch *mode {
 	case "assisted":
 		inv, err = secure.ParseInvite(s)
+		if err == nil && inv.Mailbox() != "" {
+			err = errors.New("this invitation is for My Devices; use --mode pair")
+		}
 	case "direct":
 		stage = "exchange"
 		me, err = secure.NewIdentity("helper", time.Hour)

@@ -133,4 +133,93 @@
     <string name="restricted">Use an unmetered connection or turn off the network restriction.</string>
     <string name="metered_end">Network restriction</string>
     <string name="metered_detail">Sharing stopped to avoid using mobile data. Check your network and start a new window.</string>
+
+    <!-- R0.7 ongoing personal recovery (debug evaluation only) -->
+    <string name="ongoing_title">Ongoing recovery</string>
+    <string name="ongoing_off">Off. Your Mac can copy only while you make this phone available.</string>
+    <string name="ongoing_explain">When on, your Mac can ask for these folders at any time, even if this screen is broken. Companion checks for requests about every 15 minutes and shows a notification with Stop while your Mac copies. Checks resume after a restart once you unlock the phone. Read-only.</string>
+    <string name="ongoing_enable">Turn on ongoing recovery</string>
+    <string name="ongoing_r06">This Mac was paired for 30-minute windows on a local network. Ongoing recovery uses an encrypted public mailbox to find your Mac. Turn it on only if you want that.</string>
+    <string name="consent_title">Allow ongoing recovery?</string>
+    <string name="consent_text">My Mac · %1$s can copy these folders whenever it asks, without asking you again:
+
+%2$s
+
+Each time, you’ll see a notification with Stop. Pause, turn off or remove the computer here at any time. Permission ends after %3$s unless you renew it.
+
+Companion sends small encrypted messages through %4$s. It sees network addresses and times, not files.</string>
+    <string name="consent_allow">Allow</string>
+    <string name="stop_code_title">Save your emergency stop code</string>
+    <string name="stop_code_text">If your Mac is lost or stolen, enter this code in Android Rescue on any computer to end ongoing recovery. It’s shown only once. Write it down and keep it away from the Mac.
+
+%1$s</string>
+    <string name="stop_code_done">I’ve saved it</string>
+    <string name="ongoing_on">On · last contact %1$s</string>
+    <string name="ongoing_waiting">On · waiting for the first check</string>
+    <string name="ongoing_next">Next check about %1$s. Android may delay checks to save battery.</string>
+    <string name="ongoing_paused">Paused until %1$s</string>
+    <string name="ongoing_serving">Your Mac can copy now</string>
+    <string name="ongoing_until">Permission ends %1$s</string>
+    <string name="ongoing_problem">Last check failed · %1$s</string>
+    <string name="pause_day">Pause for 24 hours</string>
+    <string name="resume">Resume</string>
+    <string name="check_now">Check for requests now</string>
+    <string name="stop_now">Stop copying</string>
+    <string name="turn_off">Turn off ongoing recovery</string>
+    <string name="turn_off_question">Turn off ongoing recovery?</string>
+    <string name="turn_off_explain">Your Mac will no longer reach this phone. The pairing stays, so you can still make the phone available for 30 minutes.</string>
+    <string name="needs_attention">Needs attention</string>
+    <string name="r_notifications">Notifications are off, so recovery can’t start. Turn them on for Companion.</string>
+    <string name="r_folders">A folder permission ended. Those files can’t be copied. Remove the computer and pair again to choose folders.</string>
+    <string name="r_battery">Battery optimisation can delay checks for hours while the phone is idle. For faster recovery, set Companion’s battery use to Unrestricted.</string>
+    <string name="r_background">Background use is restricted for Companion. Checks may stop until you open the app.</string>
+    <string name="r_data_saver">Data Saver may block checks on mobile data.</string>
+    <string name="r_low_battery">Battery is low. Charge the phone to keep it reachable.</string>
+    <string name="battery_settings">Battery settings</string>
+    <string name="backup_title">Keep a copy on my Mac</string>
+    <string name="backup_detail">Let your Mac copy new and changed files on its own, so a copy exists if this phone is lost. Copies never replace earlier ones.</string>
+    <string name="backup_allow">Allow scheduled copies</string>
+    <string name="backup_wifi">Only on Wi‑Fi</string>
+    <string name="backup_charging">Only while charging</string>
+    <string name="activity">Activity</string>
+    <string name="activity_empty">No activity yet</string>
+    <string name="h_enabled">Ongoing recovery turned on</string>
+    <string name="h_disabled">Turned off · %1$s</string>
+    <string name="h_request">Your Mac asked to %1$s</string>
+    <string name="h_serving">Reachable for your Mac</string>
+    <string name="h_connected">Mac connected · %1$s</string>
+    <string name="h_ended">Window ended · %1$s · %2$s sent</string>
+    <string name="h_paused">Paused</string>
+    <string name="h_resumed">Resumed</string>
+    <string name="h_check_failed">Check failed · %1$s</string>
+    <string name="h_check_ok">Checks working again</string>
+    <string name="h_refused">Request not served · %1$s</string>
+    <string name="h_foreground">Android limited the background start; served from the scheduled check</string>
+    <string name="h_backup">Scheduled copies %1$s</string>
+    <string name="h_restored">Checks restored after Companion was stopped</string>
+    <string name="channel_status">Recovery status</string>
+    <string name="channel_status_desc">Tells you when ongoing recovery ends or needs attention.</string>
+    <string name="notif_persistent_title">Your Mac can copy files</string>
+    <string name="notif_backup_title">Your Mac is keeping a copy</string>
+    <string name="notif_persistent_waiting">Waiting for your Mac</string>
+    <string name="notif_persistent_connected">Copying to your Mac</string>
+    <string name="stop_recovery">Stop</string>
+    <string name="notif_status_title">Ongoing recovery ended</string>
+    <string name="notif_status_text">Reason · %1$s</string>
+    <string name="pair_mailbox">No local listener needed. Small encrypted connection messages go through a free public mailbox. Files go directly between your devices.</string>
+    <string name="history_none">No connections yet</string>
+    <string name="mailbox_control">You stay in control</string>
+    <string name="mailbox_limits">Turn on ongoing recovery to let your Mac reach this phone over the internet. Stop, pause, turn off or remove the computer at any time.</string>
+    <string name="cause_window">time limit reached</string>
+    <string name="cause_done">your Mac finished</string>
+    <string name="cause_stopped">stopped by you</string>
+    <string name="cause_idle">Mac didn’t connect</string>
+    <string name="cause_system">ended by Android</string>
+    <string name="cause_conditions">Wi‑Fi or charging preference</string>
+    <string name="cause_revoked">access ended</string>
+    <string name="cause_error">problem on the phone</string>
+    <plurals name="days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
 </resources>

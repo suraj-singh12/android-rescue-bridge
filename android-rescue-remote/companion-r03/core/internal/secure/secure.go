@@ -189,6 +189,18 @@ type Invite struct {
 
 const invitePrefix = "ARR1-"
 
+// MailboxPrefix marks an R0.7 pairing invite whose rendezvous is a sealed
+// mailbox (for example "mbox:https://ntfy.sh") instead of a relay room.
+const MailboxPrefix = "mbox:"
+
+// Mailbox returns the mailbox server named by a pairing invite, if any.
+func (inv Invite) Mailbox() string {
+	if strings.HasPrefix(inv.Relay, MailboxPrefix) {
+		return strings.TrimPrefix(inv.Relay, MailboxPrefix)
+	}
+	return ""
+}
+
 // Route is the opaque relay room identifier derived from the secret.
 // The relay learns the route but cannot derive the secret from it.
 func (inv Invite) Route() string {
@@ -227,8 +239,9 @@ func ParseInvite(s string) (Invite, error) {
 	if time.Now().After(inv.Expires) {
 		return inv, errors.New("invite expired")
 	}
-	if inv.Relay != "" && !(strings.HasPrefix(inv.Relay, "wss://") || strings.HasPrefix(inv.Relay, "ws://")) {
-		return inv, errors.New("invite relay must be ws:// or wss://")
+	if inv.Relay != "" && !(strings.HasPrefix(inv.Relay, "wss://") || strings.HasPrefix(inv.Relay, "ws://") ||
+		strings.HasPrefix(inv.Relay, MailboxPrefix+"https://") || strings.HasPrefix(inv.Relay, MailboxPrefix+"http://127.0.0.1:") || strings.HasPrefix(inv.Relay, MailboxPrefix+"memory://")) {
+		return inv, errors.New("invite relay must be ws://, wss:// or a mailbox")
 	}
 	return inv, nil
 }

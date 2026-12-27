@@ -38,6 +38,7 @@ import com.androidrescue.remote.companion.session.SessionModel;
 import com.androidrescue.remote.companion.session.SessionStatus;
 import java.util.ArrayList;
 import com.androidrescue.remote.companion.session.PersonalStore;
+import com.androidrescue.remote.companion.session.PersistentStore;
 import org.json.JSONObject;
 
 /** Owner screen: pick folders, start/stop sharing, show the invite and status. */
@@ -58,6 +59,7 @@ public class MainActivity extends Activity implements SessionModel.Observer {
     private boolean settings;
     private boolean devices, pairing;
     private PersonalStore store;
+    private OngoingPanel ongoing;
     private String request = "";
     private static final int CONFIRM_DEVICE = 3;
     private boolean reviewed;
@@ -78,6 +80,8 @@ public class MainActivity extends Activity implements SessionModel.Observer {
         }
         store = new PersonalStore(this);
         if (!store.exists() && !getContentResolver().getPersistedUriPermissions().isEmpty()) store.remove();
+        ongoing = new OngoingPanel(this, store, this::render);
+        ongoing.onOpen();
         url = findViewById(R.id.relay_url);
         if (savedInstanceState != null && PROCESS.equals(savedInstanceState.getString("process"))) {
             devices = BuildConfig.DEBUG && savedInstanceState.getBoolean("devices");
@@ -139,7 +143,8 @@ public class MainActivity extends Activity implements SessionModel.Observer {
         });
         findViewById(R.id.device_back).setOnClickListener(v -> leaveDevices());
         findViewById(R.id.device_action).setOnClickListener(v -> {
-            if (store.exists()) onStartClicked();
+            if (store.exists() && mailboxPairing()) ongoing.checkNow();
+            else if (store.exists()) onStartClicked();
             else {
                 devices = false;
                 pairing = true;
@@ -236,6 +241,10 @@ public class MainActivity extends Activity implements SessionModel.Observer {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == OngoingPanel.CONFIRM_ONGOING) {
+            ongoing.onCredential(resultCode == RESULT_OK);
+            return;
+        }
         if (requestCode == CONFIRM_DEVICE) {
             if (resultCode == RESULT_OK && (pairing || devices) && !model.isLive()) startSharing();
             return;
@@ -287,8 +296,7 @@ public class MainActivity extends Activity implements SessionModel.Observer {
             return;
         }
         request = "";
-        if (!devices && address.isEmpty()) {
-            if (pairing) { openSettings(); return; }
+        if (!devices && !pairing && address.isEmpty()) {
             ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
             CharSequence text = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).getText() : null;
             if (text == null || text.length() > 16384 || !text.toString().trim().matches("ARRQ-[A-Za-z0-9_-]+")) {
@@ -366,6 +374,8 @@ public class MainActivity extends Activity implements SessionModel.Observer {
             JSONObject options = new JSONObject(cfg.toJson());
             if (pairing || devices) {
                 options.put("owner_mode", devices ? "trusted" : "pair");
+                // R0.7: without a local listener, pair through the encrypted mailbox.
+                if (pairing && address.isEmpty()) options.put("mailbox", new org.json.JSONArray().put(OngoingPanel.DEFAULT_SERVER));
                 if (devices && ((android.widget.CheckBox) findViewById(R.id.unmetered)).isChecked()) {
                     if (getSystemService(android.net.ConnectivityManager.class).isActiveNetworkMetered()) {
                         showError(getString(R.string.restricted));
@@ -453,6 +463,8 @@ public class MainActivity extends Activity implements SessionModel.Observer {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.device_remove, (d, which) -> {
                     if (model.isLive()) CompanionSessionService.stop(this);
+                    ongoing.turnOff("computer removed", "removed");
+                    new PersistentStore(this).clearAll();
                     boolean ok = store.remove();
                     folderNames.clear();
                     folderUris.clear();
@@ -473,17 +485,38 @@ public class MainActivity extends Activity implements SessionModel.Observer {
         label(R.id.device_action).setEnabled(true);
         label(R.id.device_title).setText(R.string.device_intro);
         label(R.id.device_text).setText(R.string.device_detail);
-        if (!saved) return;
-        label(R.id.history_info).setText(getString(R.string.history_detail,
+        if (!saved) {
+            ongoing.render(null);
+            return;
+        }
+        label(R.id.history_info).setText(store.last() <= 0 ? getString(R.string.history_none) : getString(R.string.history_detail,
                 java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(store.last())), store.connections()));
+        label(R.id.device_control).setText(R.string.device_control);
+        label(R.id.device_limits).setText(R.string.device_limits);
+        PersonalStore.Record r = null;
         try {
-            PersonalStore.Record r = store.read();
+            r = store.readAvailable();
             label(R.id.device_title).setText(getString(R.string.device_key, r.fingerprint));
             label(R.id.device_text).setText(String.join("\n", getString(R.string.device_off), "", String.join("\n", r.names)));
+            if (r.available.size() != r.names.size() && !r.mailbox()) label(R.id.device_action).setEnabled(false);
         } catch (Exception e) {
             label(R.id.device_text).setText(R.string.device_error);
             label(R.id.device_action).setEnabled(false);
         }
+        if (r != null && r.mailbox()) {
+            // R0.7 pairing: ongoing recovery replaces 30-minute local windows.
+            show(R.id.unmetered, false);
+            label(R.id.device_control).setText(R.string.mailbox_control);
+            label(R.id.device_limits).setText(R.string.mailbox_limits);
+            boolean on = new PersistentStore(this).enabled();
+            show(R.id.device_action, on);
+            label(R.id.device_action).setText(R.string.check_now);
+        }
+        ongoing.render(r);
+    }
+
+    private boolean mailboxPairing() {
+        try { return store.readAvailable().mailbox(); } catch (Exception e) { return false; }
     }
 
     private void openSettings() {
@@ -581,12 +614,13 @@ public class MainActivity extends Activity implements SessionModel.Observer {
             add.setBackgroundResource(empty ? R.drawable.primary : R.drawable.plain);
             add.setTextColor(getColor(empty ? R.color.inverse : R.color.brand));
             label(R.id.intro).setText(pairing ? R.string.device_choose : R.string.intro);
-            label(R.id.guidance).setText(pairing ? R.string.pair_review : R.string.guidance);
+            label(R.id.guidance).setText(pairing ? (address.isEmpty() ? getString(R.string.pair_review) + "\n\n" + getString(R.string.pair_mailbox)
+                    : getString(R.string.pair_review)) : getString(R.string.guidance));
             label(R.id.review_detail).setText(pairing ? R.string.pair_review : R.string.review_detail);
             label(R.id.connection).setText(address.isEmpty() ? R.string.connection : R.string.configured);
             show(R.id.use_messages, !pairing && !address.isEmpty());
             show(R.id.paste_help, !pairing && address.isEmpty());
-            label(R.id.start).setText(pairing ? (address.isEmpty() ? R.string.connection : R.string.pair_start)
+            label(R.id.start).setText(pairing ? R.string.pair_start
                     : address.isEmpty() ? R.string.paste : R.string.start);
         }
         if (live || summary) renderSession(live);

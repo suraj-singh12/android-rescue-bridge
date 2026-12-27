@@ -24,6 +24,18 @@ public final class GomobileCoreBridge implements CoreBridge {
         return Mobile.version();
     }
 
+    @Override public String checkIn(String inputJson) { return Mobile.checkIn(inputJson); }
+
+    @Override public String recordServed(String stateJson, String job, String cause) {
+        return Mobile.recordServed(stateJson, job, cause);
+    }
+
+    @Override public String newStopCode() { return Mobile.newStopCode(); }
+
+    @Override public String stopKeysJson(String code) throws Exception { return Mobile.stopKeysJSON(code); }
+
+    @Override public String notifyRemoved(String enrolmentJson, String kind) { return Mobile.notifyRemoved(enrolmentJson, kind); }
+
     static final class FsAdapter implements FileSource {
         private final CoreFileSource fs;
 
@@ -58,6 +70,8 @@ public final class GomobileCoreBridge implements CoreBridge {
         @Override public void approve(long requestId) { s.approve(requestId); }
         @Override public void deny(long requestId) { s.deny(requestId); }
         @Override public void stop() { s.stop(); }
+        @Override public void stopWithReason(String reason) { s.stopWithReason(reason); }
+        @Override public String endCause() { return s.endCause(); }
         @Override public void networkChanged() { s.networkChanged(); }
         @Override public long expiresAtUnixMs() { return s.expiresAtUnixMs(); }
         @Override public String state() { return s.state(); }

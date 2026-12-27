@@ -160,7 +160,9 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                 if (model.enrolling) {
                     if (store.exists()) throw new SecurityException();
                     pendingTrees = uris;
-                    pendingAddress = options.getString("relay_url");
+                    org.json.JSONArray mailbox = options.optJSONArray("mailbox");
+                    pendingAddress = mailbox != null && mailbox.length() == 1
+                            ? "mbox:" + mailbox.getString(0) : options.getString("relay_url");
                     pendingWindow = PersonalStore.create();
                     options.put("personal_window", pendingWindow);
                 } else {

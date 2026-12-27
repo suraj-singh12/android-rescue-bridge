@@ -30,6 +30,9 @@ type DirectConfig struct {
 	IncludeLoopback bool
 	GatherTimeout   time.Duration
 	ConnectTimeout  time.Duration
+	// MaxCandidates caps the candidates sent in one offer (0 = all). The
+	// R0.7 mailbox keeps each sealed message below 4,000 bytes.
+	MaxCandidates int
 }
 
 func (c *DirectConfig) defaults() {
@@ -170,12 +173,15 @@ func wrap(sess *icequic.Session) (net.Conn, string, error) {
 	return &directConn{Conn: sess.NetConn(), sess: sess, peer: secure.FingerprintOf(cs.PeerCertificates[0])}, detail, nil
 }
 
-func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration) (string, error) {
+func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration, max int) (string, error) {
 	gctx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
 	defer cancel()
 	off, err := p.LocalOffer(gctx)
 	if err != nil {
 		return "", err
+	}
+	if max > 0 {
+		off.Candidates = TrimOffer(off.Candidates, max)
 	}
 	b, err := json.Marshal(off)
 	return string(b), err
@@ -194,7 +200,7 @@ func DialDirect(ctx context.Context, cfg DirectConfig, sig Signaler, id string, 
 			_ = p.Close()
 		}
 	}()
-	off, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	off, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates)
 	if err != nil {
 		return nil, "", err
 	}
@@ -242,7 +248,7 @@ func AnswerDirect(ctx context.Context, cfg DirectConfig, offer SigMsg, sig Signa
 			_ = p.Close()
 		}
 	}()
-	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates)
 	if err != nil {
 		return nil, "", err
 	}

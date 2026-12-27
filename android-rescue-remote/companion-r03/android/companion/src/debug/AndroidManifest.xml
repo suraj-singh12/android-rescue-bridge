@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R0.7 experimental ongoing personal recovery. Debug builds only; the
+     release variant never contains these components (enforced by
+     :companion:checkReleaseManifestPolicy). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Required by JobInfo.setPersisted(true) so Android restores the
+         check-in after a reboot. No broadcast receiver is declared. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <service
+            android:name=".session.CheckInJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".session.PersistentService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

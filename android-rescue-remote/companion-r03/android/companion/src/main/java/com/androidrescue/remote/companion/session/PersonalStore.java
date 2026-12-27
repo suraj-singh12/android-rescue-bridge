@@ -58,7 +58,20 @@ public final class PersonalStore {
         public final String address;
         public final ArrayList<String> names = new ArrayList<>();
         public final ArrayList<Uri> trees = new ArrayList<>();
+        /** R0.7: folders whose persisted read grant still exists (subset of names, same order). */
+        public final ArrayList<String> available = new ArrayList<>();
+        public final ArrayList<Uri> availableTrees = new ArrayList<>();
         public final String fingerprint;
+
+        /** True when the pairing rendezvous is an R0.7 mailbox instead of a local listener. */
+        public boolean mailbox() { return address.startsWith("mbox:"); }
+
+        /** Mailbox servers for an R0.7 pairing; empty for R0.6 local pairings. */
+        public ArrayList<String> servers() {
+            ArrayList<String> out = new ArrayList<>();
+            if (mailbox()) out.add(address.substring(5));
+            return out;
+        }
 
         Record(JSONObject obj) throws Exception {
             window = obj.getJSONObject("window");
@@ -76,19 +89,34 @@ public final class PersonalStore {
         }
     }
 
-    public Record read() throws Exception {
+    private Record decrypt() throws Exception {
         byte[] data = Base64.decode(prefs().getString("record", ""), Base64.DEFAULT);
         Cipher c = Cipher.getInstance(CIPHER);
         c.init(Cipher.DECRYPT_MODE, store().getKey(ALIAS, null), new GCMParameterSpec(128, data, 0, 12));
         Record r = new Record(new JSONObject(new String(c.doFinal(data, 12, data.length - 12), StandardCharsets.UTF_8)));
         List<UriPermission> grants = context.getContentResolver().getPersistedUriPermissions();
-        for (Uri uri : r.trees) {
-            if (grants.stream().noneMatch(g -> g.isReadPermission() && uri.equals(g.getUri()))) {
-                throw new SecurityException("Folder permission has ended");
+        for (int i = 0; i < r.trees.size(); i++) {
+            Uri uri = r.trees.get(i);
+            if (grants.stream().anyMatch(g -> g.isReadPermission() && uri.equals(g.getUri()))) {
+                r.available.add(r.names.get(i));
+                r.availableTrees.add(uri);
             }
         }
         return r;
     }
+
+    /** The full record; every authorised folder must still be readable (R0.6 windows). */
+    public Record read() throws Exception {
+        Record r = decrypt();
+        if (r.available.size() != r.names.size()) throw new SecurityException("Folder permission has ended");
+        return r;
+    }
+
+    /**
+     * R0.7 check-ins: the record with only the folders whose grants remain.
+     * Never adds folders; a revoked folder simply drops out of scope.
+     */
+    public Record readAvailable() throws Exception { return decrypt(); }
 
     void save(JSONObject window, String key, String address, List<String> names, List<Uri> trees) throws Exception {
         if (exists() || !key.matches("[0-9a-f]{64}")) throw new SecurityException();
@@ -124,7 +152,7 @@ public final class PersonalStore {
         boolean ok = prefs().edit().clear().commit();
         try { store().deleteEntry(ALIAS); } catch (Exception e) { ok = false; }
         // This is the sole owner of persisted grants in Companion.
-        for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
+        for (UriPermission grant : new ArrayList<>(context.getContentResolver().getPersistedUriPermissions())) {
             try { context.getContentResolver().releasePersistableUriPermission(grant.getUri(), READ); }
             catch (SecurityException e) { ok = false; }
         }

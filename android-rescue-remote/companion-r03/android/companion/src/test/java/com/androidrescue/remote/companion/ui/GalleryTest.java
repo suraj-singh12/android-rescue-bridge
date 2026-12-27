@@ -32,13 +32,22 @@ public class GalleryTest {
     private int width, height;
     private File directory;
 
-    private void capture(Activity a, String name, int action) throws Exception {
+    private void capture(Activity a, String name, int action) throws Exception { capture(a, name, action, 0); }
+
+    /** anchor: scroll so this view is near the top (long R0.7 panels). */
+    private void capture(Activity a, String name, int action, int anchor) throws Exception {
         View root = a.findViewById(R.id.root);
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, width, height);
         a.findViewById(R.id.scroll).animate().cancel();
         a.findViewById(R.id.scroll).setAlpha(1f);
+        if (anchor != 0) {
+            View v = a.findViewById(anchor);
+            int y = 0;
+            for (View p = v; p != null && p.getId() != R.id.scroll; p = (View) p.getParent()) y += p.getTop();
+            a.findViewById(R.id.scroll).scrollTo(0, Math.max(0, y - 24));
+        }
         View target = a.findViewById(action);
         assertTrue(name, target.isShown());
         int[] location = new int[2];
@@ -177,5 +186,84 @@ public class GalleryTest {
         }
         main.destroy();
         m.resetForTesting();
+        if (com.androidrescue.remote.companion.BuildConfig.DEBUG) ongoing();
+    }
+
+    /** R0.7 ongoing recovery states with a synthetic mailbox pairing. */
+    private void ongoing() throws Exception {
+        var app = RuntimeEnvironment.getApplication();
+        com.androidrescue.remote.companion.session.FakeAndroidKeyStore.install();
+        var core = new com.androidrescue.remote.companion.core.FakeCore();
+        com.androidrescue.remote.companion.core.Core.setForTesting(core);
+        var nm = app.getSystemService(android.app.NotificationManager.class);
+        org.robolectric.Shadows.shadowOf(nm).setNotificationsEnabled(true);
+        new com.androidrescue.remote.companion.session.PersistentStore(app).clearAll();
+        new com.androidrescue.remote.companion.session.PersonalStore(app).remove();
+        // Pairing review through the mailbox (no local listener address).
+        var main = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = main.get();
+        a.findViewById(R.id.devices).performClick();
+        a.findViewById(R.id.device_action).performClick();
+        a.findViewById(R.id.add_folder).performClick();
+        MainActivityTest.pickTree(a, "root");
+        capture(a, "27-pair-mailbox", R.id.start);
+        main.destroy();
+        com.androidrescue.remote.companion.session.PersistentTest.pair(app, true);
+        main = Robolectric.buildActivity(MainActivity.class).setup();
+        a = main.get();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "28-ongoing-off", R.id.ongoing_enable, R.id.ongoing);
+        var ps = new com.androidrescue.remote.companion.session.PersistentStore(app);
+        var c = new com.androidrescue.remote.companion.session.PersistentStore.Consent();
+        c.servers.add("https://ntfy.sh");
+        c.since = System.currentTimeMillis() / 1000;
+        c.until = System.currentTimeMillis() + 90 * com.androidrescue.remote.companion.session.PersistentStore.DAY;
+        ps.enable(c);
+        com.androidrescue.remote.companion.session.PersistentScheduler.ensure(app);
+        ps.log("request", "recover");
+        ps.log("serving", "foreground,recover");
+        ps.log("connected", "direct");
+        ps.log("ended", "window,48213000");
+        ps.prefsForTesting().edit().putLong("last_contact", System.currentTimeMillis() - 6 * 60000)
+                .putLong("last_checkin", System.currentTimeMillis() - 6 * 60000).commit();
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.os.PowerManager.class))
+                .setIgnoringBatteryOptimizations(app.getPackageName(), true);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "29-ongoing-on", R.id.ongoing_pause, R.id.ongoing);
+        capture(a, "30-ongoing-activity", R.id.ongoing_off, R.id.backup_group);
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.os.PowerManager.class))
+                .setIgnoringBatteryOptimizations(app.getPackageName(), false);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "31-ongoing-battery", R.id.battery_settings, R.id.ongoing);
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.os.PowerManager.class))
+                .setIgnoringBatteryOptimizations(app.getPackageName(), true);
+        ps.pause(System.currentTimeMillis() + com.androidrescue.remote.companion.session.PersistentStore.DAY);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "32-ongoing-paused", R.id.ongoing_pause, R.id.ongoing);
+        ps.resume();
+        var server = com.androidrescue.remote.companion.session.PersistentServer.create(app, "job-gallery-0001", "recover", null, "foreground", null);
+        server.start(n -> {});
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"connected\",\"path\":\"p2p\"}");
+        core.listener.onEvent("{\"type\":\"progress\",\"bytes_served\":73400320}");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "33-ongoing-serving", R.id.ongoing_stop, R.id.ongoing);
+        server.stop("stopped");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        org.robolectric.Shadows.shadowOf(nm).setNotificationsEnabled(false);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "34-ongoing-blocked", R.id.ongoing_pause, R.id.ongoing);
+        org.robolectric.Shadows.shadowOf(nm).setNotificationsEnabled(true);
+        main.destroy();
+        ps.clearAll();
+        new com.androidrescue.remote.companion.session.PersonalStore(app).remove();
+        com.androidrescue.remote.companion.session.PersistentTest.pair(app, false);
+        main = Robolectric.buildActivity(MainActivity.class).setup();
+        a = main.get();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "35-ongoing-r06-upgrade", R.id.ongoing_enable, R.id.ongoing);
+        main.destroy();
+        new com.androidrescue.remote.companion.session.PersonalStore(app).remove();
+        com.androidrescue.remote.companion.core.Core.setForTesting(null);
     }
 }

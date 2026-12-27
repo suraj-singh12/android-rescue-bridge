@@ -9,4 +9,21 @@ public interface CoreBridge {
     CoreSession newSession(String configJson, CoreFileSource fs, CoreListener listener) throws Exception;
 
     String version();
+
+    // ---- R0.7 ongoing personal recovery (debug builds only) ----
+
+    /** One blocking check-in; returns the core's JSON result. Background thread only. */
+    String checkIn(String inputJson);
+
+    /** Updates persisted check-in state after a serving window ended. */
+    String recordServed(String stateJson, String job, String cause);
+
+    /** A fresh emergency stop code for the owner to keep. */
+    String newStopCode();
+
+    /** Derived check material for a stop code (JSON). */
+    String stopKeysJson(String code) throws Exception;
+
+    /** Best-effort notice to the trusted computer: kind "removed" or "off". Background thread only. */
+    String notifyRemoved(String enrolmentJson, String kind);
 }

@@ -1,0 +1,97 @@
+package com.androidrescue.remote.companion.session;
+
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.IBinder;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Foreground service (dataSync) hosting one R0.7 serving window. Declared
+ * only in the debug manifest. Not exported, START_NOT_STICKY, never
+ * started at boot. Android permits this start from the background only in
+ * exempt cases, such as the owner setting Companion's battery use to
+ * Unrestricted; otherwise the check-in job hosts the window itself.
+ */
+public class PersistentService extends Service {
+    private static final String TAG = "PersistentService";
+    static final String ACTION_SERVE = "com.androidrescue.remote.companion.PERSISTENT_SERVE";
+    public static final String ACTION_STOP = "com.androidrescue.remote.companion.PERSISTENT_STOP";
+    static final String EXTRA_JOB = "job", EXTRA_KIND = "kind", EXTRA_SCOPES = "scopes";
+
+    /** Returns false when Android refuses a foreground start now. */
+    static boolean start(Context ctx, String job, String kind, List<String> scopes) {
+        Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
+                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, kind)
+                .putStringArrayListExtra(EXTRA_SCOPES, new ArrayList<>(scopes));
+        try {
+            ctx.startForegroundService(i);
+            return true;
+        } catch (RuntimeException e) {
+            if (PersistentController.refused(e)) {
+                new PersistentStore(ctx).log("foreground_refused", "");
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    static void stop(Context ctx, String reason) {
+        PersistentServer.stopCurrent(reason);
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            if (!PersistentServer.stopCurrent("stopped")) stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_SERVE.equals(action) || PersistentServer.current() != null) {
+            if (PersistentServer.current() == null) stopSelf();
+            return START_NOT_STICKY;
+        }
+        Notifications.ensureChannels(this);
+        try {
+            startForeground(Notifications.ID_PERSISTENT, Notifications.buildPersistentStarting(this),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } catch (RuntimeException e) {
+            // Never serve without the visible notification.
+            Log.w(TAG, "startForeground failed");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        PersistentServer s = PersistentServer.create(this, intent.getStringExtra(EXTRA_JOB), intent.getStringExtra(EXTRA_KIND),
+                intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", () -> {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    stopSelf();
+                });
+        if (s == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        s.start(n -> nm.notify(Notifications.ID_PERSISTENT, n));
+        return START_NOT_STICKY;
+    }
+
+    /** Android 15+: daily dataSync limit reached. */
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        PersistentServer.stopCurrent("system");
+    }
+
+    @Override
+    public void onDestroy() {
+        PersistentServer.stopCurrent("system");
+        super.onDestroy();
+    }
+}
