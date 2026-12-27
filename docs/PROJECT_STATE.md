@@ -2,7 +2,7 @@
 
 ## 27 December 2026 · Companion R0.7
 
-Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: PR_LINK. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: [#86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
 
 Added opt-in ongoing personal recovery behind explicit consent: a persisted JobScheduler check-in (about every 15 minutes, restored after reboot and first unlock), a sealed public mailbox on the ntfy protocol for availability, requests and ICE signalling, visible serving with Stop, pause, turn off, emergency stop code, 90-day consent, and a loopback Mac app with Quick Rescue, browse, progress, retry and incremental preventive copies. ₹0, no account. Go suite, race, 64 Android checks, lint, both manifest policies and 180 renders pass. Virtual NAT 4/8 direct (symmetric and UDP-blocked phones fail; no internet fallback). Resilience 7/7. 3/3 full recoveries through the real ntfy v2.39.0 server on loopback. Kit command lines 7/7 against a simulated phone. No emulator, phone, Mac or independent-internet result.
 

@@ -2,7 +2,7 @@
 
 ## Resume R0.7 · 27 December 2026
 
-Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: PR_LINK. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: [#86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
 
 Before editing, compare GitHub refs and the [increment since #85](https://github.com/suraj-singh12/android-rescue-bridge/compare/45e015c988ef91fd13e6f148eda63a7792f53282...feature/r07-persistent-recovery). Read D-47–D-55 and the R0.7 security review. The mailbox carries sealed signalling only. Never serve without the Stop notification, beyond authorised ∩ granted ∩ requested folders, or with approval prompts. Rebuild private deliveries with `acceptance/r07/package-r07.sh` ([provenance](../android-rescue-remote/companion-r03/preserved-evidence-r07/PROVENANCE.md)). Run `TestR07*` and `acceptance/r07/rehearse-host-r07.sh` against a local ntfy server after changing the mailbox, check-in or runner.
 
