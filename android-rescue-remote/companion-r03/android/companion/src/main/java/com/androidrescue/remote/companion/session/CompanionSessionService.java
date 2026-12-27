@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.json.JSONObject;
+import com.androidrescue.remote.companion.BuildConfig;
 
 /**
  * Foreground service (type dataSync) that owns the one owner-started sharing
@@ -52,6 +54,10 @@ public class CompanionSessionService extends Service implements SessionModel.Con
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SessionModel model = SessionModel.get();
     private CoreSession session;
+    private boolean unmetered;
+    private JSONObject pendingWindow;
+    private List<Uri> pendingTrees;
+    private String pendingPin, pendingAddress;
     private int generation;
     private boolean ended = true;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -135,14 +141,44 @@ public class CompanionSessionService extends Service implements SessionModel.Con
         for (int i = 0; i < names.size(); i++) trees.put(names.get(i), uris.get(i));
 
         try {
+            JSONObject options = new JSONObject(config);
+            String mode = options.optString("owner_mode");
+            options.remove("personal_window");
+            model.direct = options.has("direct_request");
+            model.enrolling = "pair".equals(mode);
+            model.personal = "trusted".equals(mode);
+            unmetered = model.personal && options.optBoolean("unmetered");
+            if (unmetered && getSystemService(ConnectivityManager.class).isActiveNetworkMetered()) {
+                finish("metered", "");
+                return;
+            }
+            if (model.enrolling || model.personal) {
+                if (!BuildConfig.DEBUG || model.direct || !getSystemService(NotificationManager.class).areNotificationsEnabled()
+                        || getSystemService(NotificationManager.class).getNotificationChannel(Notifications.CHANNEL_SESSION)
+                            .getImportance() == NotificationManager.IMPORTANCE_NONE) throw new SecurityException();
+                PersonalStore store = new PersonalStore(this);
+                if (model.enrolling) {
+                    if (store.exists()) throw new SecurityException();
+                    pendingTrees = uris;
+                    pendingAddress = options.getString("relay_url");
+                    pendingWindow = PersonalStore.create();
+                    options.put("personal_window", pendingWindow);
+                } else {
+                    PersonalStore.Record r = store.read();
+                    if (!names.equals(r.names) || !uris.equals(r.trees)
+                            || !r.address.equals(options.getString("relay_url"))) throw new SecurityException();
+                    options.put("personal_window", r.window);
+                }
+                config = options.toString();
+            }
             model.coreVersion = Core.get().version();
             session = Core.get().newSession(config, new SafFileSource(getContentResolver(), trees),
                     new ListenerImpl(generation));
             model.invite = session.invite();
             session.start();
         } catch (Exception e) {
-            Log.w(TAG, "core start failed", e);
-            finish("error", String.valueOf(e.getMessage()));
+            Log.w(TAG, "core start failed");
+            finish("error", "Unable to start");
             return;
         }
         long expires = session.expiresAtUnixMs();
@@ -207,6 +243,20 @@ public class CompanionSessionService extends Service implements SessionModel.Con
 
     void handleEvent(String json) {
         if (ended) return;
+        if (model.direct) {
+            try {
+                JSONObject o = new JSONObject(json);
+                if ("direct_reply".equals(o.optString("type"))) {
+                    model.invite = o.getString("reply");
+                    model.changed();
+                    return;
+                }
+                if ("direct_closed".equals(o.optString("type"))) {
+                    finish("interrupted", "");
+                    return;
+                }
+            } catch (org.json.JSONException ignored) { return; }
+        }
         CoreEvent ev = CoreEvent.parse(json);
         if (ev == null) return;
         switch (ev.type) {
@@ -214,6 +264,25 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                 if ("ended".equals(ev.state)) {
                     finish(ev.reason.isEmpty() ? "error" : ev.reason, "");
                     return;
+                }
+                if ("connected".equals(ev.state)) {
+                    model.invite = "";
+                    if (model.enrolling || model.personal) {
+                        PersonalStore store = new PersonalStore(this);
+                        if (model.enrolling) {
+                            try {
+                                store.save(pendingWindow, pendingPin, pendingAddress, model.scopes, pendingTrees);
+                            } catch (Exception e) {
+                                finish("error", "Pairing could not be saved");
+                                return;
+                            }
+                            pendingWindow = null;
+                            model.enrolling = false;
+                            model.personal = true;
+                        }
+                        store.connected();
+                        model.approvedName = getString(com.androidrescue.remote.companion.R.string.trusted);
+                    }
                 }
                 model.coreState = ev.state;
                 if (!ev.file.isEmpty()) model.lastFile = ev.file;
@@ -257,6 +326,7 @@ public class CompanionSessionService extends Service implements SessionModel.Con
         if (p == null || p.id != requestId) return;
         clearPending();
         if (allow) {
+            if (model.enrolling) pendingPin = p.desktopKey;
             session.approve(requestId);
             model.approvedName = p.desktopName;
             model.addLog("Allowed " + p.desktopName);
@@ -308,6 +378,9 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                 Log.w(TAG, "stop failed", e);
             }
         }
+        pendingWindow = null;
+        pendingTrees = null;
+        pendingPin = null;
         session = null;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.cancel(Notifications.ID_APPROVAL);
@@ -378,6 +451,11 @@ public class CompanionSessionService extends Service implements SessionModel.Con
 
             @Override
             public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                if (networkCallback != this || ended) return;
+                if (unmetered && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+                    finish("metered", "");
+                    return;
+                }
                 boolean v = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
                 if (lastValidated != null && lastValidated != v) scheduleNetworkChanged();
                 lastValidated = v;

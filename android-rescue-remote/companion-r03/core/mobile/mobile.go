@@ -58,12 +58,14 @@ type Session struct {
 }
 
 type config struct {
-	Scopes     []string `json:"scopes"`
-	TTLSeconds int      `json:"ttl_seconds"`
-	RelayURL   string   `json:"relay_url"`
-	STUN       *[]string `json:"stun"` // absent: DefaultSTUN; [] disables STUN
-	P2P        *bool    `json:"p2p"`
-	ApprovalS  int      `json:"approval_timeout_seconds"`
+	Request    string                `json:"direct_request"`
+	Window     *phone.PersonalWindow `json:"personal_window"`
+	Scopes     []string              `json:"scopes"`
+	TTLSeconds int                   `json:"ttl_seconds"`
+	RelayURL   string                `json:"relay_url"`
+	STUN       *[]string             `json:"stun"` // absent: DefaultSTUN; [] disables STUN
+	P2P        *bool                 `json:"p2p"`
+	ApprovalS  int                   `json:"approval_timeout_seconds"`
 	// Loopback restricts ICE to loopback candidates (single-host tests).
 	Loopback bool `json:"loopback_candidates"`
 	// AllowLANWs (debug builds only) permits ws:// to a private LAN IPv4
@@ -130,6 +132,9 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 		c.ApprovalS = 120
 	}
 	p2p := c.P2P == nil || *c.P2P
+	if c.Request != "" && (!p2p || c.RelayURL != "" || c.Window != nil || len(c.Request) > 16384) {
+		return nil, errors.New("invalid request mode")
+	}
 	if !p2p && c.RelayURL == "" {
 		return nil, errors.New("enable direct connections or set a relay URL")
 	}
@@ -144,13 +149,13 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 		return nil, err
 	}
 	agent, err := phone.New(phone.Config{
-		Source:          src,
+		Source: src, Window: c.Window,
 		TTL:             time.Duration(c.TTLSeconds) * time.Second,
 		Relay:           c.RelayURL,
 		Approver:        s.approve,
 		ApprovalTimeout: time.Duration(c.ApprovalS) * time.Second,
 		IdleTimeout:     12 * time.Second,
-		Logf:            func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Logf:            func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": f}) },
 		Events:          s.onAgentEvent,
 	})
 	if err != nil {
@@ -159,7 +164,7 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 	s.agent = agent
 	inv := agent.Invite()
 	s.listener = &transport.PhoneListener{Route: inv.Route(), Me: agent.Identity(),
-		Logf: func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Logf: func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": f}) },
 		Serve: func(ctx context.Context, c net.Conn, kind, detail string) {
 			s.path.Store(kind)
 			_ = s.agent.ServeConn(ctx, c)
@@ -180,7 +185,19 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 }
 
 // Invite returns the invite string ("ARR1-...") the owner shares with the helper.
-func (s *Session) Invite() string { return s.agent.Invite().Encode() }
+func (s *Session) Invite() string {
+	if s.cfg.Request != "" {
+		return ""
+	}
+	inv := s.agent.Invite().Encode()
+	if s.cfg.Window != nil {
+		if s.cfg.Window.Pin != nil {
+			return ""
+		}
+		return "ARRP-" + strings.TrimPrefix(inv, "ARR1-")
+	}
+	return inv
+}
 
 // Start makes the phone reachable on the enabled paths. Non-blocking.
 func (s *Session) Start() error {
@@ -191,12 +208,16 @@ func (s *Session) Start() error {
 		return nil
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.cfg.RelayURL == "" {
+	if s.cfg.Request != "" {
+		go s.exchangeDirect()
+	} else if s.cfg.RelayURL == "" {
 		// Without a relay there is no signaling channel: direct connections
 		// need the relay room (or a future manual exchange).
 		s.event(map[string]any{"type": "log", "msg": "no relay URL: the desktop cannot reach this phone over the internet"})
 	}
-	go s.listener.Run(s.ctx)
+	if s.cfg.Request == "" {
+		go s.listener.Run(s.ctx)
+	}
 	go s.progress()
 	go func() {
 		<-s.agent.Done()
@@ -204,6 +225,29 @@ func (s *Session) Start() error {
 	}()
 	s.state("waiting", "")
 	return nil
+}
+
+func (s *Session) exchangeDirect() {
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.agent.Done():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	c, err := transport.ReplyDirect(ctx, *s.listener.P2P, s.agent.Identity(), s.agent.Invite(), s.cfg.Request, func(answer string) {
+		s.event(map[string]any{"type": "direct_reply", "reply": answer})
+	})
+	if err == nil {
+		s.listener.Serve(ctx, c, transport.PathP2P, "private exchange")
+		c.Close()
+	}
+	if s.agent.State() == phone.StateActive {
+		s.event(map[string]any{"type": "direct_closed"})
+		s.Stop()
+	}
 }
 
 func (s *Session) finish() {
@@ -291,7 +335,7 @@ func (s *Session) ExpiresAtUnixMs() int64 { return s.agent.Invite().Expires.Unix
 func (s *Session) State() string { return string(s.agent.State()) }
 
 // Version identifies the core build.
-func Version() string { return "r04-core-0.4.0" }
+func Version() string { return "r06-core-0.6.0" }
 
 func (s *Session) onAgentEvent(kind string, f map[string]any) {
 	switch kind {

@@ -254,6 +254,9 @@ func (s *Strategy) Dial(ctx context.Context) (net.Conn, DialResult, error) {
 				_ = relayConn.Close()
 			}
 			closeLate()
+			if res.RelayErr != "" {
+				return nil, res, fmt.Errorf("%w (relay: %s)", ctx.Err(), res.RelayErr)
+			}
 			return nil, res, ctx.Err()
 		}
 	}

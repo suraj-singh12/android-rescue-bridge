@@ -5,6 +5,11 @@ import com.androidrescue.remote.companion.R;
 /** Shared language for the foreground notification and the owner screen. */
 public enum SessionStatus {
     STARTING(R.string.notif_title_starting, R.string.starting_detail, R.drawable.share),
+    AVAILABLE(R.string.available, R.string.available_detail, R.drawable.computer),
+    PREPARING(R.string.preparing, R.string.direct_wait, R.drawable.share),
+    REPLY(R.string.reply, R.string.reply_detail, R.drawable.share),
+    METERED(R.string.metered_end, R.string.metered_detail, R.drawable.signal),
+    INTERRUPTED(R.string.interrupted, R.string.interrupted_detail, R.drawable.signal),
     WAITING(R.string.waiting, R.string.waiting_detail, R.drawable.share),
     REQUEST(R.string.notif_approval_title, R.string.pending_detail, R.drawable.computer),
     CONNECTED(R.string.connected, R.string.connected_detail, R.drawable.computer),
@@ -27,6 +32,8 @@ public enum SessionStatus {
     public static SessionStatus from(SessionModel m) {
         if (m.phase == SessionModel.Phase.ENDED) {
             switch (m.endedReason) {
+                case "metered": return METERED;
+                case "interrupted": return INTERRUPTED;
                 case "revoked": return STOPPED;
                 case "denied": return DENIED;
                 case "expired": return EXPIRED;
@@ -38,6 +45,8 @@ public enum SessionStatus {
         if (m.networkLost) return OFFLINE;
         if ("connected".equals(m.coreState)) return CONNECTED;
         if ("transferring".equals(m.coreState)) return TRANSFER;
+        if (m.personal && m.approvedName.isEmpty()) return AVAILABLE;
+        if (m.direct && m.approvedName.isEmpty()) return m.invite.isEmpty() ? PREPARING : REPLY;
         return m.approvedName.isEmpty() ? WAITING : REJOIN;
     }
 }

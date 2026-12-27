@@ -214,7 +214,7 @@ public class CompanionSessionServiceTest {
         CompanionSessionService svc = ServiceTestSupport.startService().get();
         assertTrue(shadowOf(svc).isStoppedBySelf());
         assertEquals("error", SessionModel.get().endedReason);
-        assertEquals("bad config", SessionModel.get().endedDetail);
+        assertEquals("Unable to start", SessionModel.get().endedDetail);
     }
 
     @Test

@@ -145,6 +145,8 @@ public class MainActivityTest {
         pickTree(a, "root");
         a.findViewById(R.id.ttl_15).performClick();
         a.findViewById(R.id.start).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.error).getVisibility());
+        a.findViewById(R.id.connection).performClick();
         assertEquals(View.VISIBLE, a.findViewById(R.id.settings_panel).getVisibility());
         ((TextView) a.findViewById(R.id.relay_url)).setText("https://example.test");
         a.findViewById(R.id.done).performClick();
@@ -157,5 +159,33 @@ public class MainActivityTest {
         assertTrue(((android.widget.RadioButton) a.findViewById(R.id.ttl_15)).isChecked());
         a.findViewById(R.id.settings).performClick();
         assertEquals("wss://relay.example.test", ((TextView) a.findViewById(R.id.relay_url)).getText().toString());
+    }
+
+    @Test public void personalSetupIsExplicitAndSeparate() {
+        if (!com.androidrescue.remote.companion.BuildConfig.DEBUG) return;
+        var activity = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = activity.get();
+        a.findViewById(R.id.devices).performClick();
+        a = activity.recreate().get();
+        assertTrue(a.findViewById(R.id.device_action).getFilterTouchesWhenObscured());
+        a.findViewById(R.id.device_action).performClick();
+        assertEquals(a.getString(R.string.device_choose), ((TextView)a.findViewById(R.id.intro)).getText());
+        a.findViewById(R.id.device_back).performClick();
+        assertEquals(a.getString(R.string.intro), ((TextView)a.findViewById(R.id.intro)).getText());
+        assertTrue(a.getContentResolver().getPersistedUriPermissions().isEmpty());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+    }
+
+    @Test public void privateMessageDoesNotStartPersonalSession() {
+        Application app = RuntimeEnvironment.getApplication();
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        a.findViewById(R.id.add_folder).performClick();
+        pickTree(a, "root");
+        a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                android.content.ClipData.newPlainText("request", "ARRQ-SYNTHETIC"));
+        a.findViewById(R.id.start).performClick();
+        String cfg = shadowOf(app).getNextStartedService().getStringExtra(CompanionSessionService.EXTRA_CONFIG_JSON);
+        assertTrue(cfg.contains("direct_request") && !cfg.contains("owner_mode") && !cfg.contains("personal_window"));
     }
 }

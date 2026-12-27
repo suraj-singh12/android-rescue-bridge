@@ -48,6 +48,12 @@
                         android:contentDescription="@string/settings"
                         android:id="@+id/settings" />
                 </LinearLayout>
+                <ViewStub
+                    android:id="@+id/devices_stub"
+                    android:inflatedId="@id/devices_panel"
+                    android:layout="@layout/devices_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
                 <LinearLayout
                     android:orientation="vertical"
                     android:id="@+id/setup_panel"
@@ -136,6 +142,8 @@
                             </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
+                    <Button android:id="@+id/devices" android:layout_marginTop="18dp"
+                        android:text="@string/devices" style="@style/Action.Soft" />
                     <LinearLayout
                         android:orientation="vertical"
                         android:id="@+id/review"
@@ -189,10 +197,14 @@
                                 android:id="@+id/ttl_60"
                                 android:text="@string/ttl_60" style="@style/Choice" />
                         </RadioGroup>
+                        <Button android:id="@+id/use_messages" android:text="@string/connection_clear"
+                            style="@style/Action.Link" />
                         <TextView
                             android:id="@+id/notice"
                             android:text="@string/notice"
                             android:layout_marginTop="10dp" style="@style/Caption" />
+                        <TextView android:id="@+id/paste_help" android:text="@string/paste_help"
+                            android:layout_marginTop="16dp" style="@style/Caption" />
                         <Button
                             android:id="@+id/connection"
                             android:text="@string/configured"
@@ -360,12 +372,15 @@
             android:paddingBottom="16dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
+            <Button android:id="@+id/device_action" android:text="@string/device_add"
+                android:filterTouchesWhenObscured="true" style="@style/Action" />
+            <Button android:id="@+id/device_back" android:text="@string/device_back" style="@style/Action.Link" />
             <Button
                 android:id="@+id/add_folder"
                 android:text="@string/add_folder" style="@style/Action" />
             <Button
                 android:visibility="gone"
-                android:id="@+id/start"
+                android:id="@+id/start" android:filterTouchesWhenObscured="true"
                 android:text="@string/start"
                 android:layout_marginTop="6dp" style="@style/Action" />
             <Button

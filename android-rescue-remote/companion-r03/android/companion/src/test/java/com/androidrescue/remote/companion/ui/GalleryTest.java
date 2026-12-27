@@ -77,6 +77,13 @@ public class GalleryTest {
         var main = Robolectric.buildActivity(MainActivity.class).setup();
         MainActivity a = main.get();
         capture(a, "01-welcome", R.id.add_folder);
+        if (com.androidrescue.remote.companion.BuildConfig.DEBUG) {
+            a.findViewById(R.id.devices).performClick();
+            capture(a, "19-devices", R.id.device_action);
+            a.findViewById(R.id.device_action).performClick();
+            capture(a, "20-pair", R.id.add_folder);
+            a.findViewById(R.id.device_back).performClick();
+        }
         a.findViewById(R.id.add_folder).performClick();
         MainActivityTest.pickTree(a, "root");
         capture(a, "02-review", R.id.start);
@@ -101,6 +108,25 @@ public class GalleryTest {
         m.coreState = "waiting";
         m.changed();
         capture(a, "07-invite", R.id.stop);
+        m.direct = true;
+        m.invite = "";
+        m.changed();
+        capture(a, "21-preparing", R.id.stop);
+        m.invite = "synthetic";
+        m.changed();
+        capture(a, "22-reply", R.id.stop);
+        m.direct = false;
+        m.personal = true;
+        m.invite = "";
+        m.changed();
+        capture(a, "23-available", R.id.stop);
+        m.personal = false;
+        m.enrolling = true;
+        m.pending = new ApprovalRequest(16, "Rescue on Mac", "31A4B5813DC2", "341 829");
+        var pair = Robolectric.buildActivity(ApprovalActivity.class).setup();
+        capture(pair.get(), "24-trust", R.id.deny);
+        pair.destroy();
+        m.enrolling = false;
         m.pending = new ApprovalRequest(17, "Mira’s MacBook", "31A4-B581-3DC2", "572 384");
         var request = Robolectric.buildActivity(ApprovalActivity.class).setup();
         capture(request.get(), "08-compare", R.id.deny);
@@ -133,6 +159,12 @@ public class GalleryTest {
         m.changed();
         capture(a, "14-relay", R.id.stop);
         m.phase = SessionModel.Phase.ENDED;
+        m.endedReason = "interrupted";
+        m.changed();
+        capture(a, "25-interrupted", R.id.again);
+        m.endedReason = "metered";
+        m.changed();
+        capture(a, "26-network-limit", R.id.again);
         int i = 15;
         for (String reason : List.of("expired", "revoked", "denied", "error")) {
             if ("denied".equals(reason)) {

@@ -75,10 +75,18 @@ public class ApprovalActivity extends Activity implements SessionModel.Observer 
         }
         shown = r;
         ((TextView) findViewById(R.id.desktop_name)).setText(r.desktopName);
-        ((TextView) findViewById(R.id.desktop_key)).setText(r.desktopKey);
+        String key = r.desktopKey;
+        if (model.enrolling) {
+            key = key.substring(0, Math.min(12, key.length())).toUpperCase(java.util.Locale.ROOT);
+            ((TextView) findViewById(R.id.approval_title)).setText(R.string.trust_title);
+            ((TextView) findViewById(R.id.approval_instructions)).setText(R.string.trust_detail);
+            confirm.setText(R.string.trust_confirm);
+            allow.setText(R.string.trust);
+        }
+        ((TextView) findViewById(R.id.desktop_key)).setText(key);
         ((TextView) findViewById(R.id.sas)).setText(r.sas);
         findViewById(R.id.sas).setContentDescription(r.sas.replace(" ", "").replaceAll("([0-9])", "$1 "));
-        findViewById(R.id.desktop_key).setContentDescription(getString(R.string.key, r.desktopKey));
+        findViewById(R.id.desktop_key).setContentDescription(getString(R.string.key, key));
         ((TextView) findViewById(R.id.scopes)).setText(String.join("\n", model.scopes));
     }
 

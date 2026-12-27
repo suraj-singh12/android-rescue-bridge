@@ -19,7 +19,7 @@ import (
 func TestTruncatedTransferIsNotPublished(t *testing.T) {
 	dest := t.TempDir()
 	part := filepath.Join(dest, ".arr-partial", "k.part")
-	meta := filepath.Join(dest, ".arr-partial", "k.json")
+
 	if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,13 @@ func TestTruncatedTransferIsNotPublished(t *testing.T) {
 	frames <- frame{t: proto.TEnd, b: end}
 	c := &Client{cfg: Config{IdleTimeout: 1e9}, frames: frames}
 	var res Result
-	ok, err := c.receive(context.Background(), out, sha256.New(), 0, proto.GetStart{Size: 1000},
-		dest, "x.bin", part, meta, "Docs", &res)
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	ok, err := c.receive(context.Background(), root, out, sha256.New(), 0, proto.GetStart{Size: 1000},
+		dest, "x.bin", ".arr-partial/k.part", ".arr-partial/k.json", "Docs", &res)
 	if ok || !errors.Is(err, errIntegrity) {
 		t.Fatalf("truncated transfer accepted: ok=%v err=%v", ok, err)
 	}
