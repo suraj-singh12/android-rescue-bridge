@@ -10,7 +10,7 @@ Prepared 28 December 2026. Updates the [R0.11 report](INTEGRATION_READINESS_R011
 |---|---|---|---|
 | #84–#89 | as in the R0.11 report | unchanged | R0.5–R0.10 |
 | [#90](https://github.com/suraj-singh12/android-rescue-bridge/pull/90) | `feature/r011-storage-integration` | `ee51caeb` | R0.11 storage access, whole folders |
-| R0.12 draft (see the handoff) | `feature/r012-native-syncthing` | see the PR | Integrated synchronisation |
+| [#91](https://github.com/suraj-singh12/android-rescue-bridge/pull/91) | `feature/r012-native-syncthing` | see the PR | Integrated synchronisation |
 
 `feature/r012-native-syncthing` was created from `ee51caeb` and contains the whole stack. **Isolation** unchanged: no file under `android-rescue-local/` and nothing in the ADB bridge changes; shared files touched are the records (`docs/HANDOFF.md`, `docs/PROJECT_STATE.md`, `docs/programme/PROGRAMME_TRACKER.md`, `user-docs/`).
 
