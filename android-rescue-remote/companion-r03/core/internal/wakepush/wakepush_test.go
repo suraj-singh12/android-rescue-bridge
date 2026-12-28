@@ -67,3 +67,18 @@ func TestSendAndValidate(t *testing.T) {
 		}
 	}
 }
+
+// TestSendErrorHidesEndpoint keeps the capability URL out of logged errors.
+func TestSendErrorHidesEndpoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	ep := srv.URL + "/upSECRET123"
+	srv.Close() // nothing listens any more
+	p, a, _ := NewKeys()
+	err := Send(context.Background(), nil, Target{Endpoint: ep, P256dh: p, Auth: a}, time.Hour)
+	if err == nil {
+		t.Fatal("send to a closed server succeeded")
+	}
+	if strings.Contains(err.Error(), "upSECRET123") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatalf("error reveals the endpoint: %v", err)
+	}
+}

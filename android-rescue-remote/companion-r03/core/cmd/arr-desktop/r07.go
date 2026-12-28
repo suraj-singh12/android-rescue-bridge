@@ -149,7 +149,12 @@ func runR07(mode, helper, invitePath, out string) bool {
 			pctx, pcancel := context.WithTimeout(ctx, 8*time.Second)
 			t.Run(pctx)
 			pcancel()
-			out = append(out, t.Status())
+			s := t.Status()
+			if s.Wake != nil {
+				// The wake endpoint is a capability URL: report only that it is set.
+				s.Wake = &rendezvous.Wake{Endpoint: "set"}
+			}
+			out = append(out, s)
 		}
 		emit(map[string]any{"event": "devices", "devices": out})
 	case "forget":

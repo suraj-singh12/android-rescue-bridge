@@ -235,7 +235,6 @@ Companion sends small encrypted messages through %4$s. It sees network addresses
     <string name="h_woken">Woken by your Mac</string>
     <string name="h_wake">Instant wake %1$s</string>
     <string name="h_fallback">Slow fallback %1$s</string>
-    <string name="cause_done_mailbox">your Mac finished</string>
     <string name="ongoing_fast">Charging · checking about every 5 minutes</string>
     <plurals name="days">
         <item quantity="one">%d day</item>

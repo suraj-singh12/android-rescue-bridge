@@ -143,7 +143,12 @@ func Send(ctx context.Context, client *http.Client, t Target, ttl time.Duration)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		// The endpoint is a capability URL: keep it out of errors and logs.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return fmt.Errorf("wakepush: %s endpoint: %w", ue.Op, ue.Err)
+		}
+		return errors.New("wakepush: endpoint unreachable")
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()
