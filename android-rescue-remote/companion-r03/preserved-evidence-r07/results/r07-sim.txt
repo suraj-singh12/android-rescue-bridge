@@ -1,0 +1,32 @@
+    r07_test.go:250: port-restricted/port-restricted ok=true connect=2114ms total=3364ms 3.20 MiB/s path=p2p:srflx/srflx reason=
+    r07_test.go:250: cgnat-eim/port-restricted ok=true connect=2113ms total=3359ms 3.21 MiB/s path=p2p:srflx/srflx reason=
+    r07_test.go:250: full-cone/symmetric ok=true connect=2113ms total=3358ms 3.21 MiB/s path=p2p:host/srflx reason=
+    r07_test.go:250: symmetric/port-restricted ok=false connect=0ms total=75000ms 0.00 MiB/s path= reason=paused on this computer
+    r07_test.go:250: cgnat-symmetric/port-restricted ok=false connect=0ms total=75000ms 0.00 MiB/s path= reason=paused on this computer
+    r07_test.go:250: double-nat-sym/double-nat ok=false connect=0ms total=75000ms 0.00 MiB/s path= reason=paused on this computer
+    r07_test.go:250: udp-blocked/port-restricted ok=false connect=0ms total=75001ms 0.00 MiB/s path= reason=paused on this computer
+    r07_test.go:250: open/symmetric ok=true connect=1612ms total=2863ms 3.20 MiB/s path=p2p:host/host reason=
+--- PASS: TestR07MailboxNATMatrix (313.02s)
+    --- PASS: TestR07MailboxNATMatrix/port-restricted_port-restricted (3.38s)
+    --- PASS: TestR07MailboxNATMatrix/cgnat-eim_port-restricted (3.37s)
+    --- PASS: TestR07MailboxNATMatrix/full-cone_symmetric (3.37s)
+    --- PASS: TestR07MailboxNATMatrix/symmetric_port-restricted (75.01s)
+    --- PASS: TestR07MailboxNATMatrix/cgnat-symmetric_port-restricted (75.01s)
+    --- PASS: TestR07MailboxNATMatrix/double-nat-sym_double-nat (75.01s)
+    --- PASS: TestR07MailboxNATMatrix/udp-blocked_port-restricted (75.01s)
+    --- PASS: TestR07MailboxNATMatrix/open_symmetric (2.87s)
+    r07_test.go:341: large-64MiB-clean ok=true connect=1410ms total=2106ms 91.95 MiB/s connects=1 windows=1 reason=
+    r07_test.go:341: many-400-small ok=true connect=1409ms total=1719ms 5.29 MiB/s connects=1 windows=1 reason=
+    r07_test.go:341: loss-2pct-16MiB ok=true connect=1655ms total=99375ms 0.16 MiB/s connects=1 windows=1 reason=
+    r07_test.go:341: slow-4Mbit-8MiB ok=true connect=1896ms total=19672ms 0.45 MiB/s connects=1 windows=1 reason=
+    r07_test.go:341: phone-blackout-20s ok=true connect=1533ms total=61947ms 0.79 MiB/s connects=2 windows=1 reason=
+    r07_test.go:341: phone-network-change ok=true connect=1534ms total=23641ms 2.17 MiB/s connects=2 windows=1 reason=
+    r07_test.go:341: mailbox-outage-while-waiting ok=true connect=8409ms total=8582ms 11.56 MiB/s connects=1 windows=1 reason=
+--- PASS: TestR07Resilience (217.85s)
+    --- PASS: TestR07Resilience/large-64MiB-clean (2.26s)
+    --- PASS: TestR07Resilience/many-400-small (2.08s)
+    --- PASS: TestR07Resilience/loss-2pct-16MiB (99.42s)
+    --- PASS: TestR07Resilience/slow-4Mbit-8MiB (19.69s)
+    --- PASS: TestR07Resilience/phone-blackout-20s (62.06s)
+    --- PASS: TestR07Resilience/phone-network-change (23.76s)
+    --- PASS: TestR07Resilience/mailbox-outage-while-waiting (8.59s)

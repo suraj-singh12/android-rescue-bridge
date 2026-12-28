@@ -1,0 +1,15 @@
+PASS accept-r09.sh syntax
+PASS Rescue-R09.command syntax
+PASS menu prints
+PASS sim: turn on saved copies
+PASS sim: automatic saved copy and test recovery
+PASS sim: recover with the phone gone
+PASS sim: new computer with only the recovery code
+PASS results contain no recovery code
+PASS reviewed zip written
+PASS cli: saved-on prints the code to the terminal only
+PASS cli: backup records a verified saved copy
+PASS cli: saved lists the copy with the phone gone
+PASS cli: restore with the phone gone verifies every file
+PASS cli: full check of saved copies
+pass=14 fail=0

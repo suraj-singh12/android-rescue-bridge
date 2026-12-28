@@ -1,0 +1,58 @@
+PASS accept-r010.sh syntax
+PASS Rescue-R010.command syntax
+PASS menu lists live, manage and rehearse-live
+PASS unknown phase prints the menu
+# Android Rescue R0.10 · rehearse-live · 2026-12-28 11:55
+
+Kit 6c55c15c7fd1
+
+| Check | Result | Detail |
+|---|---|---|
+| sim: live session connects | PASS | read-only |
+| sim: live session is read-only | PASS |  |
+| sim: download and verify | PASS | 2 files, SHA-256 checked |
+| sim: changes refused in a read-only session | PASS |  |
+| sim: owner allows changes | PASS | simulated tap |
+| sim: upload twice keeps both, verified | PASS | up.bin, up (1).bin |
+| sim: delete goes to the phone's trash | PASS |  |
+| sim: folder not opened for changes is refused | PASS |  |
+| sim: owner declines | PASS | the phone's owner declined the request |
+PASS sim: live session connects
+PASS sim: live session is read-only
+PASS sim: download and verify
+PASS sim: changes refused in a read-only session
+PASS sim: owner allows changes
+PASS sim: upload twice keeps both, verified
+PASS sim: delete goes to the phone's trash
+PASS sim: folder not opened for changes is refused
+PASS sim: owner declines
+PASS reviewed zip written
+PASS R0.9 regression: saved copy and recover with the phone gone
+PASS results contain no recovery code
+PASS cli: live-test, every check passes
+PASS cli: manage-test, every check passes
+PASS cli: declined request reported
+  ok   read-only session · folders shared: 2; open for changes: 0
+  ok   storage usage · 2 of 2 folders report free and total space
+  ok   browse all shared folders · 16 files in 4 folders, 1 ms (0 ms per folder)
+  ok   multi-file download, SHA-256 verified · 15 of 15 files, 22.0 MB in 0.1 s (166.8 MB/s) 
+  ok   links leading outside a folder refused · 1
+  ok   phone refuses every change · 7 of 7 change operations refused (read_only)
+  ok   nothing created · 
+  ok   owner allowed changes · 1 folder(s) until 12:26
+  ok   create folder · ARR-R010-20261228-115611 
+  ok   upload large file, verified on the phone · 32 MiB in 0.2 s (183.0 MB/s) 
+  ok   upload small file · 
+  ok   same name keeps both · saved as "note (1).txt" 
+  ok   replace moves the old file to the trash · old file: ".Android Rescue trash/2026-12-28 11.56.12/large.bin" 
+  ok   download back matches the upload · 
+  ok   folder names never clash · second create: exists
+  ok   rename · 
+  ok   copy · 
+  ok   move · 
+  ok   delete goes to the trash · ".Android Rescue trash/2026-12-28 11.56.12 (1)/renamed.txt" 
+  ok   unsafe names refused · 6 of 6
+  ok   folder root protected · protected
+  ok   many small uploads · 50 of 50 in 0.1 s
+  ok   listing shows the results · 52 entries
+pass=19 fail=0

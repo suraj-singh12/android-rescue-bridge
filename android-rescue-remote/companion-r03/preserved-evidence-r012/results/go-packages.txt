@@ -1,0 +1,29 @@
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/cmd/arr-desktop	0.015s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/cmd/arr-phone	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/cmd/arr-qualify	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/cmd/arr-r07-sim	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/deskapp	76.205s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop	0.012s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/e2e	321.594s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/harness	32.377s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/icequic	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/netem	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/netsim	0.010s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/netutil	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/personal	0.015s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone	0.153s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap	2.525s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/procstat	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/proto	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/r07sim	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/relayproc	[no test files]
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous	0.726s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/saved	0.008s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/secure	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/stsync	27.891s
+?   	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/synth	[no test files]
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport	6.231s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/vault	34.701s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/wakepush	0.005s
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/mobile	21.243s

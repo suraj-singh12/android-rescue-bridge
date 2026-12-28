@@ -1,0 +1,36 @@
+PASS accept-r012.sh syntax
+PASS Rescue-R012.command syntax
+PASS menu lists quick, extended phases and rehearse
+PASS menu lists the synchronisation phases
+PASS launcher offers the synchronisation phases
+PASS folders.py syntax
+PASS unknown phase prints the menu
+PASS sim: live session connects
+PASS sim: live session is read-only
+PASS sim: download and verify
+PASS sim: changes refused in a read-only session
+PASS sim: owner allows changes
+PASS sim: upload twice keeps both, verified
+PASS sim: delete goes to the phone's trash
+PASS sim: folder not opened for changes is refused
+PASS sim: owner declines
+PASS sim: upload a folder tree
+PASS sim: download it back, every byte and empty folder
+PASS sim: upload again with skip: nothing replaced
+PASS sim: copy the folder on the phone
+PASS sim: move the copy into another folder
+PASS sim: moving a folder into itself is refused
+PASS sim: delete the moved copy to the trash
+PASS sim: put it back from the trash
+PASS sim: recover with the phone gone
+PASS sim: new computer with only the recovery code
+PASS sim: synchronisation sets itself up and copies, verified
+PASS sim: deletion kept here as an earlier version
+PASS sim: turning it off stops receiving, files stay
+PASS reviewed zip written
+PASS doctor records this Mac and the Keychain helper step
+PASS doctor checks the pinned synchronisation engine
+PASS cli: live-test, every check passes
+PASS cli: manage-test, every check passes
+PASS cli: declined request reported
+pass=35 fail=0

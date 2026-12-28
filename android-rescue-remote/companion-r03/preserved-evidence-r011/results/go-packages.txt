@@ -1,0 +1,17 @@
+ok  	core/cmd/arr-desktop	0.008s
+ok  	core/internal/deskapp	29.850s
+ok  	core/internal/desktop	0.004s
+ok  	core/internal/e2e	364.226s
+ok  	core/internal/harness	29.270s
+ok  	core/internal/netsim	0.005s
+ok  	core/internal/personal	0.004s
+ok  	core/internal/phone	0.084s
+ok  	core/internal/portmap	2.510s
+ok  	core/internal/rendezvous	0.716s
+ok  	core/internal/saved	0.009s
+ok  	core/internal/stsync	26.740s
+ok  	core/internal/transport	2.685s
+ok  	core/internal/vault	34.330s
+ok  	core/internal/wakepush	0.006s
+ok  	core/mobile	14.670s
+exit 0

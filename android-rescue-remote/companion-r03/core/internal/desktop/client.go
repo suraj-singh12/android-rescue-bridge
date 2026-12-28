@@ -39,18 +39,26 @@ type Dialer func(ctx context.Context) (net.Conn, PathInfo, error)
 
 // Config for a client.
 type Config struct {
-	Invite          secure.Invite
-	Name            string
-	Dial            Dialer
-	IdleTimeout     time.Duration
-	PingInterval    time.Duration
-	ReconnectWindow time.Duration // give up after this long without a working connection
-	Logf            func(format string, args ...any)
+	OnFile           func(verified bool)
+	OnRetry          func()
+	StopOnFailure    bool
+	AssistedIdentity *secure.Identity
+	PersonalSeed     []byte
+	Invite           secure.Invite
+	Name             string
+	Dial             Dialer
+	IdleTimeout      time.Duration
+	PingInterval     time.Duration
+	ReconnectWindow  time.Duration // give up after this long without a working connection
+	Logf             func(format string, args ...any)
 	// OnSAS, if set, receives the 6-digit code of a connection that still
 	// needs the owner's approval, as soon as the TLS handshake completes and
 	// before the client waits for the owner. The helper reads it to the
 	// owner, who must see the same code on the phone before allowing.
 	OnSAS func(sas string)
+	// OnProgress, if set, receives the bytes held so far of the file
+	// being downloaded (R0.10 transfer queue).
+	OnProgress func(scope, rel string, have int64)
 }
 
 type frame struct {
@@ -72,6 +80,13 @@ type Client struct {
 	Path    PathInfo
 	SAS     string
 	Scopes  []string
+	// R0.10: scopes the owner opened for changes, and until when (unix s).
+	Write      []string
+	WriteUntil int64
+	// R0.11: optional phone features (proto.Cap*) and "shared" when the
+	// scopes are the phone's whole shared storage.
+	Caps    []string
+	Storage string
 
 	mu       sync.Mutex
 	paths    []PathInfo
@@ -100,6 +115,15 @@ func New(cfg Config) (*Client, error) {
 	id, err := secure.NewIdentity("arr-desktop", 24*time.Hour)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.AssistedIdentity != nil {
+		id = cfg.AssistedIdentity
+	}
+	if cfg.PersonalSeed != nil {
+		id, err = secure.FromSeed("arr-personal-desktop", 24*time.Hour, cfg.PersonalSeed)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Client{cfg: cfg, id: id}, nil
 }
@@ -177,18 +201,34 @@ func (c *Client) Connect(ctx context.Context) error {
 		// Shown before waiting: the owner compares this code with the phone's.
 		c.cfg.OnSAS(c.SAS)
 	}
-	if err := pc.WriteJSON(proto.THello, proto.Hello{Version: 1, Secret: c.cfg.Invite.Secret[:], Name: c.cfg.Name}); err != nil {
+	version := 1
+	if c.cfg.PersonalSeed != nil {
+		version = 2
+	}
+	if err := pc.WriteJSON(proto.THello, proto.Hello{Version: version, Secret: c.cfg.Invite.Secret[:], Name: c.cfg.Name}); err != nil {
 		_ = wd.Close()
 		return err
 	}
-	c.conn, c.pc, c.Path = wd, pc, info
 	c.mu.Lock()
+	c.conn, c.pc, c.Path = wd, pc, info
 	c.live, c.raw = wd, raw
 	c.mu.Unlock()
 	c.frames = make(chan frame, 64)
 	c.pongs = make(chan time.Duration, 8)
+	// No application bytes are expected during human comparison. Retain
+	// handshake/write timeouts and the ordinary idle limit on reconnect.
+	wait := c.cfg.IdleTimeout
+	if needsApproval {
+		wait = min(125*time.Second, time.Until(c.cfg.Invite.Expires))
+		if wait <= 0 {
+			c.drop()
+			return &proto.Error{Code: proto.ErrExpired}
+		}
+		wd.AwaitDecision(true)
+	}
 	go c.reader(pc, c.frames, c.pongs)
-	f, err := c.next(ctx, 0) // approval may take as long as the owner needs
+	f, err := c.next(ctx, wait)
+	wd.AwaitDecision(false)
 	if err != nil {
 		c.drop()
 		return err
@@ -198,15 +238,19 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("unexpected frame %d", f.t)
 	}
 	var ok proto.HelloOK
-	_ = json.Unmarshal(f.b, &ok)
+	if json.Unmarshal(f.b, &ok) != nil || !ok.Approved || len(ok.Scopes) == 0 {
+		c.drop()
+		return errors.New("invalid approval response")
+	}
 	c.Scopes = ok.Scopes
+	c.Write, c.WriteUntil, c.Caps, c.Storage = ok.Write, ok.WriteUntil, ok.Caps, ok.Storage
 	c.stopPin = make(chan struct{})
 	go c.pinger(pc, c.stopPin)
 	c.mu.Lock()
 	c.paths = append(c.paths, info)
 	c.approved = true
 	c.mu.Unlock()
-	c.cfg.Logf("desktop: connected via %s (%s), SAS %s", info.Kind, info.Detail, c.SAS)
+	c.cfg.Logf("desktop: connected via %s (%s)", info.Kind, info.Detail)
 	return nil
 }
 
@@ -317,8 +361,15 @@ func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
 
 // List lists a directory inside an approved scope.
 func (c *Client) List(ctx context.Context, scope, p string) (proto.ListResp, error) {
+	return c.listAt(ctx, scope, p, 0)
+}
+
+func (c *Client) listAt(ctx context.Context, scope, p string, offset int64) (proto.ListResp, error) {
 	var resp proto.ListResp
-	if err := c.pc.WriteJSON(proto.TReq, proto.Request{Op: "list", Scope: scope, Path: p}); err != nil {
+	if c.pc == nil {
+		return resp, errors.New("not connected")
+	}
+	if err := c.pc.WriteJSON(proto.TReq, proto.Request{Op: "list", Scope: scope, Path: p, Offset: offset}); err != nil {
 		return resp, err
 	}
 	f, err := c.next(ctx, c.cfg.IdleTimeout)
@@ -376,8 +427,16 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 	if err := safeScope(scope); err != nil {
 		return res, err
 	}
-	partDir := filepath.Join(destDir, ".arr-partial")
-	if err := os.MkdirAll(partDir, 0o700); err != nil {
+	if err := os.MkdirAll(destDir, 0700); err != nil {
+		return res, err
+	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return res, err
+	}
+	defer root.Close()
+	partDir := ".arr-partial"
+	if err := root.MkdirAll(partDir, 0o700); err != nil {
 		return res, err
 	}
 	k := sha256.Sum256([]byte(c.cfg.Invite.PhoneFP.String() + "\x00" + scope + "\x00" + rel))
@@ -386,7 +445,12 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 	metaPath := filepath.Join(partDir, key+".json")
 	// Parallel lanes may be asked for the same file twice: one writer per
 	// partial file, the second request then saves its own verified copy.
-	defer lockPart(partPath)()
+	defer lockPart(filepath.Join(destDir, partPath))()
+	for _, p := range []string{partPath, metaPath} {
+		if st, err := root.Lstat(p); err == nil && !st.Mode().IsRegular() {
+			return res, errors.New("invalid partial file")
+		}
+	}
 
 	var failedAt time.Time
 	var lastErr error
@@ -405,7 +469,10 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 				}
 				return res, ErrGaveUp
 			}
-			if err := c.Connect(ctx); err != nil {
+			attempt, cancel := context.WithDeadline(ctx, failedAt.Add(c.cfg.ReconnectWindow))
+			err := c.Connect(attempt)
+			cancel()
+			if err != nil {
 				lastErr = err
 				var pe *proto.Error
 				if errors.As(err, &pe) && pe.Fatal() {
@@ -422,9 +489,13 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 			}
 			failedAt = time.Time{}
 		}
+		if res.Attempts >= 16 {
+			c.drop()
+			return res, ErrGaveUp
+		}
 		res.Attempts++
 		res.Paths = append(res.Paths, c.Path.Kind)
-		done, err := c.getOnce(ctx, scope, rel, destDir, partPath, metaPath, &res)
+		done, err := c.getOnce(ctx, root, scope, rel, destDir, partPath, metaPath, &res)
 		if done {
 			res.Elapsed = time.Since(start)
 			return res, nil
@@ -433,8 +504,8 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 		if errors.As(err, &pe) {
 			if pe.Code == proto.ErrSourceChanged && restarts == 0 {
 				restarts++
-				_ = os.Remove(partPath)
-				_ = os.Remove(metaPath)
+				_ = root.Remove(partPath)
+				_ = root.Remove(metaPath)
 				continue
 			}
 			if pe.Fatal() || pe.Code == proto.ErrSourceChanged {
@@ -442,9 +513,13 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 				return res, err
 			}
 		}
-		if errors.Is(err, errIntegrity) {
+		var diskErr *fs.PathError
+		if errors.As(err, &diskErr) || errors.Is(err, errIntegrity) {
 			c.drop()
 			return res, err
+		}
+		if c.cfg.OnRetry != nil {
+			c.cfg.OnRetry()
 		}
 		c.cfg.Logf("desktop: transfer interrupted: %v", err)
 		lastErr = err
@@ -455,11 +530,11 @@ func (c *Client) Download(ctx context.Context, scope, p, destDir string) (Result
 
 var errIntegrity = errors.New("SHA-256 mismatch; file quarantined, not saved")
 
-func (c *Client) getOnce(ctx context.Context, scope, rel, destDir, partPath, metaPath string, res *Result) (bool, error) {
+func (c *Client) getOnce(ctx context.Context, root *os.Root, scope, rel, destDir, partPath, metaPath string, res *Result) (bool, error) {
 	var meta partMeta
 	var offset int64
-	if b, err := os.ReadFile(metaPath); err == nil && json.Unmarshal(b, &meta) == nil && meta.Scope == scope && meta.Path == rel {
-		if st, err := os.Stat(partPath); err == nil {
+	if b, err := root.ReadFile(metaPath); err == nil && json.Unmarshal(b, &meta) == nil && meta.Scope == scope && meta.Path == rel {
+		if st, err := root.Stat(partPath); err == nil {
 			offset = st.Size()
 		}
 	} else {
@@ -483,12 +558,12 @@ func (c *Client) getOnce(ctx context.Context, scope, rel, destDir, partPath, met
 	if offset == 0 {
 		meta = partMeta{Scope: scope, Path: rel, Size: gs.Size, Mtime: gs.Mtime}
 		b, _ := json.Marshal(meta)
-		if err := os.WriteFile(metaPath, b, 0o600); err != nil {
+		if err := root.WriteFile(metaPath, b, 0o600); err != nil {
 			return false, err
 		}
 	}
 	res.ResumedFrom = append(res.ResumedFrom, offset)
-	out, err := os.OpenFile(partPath, os.O_RDWR|os.O_CREATE, 0o600)
+	out, err := root.OpenFile(partPath, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return false, err
 	}
@@ -505,10 +580,10 @@ func (c *Client) getOnce(ctx context.Context, scope, rel, destDir, partPath, met
 	if _, err := out.Seek(offset, io.SeekStart); err != nil {
 		return false, err
 	}
-	return c.receive(ctx, out, h, offset, gs, destDir, rel, partPath, metaPath, scope, res)
+	return c.receive(ctx, root, out, h, offset, gs, destDir, rel, partPath, metaPath, scope, res)
 }
 
-func (c *Client) receive(ctx context.Context, out *os.File, h hash.Hash, offset int64, gs proto.GetStart,
+func (c *Client) receive(ctx context.Context, root *os.Root, out *os.File, h hash.Hash, offset int64, gs proto.GetStart,
 	destDir, rel, partPath, metaPath, scope string, res *Result) (bool, error) {
 	for {
 		f, err := c.next(ctx, c.cfg.IdleTimeout)
@@ -525,6 +600,9 @@ func (c *Client) receive(ctx context.Context, out *os.File, h hash.Hash, offset 
 			}
 			h.Write(f.b)
 			offset += int64(len(f.b))
+			if c.cfg.OnProgress != nil {
+				c.cfg.OnProgress(scope, rel, offset)
+			}
 		case proto.TEnd:
 			var end proto.End
 			if json.Unmarshal(f.b, &end) != nil {
@@ -536,20 +614,20 @@ func (c *Client) receive(ctx context.Context, out *os.File, h hash.Hash, offset 
 			if end.Size != offset || offset != gs.Size || end.SHA256 != sum {
 				_ = out.Close()
 				q := partPath + ".quarantine"
-				_ = os.Rename(partPath, q)
-				_ = os.Remove(metaPath)
+				_ = root.Rename(partPath, q)
+				_ = root.Remove(metaPath)
 				return false, errIntegrity
 			}
 			if err := out.Sync(); err != nil {
 				return false, err
 			}
 			_ = out.Close()
-			name, err := promoteNoClobber(partPath, filepath.Join(destDir, scope, filepath.FromSlash(rel)))
+			name, err := promoteNoClobber(root, partPath, filepath.Join(scope, filepath.FromSlash(rel)))
 			if err != nil {
 				return false, err
 			}
-			_ = os.Remove(metaPath)
-			res.SavedAs, res.Size, res.SHA256, res.Verified = name, end.Size, sum, true
+			_ = root.Remove(metaPath)
+			res.SavedAs, res.Size, res.SHA256, res.Verified = filepath.Join(destDir, name), end.Size, sum, true
 			return true, nil
 		default:
 			return false, fmt.Errorf("unexpected frame %d", f.t)
@@ -580,11 +658,15 @@ func safeScope(s string) error {
 	return nil
 }
 
+// Publish publishes a verified part file under root at want without ever
+// replacing an existing file (R0.8 fallback uses the same rule).
+func Publish(root *os.Root, part, want string) (string, error) { return promoteNoClobber(root, part, want) }
+
 // promoteNoClobber publishes the verified part file at want, or at
 // "name (n).ext" if want exists. os.Link fails with EEXIST rather than
 // replacing, so an existing file is never overwritten, even under races.
-func promoteNoClobber(part, want string) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(want), 0o700); err != nil {
+func promoteNoClobber(root *os.Root, part, want string) (string, error) {
+	if err := root.MkdirAll(filepath.Dir(want), 0o700); err != nil {
 		return "", err
 	}
 	ext := filepath.Ext(want)
@@ -594,44 +676,17 @@ func promoteNoClobber(part, want string) (string, error) {
 		if i > 0 {
 			cand = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
-		err := os.Link(part, cand)
+		err := root.Link(part, cand)
 		if err == nil {
-			_ = os.Remove(part)
+			_ = root.Remove(part)
 			return cand, nil
 		}
 		if !errors.Is(err, fs.ErrExist) {
-			// Filesystems without hard links: exclusive create + copy.
-			if err := copyExclusive(part, cand); err == nil {
-				_ = os.Remove(part)
-				return cand, nil
-			} else if !errors.Is(err, fs.ErrExist) {
-				return "", err
-			}
+			// Never expose an incomplete copy on a filesystem without hard links.
+			return "", &fs.PathError{Op: "publish", Path: cand, Err: err}
 		}
 	}
-	return "", errors.New("no free destination name")
-}
-
-func copyExclusive(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(dst)
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return "", &fs.PathError{Op: "publish", Path: want, Err: fs.ErrExist}
 }
 
 func backoff(elapsed time.Duration) time.Duration {
@@ -700,6 +755,9 @@ type ItemResult struct {
 // path (1 on the relay). A failing extra lane returns its item to the queue
 // and retires; the primary client keeps its normal resume behaviour.
 func (c *Client) DownloadMany(ctx context.Context, items []Item, destDir string, lanes int) []ItemResult {
+	if len(items) == 0 {
+		return nil
+	}
 	workers := []*Client{c}
 	if lanes > len(items) {
 		lanes = len(items)
@@ -712,6 +770,8 @@ func (c *Client) DownloadMany(ctx context.Context, items []Item, destDir string,
 		}
 		workers = append(workers, l)
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	queue := make(chan Item, len(items))
 	for _, it := range items {
 		queue <- it
@@ -723,6 +783,12 @@ func (c *Client) DownloadMany(ctx context.Context, items []Item, destDir string,
 	finish := func(r ItemResult) {
 		mu.Lock()
 		out = append(out, r)
+		if c.cfg.OnFile != nil {
+			c.cfg.OnFile(r.Result.Verified)
+		}
+		if c.cfg.StopOnFailure && r.Err != "" {
+			stop()
+		}
 		remaining--
 		if remaining == 0 {
 			close(done)

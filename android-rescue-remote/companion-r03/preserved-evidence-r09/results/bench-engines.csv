@@ -1,0 +1,31 @@
+engine,step,seconds,cpu_s,max_rss_mib,detail
+restic,first saved copy,2.09,3.73,263,1041 files 281 MiB
+restic,stored size,,,,281 MiB for 281 MiB (random data does not compress)
+restic,unchanged saved copy,0.71,0.51,62,nothing new stored
+restic,copy after rename; 5 deletions; 1 edit,0.72,0.53,74,stored 356 KiB more for a 300 KiB edit (the rename is deduplicated)
+restic,time to first file (one document),0.67,0.48,64,
+restic,restore everything (verified),1.25,1.47,170,
+restic,restored content,,,,identical
+restic,restore interrupted after 0.9 s,1.96,0.48,62,nothing written yet
+restic,restore resumed,1.29,1.55,166,
+restic,resumed content,,,,identical
+restic,restore the first copy (before deletions),1.08,1.27,155,
+restic,first copy still has deleted files,,,,True
+restic,full check (read all data),2.37,1.33,91,
+restic-over-rclone-webdav,first saved copy,1.94,3.88,282,1041 files 281 MiB
+restic-over-rclone-webdav,restore everything (verified),1.86,1.92,238,
+restic-over-rclone-webdav,restored content,,,,identical
+rclone-crypt,first copy,33.62,2.38,99,1041 files 281 MiB
+rclone-crypt,stored size,,,,281 MiB; names readable on server: False
+rclone-crypt,unchanged copy,0.17,0.18,98,
+rclone-crypt,copy after rename,0.17,0.18,99,stored 83 KiB more (renamed file uploaded again)
+rclone-crypt,sync; mirror before deletions,0.17,0.17,99,
+rclone-crypt,sync after 5 deletions (no --backup-dir),0.21,0.19,99,
+rclone-crypt,deleted files kept on server,,,,False
+rclone-crypt,time to first file (one document),0.09,0.09,78,
+rclone-crypt,restore everything,11.25,1.57,98,
+rclone-crypt,restored content,,,,identical
+rclone-crypt,1 GiB upload interrupted after 0.5 s,0.50,0.52,100,
+rclone-crypt,upload rerun,11.37,2.57,100,completed; partial-upload reuse depends on the backend and was not measured
+restic,1 GiB new video: copy stopped after 4 s,7.83,0.48,62,0 MiB already stored when stopped
+restic,saved copy rerun after the stop,8.07,12.85,307,stored 1024 MiB more; 1024 MiB in total for 1;024 MiB of new data

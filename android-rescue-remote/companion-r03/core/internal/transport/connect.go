@@ -254,6 +254,9 @@ func (s *Strategy) Dial(ctx context.Context) (net.Conn, DialResult, error) {
 				_ = relayConn.Close()
 			}
 			closeLate()
+			if res.RelayErr != "" {
+				return nil, res, fmt.Errorf("%w (relay: %s)", ctx.Err(), res.RelayErr)
+			}
 			return nil, res, ctx.Err()
 		}
 	}
@@ -319,6 +322,9 @@ type PhoneListener struct {
 	Me     *secure.Identity // phone session identity
 	Relay  *RelayConfig
 	Signal Signaler // optional out-of-band signaler (manual mode)
+	// SignalDial opens a fresh signaler for each round (R0.7 mailbox). A
+	// network change abandons the round and redials, like the relay.
+	SignalDial func(ctx context.Context) (Signaler, error)
 	Serve  func(ctx context.Context, c net.Conn, kind, detail string)
 	Logf   func(string, ...any)
 	// MaxP2PPending bounds concurrent un-opened peer connections.
@@ -373,7 +379,7 @@ func (l *PhoneListener) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() { defer wg.Done(); l.relayLoop(ctx) }()
 	}
-	if l.P2P != nil && (l.Relay != nil || l.Signal != nil) {
+	if l.P2P != nil && (l.Relay != nil || l.Signal != nil || l.SignalDial != nil) {
 		wg.Add(1)
 		go func() { defer wg.Done(); l.sigLoop(ctx) }()
 	}
@@ -437,7 +443,25 @@ func (l *PhoneListener) sigLoop(ctx context.Context) {
 		var sig Signaler = l.Signal
 		var rs *RelaySignaler
 		sctx, scancel := l.round(ctx)
-		if sig == nil {
+		if sig == nil && l.SignalDial != nil {
+			s, err := l.SignalDial(sctx)
+			if err != nil {
+				scancel()
+				if ctx.Err() != nil {
+					return
+				}
+				sleepCtx(ctx, delay)
+				if delay < 8*time.Second {
+					delay *= 2
+				}
+				continue
+			}
+			sig = s
+			delay = 500 * time.Millisecond
+			if l.moved.Swap(false) {
+				_ = s.Send(sctx, SigMsg{T: "moved"})
+			}
+		} else if sig == nil {
 			s, err := DialSignal(sctx, *l.Relay, l.Route, "phone", false)
 			if err != nil {
 				scancel()
@@ -499,6 +523,9 @@ func (l *PhoneListener) sigLoop(ctx context.Context) {
 		scancel()
 		if rs != nil {
 			_ = rs.Close()
+		}
+		if l.SignalDial != nil && sig != nil {
+			_ = sig.Close()
 		}
 		if l.Signal != nil {
 			return

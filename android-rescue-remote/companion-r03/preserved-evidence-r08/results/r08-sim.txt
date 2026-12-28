@@ -1,0 +1,89 @@
+    r08_test.go:124: r07-same/port-restricted/port-restricted ok=true connect=2115ms total=3365ms path=p2p:srflx/srflx reason=
+    r08_test.go:124: r07-same/cgnat-eim/port-restricted ok=true connect=2113ms total=3363ms path=p2p:srflx/srflx reason=
+    r08_test.go:124: r07-same/full-cone/symmetric ok=true connect=2114ms total=3363ms path=p2p:host/srflx reason=
+    r08_test.go:124: r07-same/symmetric/port-restricted ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: r07-same/cgnat-symmetric/port-restricted ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: r07-same/double-nat-sym/double-nat ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: r07-same/udp-blocked/port-restricted ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: r07-same/open/symmetric ok=true connect=1611ms total=2858ms path=p2p:host/host reason=
+    r08_test.go:124: dual-stack/port-restricted+v6-fw/port-restricted+v6-fw ok=true connect=1612ms total=2858ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/cgnat-eim+v6-fw/port-restricted+v6-fw ok=true connect=1613ms total=2860ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/full-cone+v6-fw/symmetric+v6-fw ok=true connect=1814ms total=3061ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/symmetric+v6-fw/port-restricted+v6-fw ok=true connect=1613ms total=2858ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/cgnat-symmetric+v6-fw/port-restricted+v6-fw ok=true connect=1614ms total=2861ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/double-nat-sym+v6-fw/double-nat+v6-fw ok=true connect=1613ms total=2862ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: dual-stack/udp-blocked+v6-udp-no/port-restricted+v6-fw ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: dual-stack/open+v6-fw/symmetric+v6-fw ok=true connect=1613ms total=2860ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: mac-portmap/port-restricted/port-restricted+portmap ok=true connect=2565ms total=3811ms path=p2p:srflx/prflx reason=
+    r08_test.go:124: mac-portmap/cgnat-eim/port-restricted+portmap ok=true connect=2566ms total=3818ms path=p2p:srflx/prflx reason=
+    r08_test.go:124: mac-portmap/symmetric/port-restricted+portmap ok=true connect=2566ms total=3812ms path=p2p:srflx/prflx reason=
+    r08_test.go:124: mac-portmap/cgnat-symmetric/port-restricted+portmap ok=true connect=2568ms total=3817ms path=p2p:srflx/prflx reason=
+    r08_test.go:124: mac-portmap/double-nat-sym/double-nat+portmap ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: mac-portmap/udp-blocked/port-restricted+portmap ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: extra/no-ipv4+v6-fw/port-restricted+v6-fw ok=true connect=1562ms total=2811ms path=p2p:host/host/ipv6 reason=
+    r08_test.go:124: extra/no-ipv4+v6-fw/port-restricted ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: extra/cgnat-symmetric+v6-fw/double-nat ok=false connect=0ms total=75000ms path= reason=paused on this computer
+    r08_test.go:124: extra/cgnat-symmetric+v6-open/double-nat+v6-open ok=true connect=1615ms total=2861ms path=p2p:host/host/ipv6 reason=
+--- PASS: TestR08Matrix (729.36s)
+    --- PASS: TestR08Matrix/r07-same/port-restricted/port-restricted (3.38s)
+    --- PASS: TestR08Matrix/r07-same/cgnat-eim/port-restricted (3.37s)
+    --- PASS: TestR08Matrix/r07-same/full-cone/symmetric (3.37s)
+    --- PASS: TestR08Matrix/r07-same/symmetric/port-restricted (75.01s)
+    --- PASS: TestR08Matrix/r07-same/cgnat-symmetric/port-restricted (75.01s)
+    --- PASS: TestR08Matrix/r07-same/double-nat-sym/double-nat (75.01s)
+    --- PASS: TestR08Matrix/r07-same/udp-blocked/port-restricted (75.01s)
+    --- PASS: TestR08Matrix/r07-same/open/symmetric (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/port-restricted+v6-fw/port-restricted+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/cgnat-eim+v6-fw/port-restricted+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/full-cone+v6-fw/symmetric+v6-fw (3.07s)
+    --- PASS: TestR08Matrix/dual-stack/symmetric+v6-fw/port-restricted+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/cgnat-symmetric+v6-fw/port-restricted+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/double-nat-sym+v6-fw/double-nat+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/dual-stack/udp-blocked+v6-udp-no/port-restricted+v6-fw (75.01s)
+    --- PASS: TestR08Matrix/dual-stack/open+v6-fw/symmetric+v6-fw (2.87s)
+    --- PASS: TestR08Matrix/mac-portmap/port-restricted/port-restricted+portmap (3.82s)
+    --- PASS: TestR08Matrix/mac-portmap/cgnat-eim/port-restricted+portmap (3.83s)
+    --- PASS: TestR08Matrix/mac-portmap/symmetric/port-restricted+portmap (3.82s)
+    --- PASS: TestR08Matrix/mac-portmap/cgnat-symmetric/port-restricted+portmap (3.83s)
+    --- PASS: TestR08Matrix/mac-portmap/double-nat-sym/double-nat+portmap (75.01s)
+    --- PASS: TestR08Matrix/mac-portmap/udp-blocked/port-restricted+portmap (75.01s)
+    --- PASS: TestR08Matrix/extra/no-ipv4+v6-fw/port-restricted+v6-fw (2.82s)
+    --- PASS: TestR08Matrix/extra/no-ipv4+v6-fw/port-restricted (75.01s)
+    --- PASS: TestR08Matrix/extra/cgnat-symmetric+v6-fw/double-nat (75.01s)
+    --- PASS: TestR08Matrix/extra/cgnat-symmetric+v6-open/double-nat+v6-open (2.87s)
+    r07_test.go:406: large-64MiB-clean ok=true connect=1415ms total=2088ms 95.10 MiB/s connects=1 windows=1 reason=
+    r07_test.go:406: many-400-small ok=true connect=1410ms total=1710ms 5.46 MiB/s connects=1 windows=1 reason=
+    r07_test.go:406: loss-2pct-16MiB ok=true connect=1654ms total=91876ms 0.18 MiB/s connects=1 windows=1 reason=
+    r07_test.go:406: slow-4Mbit-8MiB ok=true connect=1897ms total=19671ms 0.45 MiB/s connects=1 windows=1 reason=
+    r07_test.go:406: phone-blackout-20s ok=true connect=1533ms total=61942ms 0.79 MiB/s connects=2 windows=1 reason=
+    r07_test.go:406: phone-network-change ok=true connect=1532ms total=23643ms 2.17 MiB/s connects=2 windows=1 reason=
+    r07_test.go:406: mailbox-outage-while-waiting ok=true connect=8409ms total=8582ms 11.56 MiB/s connects=1 windows=1 reason=
+--- PASS: TestR07Resilience (210.30s)
+    --- PASS: TestR07Resilience/large-64MiB-clean (2.24s)
+    --- PASS: TestR07Resilience/many-400-small (2.06s)
+    --- PASS: TestR07Resilience/loss-2pct-16MiB (91.91s)
+    --- PASS: TestR07Resilience/slow-4Mbit-8MiB (19.69s)
+    --- PASS: TestR07Resilience/phone-blackout-20s (62.05s)
+    --- PASS: TestR07Resilience/phone-network-change (23.76s)
+    --- PASS: TestR07Resilience/mailbox-outage-while-waiting (8.59s)
+--- PASS: TestR07ScopeAndRevocation (0.11s)
+    r08_test.go:161: mapper=false ok=false path= reason=paused on this computer
+    r08_test.go:161: mapper=true ok=true path=p2p:host/prflx reason=
+--- PASS: TestR08MapperCandidates (47.31s)
+    r08_test.go:184: ok=true path=p2p:host/prflx/tcp total=1157ms 160.0 MiB/s reason=
+--- PASS: TestR08UDPBlockedOverTCP (1.18s)
+    r08_test.go:231: udp-blocked/port-restricted/allowed=true ok=true total=49985ms reason=
+    r08_test.go:231: double-nat-sym/double-nat/allowed=true ok=true total=49988ms reason=
+    r08_test.go:231: symmetric/port-restricted/allowed=true ok=true total=49986ms reason=
+    r08_test.go:231: cgnat-symmetric/port-restricted/allowed=true ok=true total=49983ms reason=
+    r08_test.go:231: udp-blocked/port-restricted/allowed=false ok=false total=240000ms reason=the phone's owner has not allowed the mailbox fallback
+--- PASS: TestR08Fallback (440.04s)
+    --- PASS: TestR08Fallback/udp-blocked_port-restricted_allowed=true (50.01s)
+    --- PASS: TestR08Fallback/double-nat-sym_double-nat_allowed=true (50.01s)
+    --- PASS: TestR08Fallback/symmetric_port-restricted_allowed=true (50.00s)
+    --- PASS: TestR08Fallback/cgnat-symmetric_port-restricted_allowed=true (50.00s)
+    --- PASS: TestR08Fallback/udp-blocked_port-restricted_allowed=false (240.02s)
+    r08_test.go:337: scheduled: first file after 5.057s (interval 6s, wakes sent 0), err=<nil>
+    r08_test.go:337: push-wake: first file after 8ms (interval 6s, wakes sent 1), err=<nil>
+--- PASS: TestR08TimeToFirstFile (5.67s)
+--- PASS: TestR08ForgetOutlivesCache (0.00s)

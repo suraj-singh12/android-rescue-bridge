@@ -1,0 +1,20 @@
+PASS accept-r010.sh syntax
+PASS Rescue-R010.command syntax
+PASS menu lists live, manage and rehearse-live
+PASS unknown phase prints the menu
+PASS sim: live session connects
+PASS sim: live session is read-only
+PASS sim: download and verify
+PASS sim: changes refused in a read-only session
+PASS sim: owner allows changes
+PASS sim: upload twice keeps both, verified
+PASS sim: delete goes to the phone's trash
+PASS sim: folder not opened for changes is refused
+PASS sim: owner declines
+PASS reviewed zip written
+PASS R0.9 regression: saved copy and recover with the phone gone
+PASS results contain no recovery code
+PASS cli: live-test, every check passes
+PASS cli: manage-test, every check passes
+PASS cli: declined request reported
+pass=19 fail=0
