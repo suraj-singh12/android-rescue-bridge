@@ -37,6 +37,8 @@ func startPMP(t *testing.T, pcp bool) *fakePMP {
 
 func (f *fakePMP) port() uint16 { return uint16(f.conn.LocalAddr().(*net.UDPAddr).Port) }
 
+func (f *fakePMP) deleted() int { f.mu.Lock(); defer f.mu.Unlock(); return f.deletes }
+
 func (f *fakePMP) serve() {
 	buf := make([]byte, 1100)
 	ext := [4]byte{203, 0, 113, 77}
@@ -105,8 +107,8 @@ func TestPCP(t *testing.T) {
 	if !Usable(m.External.Addr()) {
 		t.Fatal("public address judged unusable")
 	}
-	if err := c.Close(); err != nil || f.deletes != 1 {
-		t.Fatal("mapping not removed", err, f.deletes)
+	if err := c.Close(); err != nil || f.deleted() != 1 {
+		t.Fatal("mapping not removed", err, f.deleted())
 	}
 }
 
@@ -118,7 +120,7 @@ func TestNATPMPFallback(t *testing.T) {
 		t.Fatal(m, err)
 	}
 	c.Close()
-	if f.deletes != 1 {
+	if f.deleted() != 1 {
 		t.Fatal("not removed")
 	}
 }

@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -53,8 +54,29 @@ func DialMailboxSignal(ctx context.Context, ch *rendezvous.Channel, job string) 
 	return s, nil
 }
 
+// Send posts one signal. A rate-limited post waits for the mailbox's
+// Retry-After (at most 10 s each time, three tries): a lost offer or answer
+// would otherwise cost the whole serving window.
 func (s *MailboxSignaler) Send(ctx context.Context, m SigMsg) error {
-	return s.ch.Send(ctx, rendezvous.TSignal, s.job, m, SignalTTL)
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		if err = s.ch.Send(ctx, rendezvous.TSignal, s.job, m, SignalTTL); err == nil {
+			return nil
+		}
+		var rl *rendezvous.ErrRateLimited
+		if !errors.As(err, &rl) {
+			return err
+		}
+		wait := min(rl.RetryAfter, 10*time.Second)
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
+	}
+	return err
 }
 
 func (s *MailboxSignaler) Recv(ctx context.Context) (SigMsg, error) {
