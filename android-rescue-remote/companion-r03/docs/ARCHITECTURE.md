@@ -1,5 +1,29 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.10 · live recovery and owner-approved file management (debug only)
+
+```text
+Mac page (127.0.0.1, token/Host/Origin, CSP)      Mac app (deskapp)                          Phone (Companion .r09, v10)
+ Open files ──────────────────────────────▶ job kind recover, filter live ─ mailbox ─▶ check-in: serve (unattended, read-only)
+ Manage files… ───────────────────────────▶ job kind manage ─────────────── mailbox ─▶ check-in: ask (never serve)
+                                                                                         notification → ManageActivity
+                                                                                         Allow 15/30/60 min │ Decline → TEnded "declined"
+                                           Runner.Live keeps desktop.Client open ◀════ window (mutual TLS, QUIC or relay)
+ browse/search/preview ── one request at a time on the session connection ──────▶ list · get · space
+ download queue ───────── second lane when available ────────────────────────────▶ get (resume, SHA-256)
+ upload (staged on Mac) ─ put + data + end (upload id, size, SHA-256) ───────────▶ hidden part → hash → final name (n)
+ mkdir · rename · copy · move · trash ──────────────────────────────────────────▶ phone.Change{Writer, folders, until}
+ Receipts/*.jsonl ◀─────── results with SHA-256, final names, trash paths          SafFileManager (SAF, write grants of
+                                                                                     ManageStore folders only)
+```
+
+- **Two modes, one app** (D-73). A live session is an ordinary recovery window kept open by `Runner.Live`; nothing new is served unattended. A file-management window exists only after the owner taps Allow; it contains only the folders opened for changes and ends at the approval's end, on Stop, on removal of the folder or the computer, or when the Mac closes it. A manage job ends after its one window.
+- **Protocol** (`internal/proto`): requests `put`, `mkdir`, `rename`, `copy`, `move`, `trash` and `space`; frames `TUpData`, `TUpEnd`; `HelloOK.Write`/`WriteUntil`; errors `read_only`, `exists`, `bad_name`, `no_space`, `integrity`, `protected`. A window without `phone.Change` answers every change with `read_only`.
+- **Phone agent** (`internal/phone/agent_write.go`, `writer.go`): one mutex for all changes; `SafeName`; collision-safe names; trash in dated folders; replace moves the old file to the trash; uploads to `.arr-upload-<id>.part`, resumed at its length, checked against size and SHA-256, free space with a 32 MiB margin. `mobile.FileManager` maps the Writer onto Android (`CoreFileManager` → `SafFileManager`).
+- **Android**: `ManageStore` (prefs `arr.r010.manage`, persisted read+write tree grants), `ManageActivity` (not exported), `PersistentServer.createManage`, `PersistentService.startManage` from the activity (foreground start allowed), `Notifications.notifyManageRequest`. `PersistentController` answers `ask` with a notification only.
+- **Mac** (`internal/deskapp/live.go`, `web/live.js`): live sessions by job; transfer worker with retry, cancel and receipts; bounded search; previews of images and text only. Kit command lines `--mode live-test` and `--mode manage-test` (`cmd/arr-desktop/r010.go`). The simulator answers change requests as a simulated owner (`r07sim.Phone.Owner`).
+- **Syncthing** is not embedded (D-78): path-based storage needs all-files access.
+
 ## R0.9 · saved copies and optional continuous copies (debug only)
 
 ```text

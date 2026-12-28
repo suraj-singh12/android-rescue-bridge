@@ -1,4 +1,12 @@
-# Rescue Companion · R0.9 owner evaluation
+# Rescue Companion · R0.10 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R010.md) · [What was tested](preserved-evidence-r010/QUALIFICATION.md) · [Security](preserved-evidence-r010/SECURITY.md) · [Syncthing embedding](preserved-evidence-r010/SYNCTHING_EMBEDDING.md) · [Gallery](preserved-evidence-r010/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
+
+R0.10 makes Companion and the Mac app one live recovery and file management tool. **Open files** browses the phone's shared folders from the Mac, shows free space, searches, previews pictures and text, and downloads with SHA-256 receipts, without touching the phone. **Manage files…** asks the phone's owner; after **Allow changes** (15, 30 or 60 minutes) the Mac can upload, create folders, rename, copy, move and delete to a dated trash, only in folders the owner opened for changes. Nothing is erased and names never clash. No other app is needed: Syncthing and the ntfy wake app stay optional, and Syncthing is not embedded because it would need all-files access. R0.10 updates R0.9 in place. No account, server or payment. Debug evaluation only, qualified on a host. R0.9 material below is historical.
+
+> **R0.9** · [Previous owner evaluation](preserved-evidence-r09/README.md) · [R0.9 guide](docs/PHYSICAL_ACCEPTANCE_R09.md)
+
+## Rescue Companion · R0.9 owner evaluation (historical)
 
 [Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R09.md) · [Engines compared](preserved-evidence-r09/ENGINES.md) · [What was tested](preserved-evidence-r09/QUALIFICATION.md) · [Security](preserved-evidence-r09/SECURITY.md) · [Gallery](preserved-evidence-r09/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
 

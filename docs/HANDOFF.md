@@ -1,5 +1,15 @@
 # Android Rescue Bridge handoff
 
+## Resume R0.10 · 28 December 2026
+
+Implementation `4ce442a7` on `feature/r010-unified-recovery`, stacked on [draft PR #88](https://github.com/suraj-singh12/android-rescue-bridge/pull/88) at `d6d08d2a`, which is stacked on #87, #86, #85 and #84. Target `experimental/rescue-remote`. Draft PR: linked after creation. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+
+Before editing, compare GitHub refs and the [increment since #88](https://github.com/suraj-singh12/android-rescue-bridge/compare/d6d08d2a058629dbd8523d3899ce88f0af1f7f24...feature/r010-unified-recovery). Read D-73–D-80, the R0.10 security review and the updated invariants in the [Companion AGENTS.md](../android-rescue-remote/companion-r03/AGENTS.md): changes only in an owner-approved `manage` window, only in folders opened for changes, until the approval ends; a check-in answers `ask`, never `serve`; no permanent delete or overwrite; uploads appear only after the phone checks their SHA-256. Run `TestR010*`, `internal/phone`, `TestManage*`, the Android `Manage*`/`SafFileManager*` tests and `acceptance/r010/rehearse-host-r010.sh` after changing file management; the R0.8 and R0.9 rules still apply. The debug package stays `.r09` and must be signed with the privately delivered R0.9 debug key (certificate `4f160394…61b1`) so updates install in place; never commit it. Rebuild private deliveries with `acceptance/r010/package-r010.sh` ([provenance](../android-rescue-remote/companion-r03/preserved-evidence-r010/PROVENANCE.md)).
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r010/README.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r010/QUALIFICATION.md) · [Security](../android-rescue-remote/companion-r03/preserved-evidence-r010/SECURITY.md) · [Syncthing embedding](../android-rescue-remote/companion-r03/preserved-evidence-r010/SYNCTHING_EMBEDDING.md) · [Owner guide](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R010.md)
+
+**Next gate · owner.** From the delivered kit run `bash accept-r010.sh smoke` (about 15 minutes: update, live, manage), then `manage-stop` and `decline`. Accept when: live recovery completes with the phone untouched and every file verified; nothing changes before Allow; Decline changes nothing; Stop ends an upload at once; uploads on the phone match; deleted and replaced files are in the trash. **Engineering:** R10-1 real document providers (SD card, cloud providers); R10-2 a trash view with Restore; R10-3 folder copy and folder uploads; R10-4 battery during change windows; R9 and R8 items carry forward. G2–G4 stay closed.
+
 ## Resume R0.9 · 28 December 2026
 
 Implementation `e74b549c` on `feature/r09-recovery-engines`, stacked on [draft PR #87](https://github.com/suraj-singh12/android-rescue-bridge/pull/87) at `df84794f`, which is stacked on #86, #85 and #84. Target `experimental/rescue-remote`. Draft PR: [#88](https://github.com/suraj-singh12/android-rescue-bridge/pull/88). No merge, deployment, release or account. Local and the ADB bridge are unchanged.

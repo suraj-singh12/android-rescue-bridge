@@ -1,5 +1,14 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.10 workflow map
+
+- One app on each side: Companion on the phone (updates R0.9 in place) and My Devices on the Mac
+- **Open files** (read-only, no phone tap): browse → storage → search → preview → download with SHA-256 receipts → retry or cancel
+- **Manage files…**: Mac asks → phone notification → owner allows 15/30/60 min → upload (verified, resumable) · new folder · rename · copy · move · replace · delete to the dated trash → Stop or end time
+- Folders for changes are chosen separately on the phone (**Changes from my Mac**); other shared folders stay read-only
+- Optional: saved copies (R0.9), Syncthing-Fork for continuous copies, ntfy for instant wake; Syncthing is not embedded ([why](../android-rescue-remote/companion-r03/preserved-evidence-r010/SYNCTHING_EMBEDDING.md))
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R010.md) → smoke → manage-stop → decline → export · [Mind map](../android-rescue-remote/companion-r03/preserved-evidence-r010/MINDMAP.md)
+
 ## Companion R0.9 workflow map
 
 - My Devices on the phone and Mac (R0.7/R0.8 pairing kept; R0.9 app optional, installed beside R0.8)

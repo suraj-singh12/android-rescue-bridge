@@ -1,5 +1,16 @@
 # Roadmap after the R0.4 security review
 
+## R0.10 priority order · 28 December 2026
+
+1. Owner runs `bash accept-r010.sh smoke` (about 15 minutes: update in place, live recovery, file management), then `manage-stop` and `decline`. Gate: live recovery with the phone untouched and every file verified; no change before Allow; Decline changes nothing; Stop ends an upload at once; uploads on the phone match; trash holds deleted and replaced files.
+2. R10-1: real document providers: the phone's external storage, an SD card and one cloud document provider (move support, renaming on clash, free space).
+3. R10-2: a trash view with Restore on the phone and on the Mac; clean up stale hidden upload parts after a few days.
+4. R10-3: folder copy (today files only) and uploads of whole folders from the Mac.
+5. R10-4: battery and memory on a phone during a 30-minute change window and a long live session.
+6. R9-1 to R9-4, R8-1 to R8-4 and R7-5 carry forward. G2–G4 stay closed.
+
+Done in R0.10: one app for live recovery and file management, owner approval per change session, separate write grants, verified resumable uploads, dated trash instead of deletion, live desktop browser with previews, search, storage, queue and receipts, Syncthing embedding evaluated and rejected, in-place update from R0.9.
+
 ## R0.9 priority order · 28 December 2026
 
 1. Owner runs `bash accept-r09.sh smoke` (about 10 minutes), then `saved`; optionally `offmac`, `providers` + `syncthing`, and the R0.8 phases still open. Gate: saved copy from the real phone, every synthetic file recovered with the phone off, recovery code alone works, page labels saved copies as not current.
