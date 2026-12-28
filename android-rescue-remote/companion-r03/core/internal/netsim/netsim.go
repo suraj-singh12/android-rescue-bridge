@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pion/logging"
+	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/vnet"
 	"github.com/pion/turn/v5"
 )
@@ -74,6 +75,10 @@ type Sim struct {
 	WAN       *vnet.Router
 	Phone     *vnet.Net
 	Desktop   *vnet.Net
+	// PhoneNet and DesktopNet are what endpoints should use: the IPv4
+	// attachment, or a DualNet when the topology has IPv6 (R0.8).
+	PhoneNet   transport.Net
+	DesktopNet transport.Net
 	STUNURL   string
 	TURNURL   string
 	TURNUser  string
@@ -124,6 +129,7 @@ func New(phone, desktop NAT, imp Impair) (*Sim, error) {
 	if err := wan.Start(); err != nil {
 		return nil, err
 	}
+	s.PhoneNet, s.DesktopNet = s.Phone, s.Desktop
 	return s, nil
 }
 
@@ -271,6 +277,11 @@ func (s *Sim) MovePhone(kind NAT) (*vnet.Net, error) {
 		_ = r.Start()
 	}
 	s.Phone = n
+	if d, ok := s.PhoneNet.(*DualNet); ok {
+		s.PhoneNet = &DualNet{V4: n, V6: d.V6}
+	} else {
+		s.PhoneNet = n
+	}
 	return n, nil
 }
 

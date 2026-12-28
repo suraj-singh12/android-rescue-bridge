@@ -42,11 +42,19 @@ func (c *Channel) peerRole() string {
 
 // Send seals and posts one message on today's topic.
 func (c *Channel) Send(ctx context.Context, typ, job string, body any, ttl time.Duration) error {
+	w, topic, err := c.seal(typ, job, body, ttl)
+	if err != nil {
+		return err
+	}
+	return c.Box.Post(ctx, topic, w)
+}
+
+func (c *Channel) seal(typ, job string, body any, ttl time.Duration) (string, string, error) {
 	var raw json.RawMessage
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		raw = b
 	}
@@ -57,10 +65,7 @@ func (c *Channel) Send(ctx context.Context, typ, job string, body any, ttl time.
 	topic := c.Keys.Topic(Day(now))
 	w, err := Seal(c.Keys, topic, c.Signer, Header{Type: typ, From: c.Self, Job: job,
 		TS: now.UnixMilli(), Exp: now.Add(ttl).UnixMilli(), Body: raw})
-	if err != nil {
-		return err
-	}
-	return c.Box.Post(ctx, topic, w)
+	return w, topic, err
 }
 
 // accept opens a raw item and removes duplicates (the same signed message
@@ -88,7 +93,30 @@ func (c *Channel) accept(r Raw, seen map[string]time.Time) (Message, bool) {
 		}
 	}
 	seen[m.ID] = time.UnixMilli(m.Exp)
+	m.Attachment = r.Attachment
 	return m, true
+}
+
+// SendFile seals a message and uploads data with it as an attachment.
+func (c *Channel) SendFile(ctx context.Context, typ, job string, body any, ttl time.Duration, name string, data []byte) error {
+	fb, ok := c.Box.(FileBox)
+	if !ok {
+		return errors.New("mailbox does not support files")
+	}
+	w, topic, err := c.seal(typ, job, body, ttl)
+	if err != nil {
+		return err
+	}
+	return fb.PostFile(ctx, topic, w, name, data)
+}
+
+// Fetch downloads an attachment through the channel's mailbox.
+func (c *Channel) Fetch(ctx context.Context, url string) ([]byte, error) {
+	fb, ok := c.Box.(FileBox)
+	if !ok {
+		return nil, errors.New("mailbox does not support files")
+	}
+	return fb.Fetch(ctx, url)
 }
 
 // Poll returns verified messages from today's and yesterday's topics.

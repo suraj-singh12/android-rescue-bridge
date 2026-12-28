@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"errors"
 	"fmt"
 	"net"
@@ -14,10 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pion/ice/v4"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/proto"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/wakepush"
 )
 
 // Filters for Quick Rescue. "selected" uses Spec.Items only.
@@ -58,6 +61,9 @@ type Spec struct {
 	Created    int64          `json:"created"`
 	ValidS     int            `json:"valid_s"`               // request validity, default 3 days
 	LimitBytes int64          `json:"limit_bytes,omitempty"` // backup storage limit
+	// Fallback allows the slow encrypted mailbox path for small files when
+	// no direct connection is possible (R0.8, the phone must also allow it).
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 // Item states.
@@ -79,6 +85,7 @@ type ItemState struct {
 	SHA256  string `json:"sha256,omitempty"`
 	Err     string `json:"error,omitempty"`
 	Tries   int    `json:"tries,omitempty"`
+	Via     string `json:"via,omitempty"` // direct | mailbox
 }
 
 // Job phases.
@@ -87,6 +94,7 @@ const (
 	PhaseConnecting = "connecting" // phone serving, establishing a path
 	PhaseListing    = "listing"
 	PhaseChoosing   = "choosing" // browse: the owner picks files on the computer
+	PhaseFallback   = "fallback" // R0.8: slow encrypted mailbox path
 	PhaseCopying    = "copying"
 	PhaseComplete   = "complete"
 	PhaseStopped    = "stopped" // owner pressed Stop on the phone
@@ -112,6 +120,9 @@ type Journal struct {
 	Finished   int64       `json:"finished,omitempty"`
 	FirstByte  int64       `json:"first_connect,omitempty"`
 	Chosen     bool        `json:"chosen,omitempty"`
+	// LastError explains why the last window did not finish (R0.8).
+	LastError string `json:"last_error,omitempty"`
+	Wakes     int    `json:"wakes,omitempty"`
 	LastWindow string      `json:"last_window_end,omitempty"`
 	mu         sync.Mutex
 }
@@ -242,6 +253,12 @@ type Runner struct {
 	// Choose is called for browse jobs after listing, while connected. It
 	// returns the owner's selection (nil = cancel the job).
 	Choose func(ctx context.Context, j *Journal) ([]desktop.Item, error)
+	// WakeClient sends instant-wake hints (nil: default client).
+	WakeClient *http.Client
+	// Mapper adds router port-mapping candidates (R0.8); nil disables.
+	Mapper *Mapper
+	// TCP opens a passive ICE-TCP listener per window (R0.8).
+	TCP bool
 	// Dial overrides the transport (tests); nil uses ICE via the mailbox.
 	Dial func(ctx context.Context, job string) (net.Conn, desktop.PathInfo, error)
 }
@@ -285,7 +302,28 @@ func (r *Runner) request(ctx context.Context, j *Journal) error {
 	if ttl <= time.Minute {
 		return errors.New("request validity ended")
 	}
-	return ch.Send(ctx, rendezvous.TRequest, j.Spec.ID, rendezvous.Request{Kind: j.Spec.Kind, Scopes: j.Spec.Scopes, Created: j.Spec.Created}, ttl)
+	if err := ch.Send(ctx, rendezvous.TRequest, j.Spec.ID, rendezvous.Request{Kind: j.Spec.Kind, Scopes: j.Spec.Scopes, Created: j.Spec.Created, Fallback: j.Spec.Fallback}, ttl); err != nil {
+		return err
+	}
+	r.wake(ctx, j)
+	return nil
+}
+
+// wake sends the optional instant-wake hint after a request is posted.
+func (r *Runner) wake(ctx context.Context, j *Journal) {
+	st := r.Tracker.Status()
+	if st.Wake == nil || st.Wake.Endpoint == "" {
+		return
+	}
+	err := wakepush.Send(ctx, r.WakeClient, wakepush.Target{Endpoint: st.Wake.Endpoint, P256dh: st.Wake.P256dh, Auth: st.Wake.Auth}, 30*time.Minute)
+	j.mu.Lock()
+	if err == nil {
+		j.Wakes++
+	}
+	j.mu.Unlock()
+	if err != nil {
+		r.logf("wake: %v", err)
+	}
 }
 
 // ErrStopped and friends are terminal job outcomes.
@@ -309,7 +347,15 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 		r.Batch = 32
 	}
 	events := make(chan rendezvous.Message, 64)
+	fbEvents := make(chan rendezvous.Message, 256)
 	cancelSub := r.Tracker.Subscribe(func(m rendezvous.Message) {
+		if m.Job == j.Spec.ID && len(m.Type) > 3 && m.Type[:3] == "fb_" {
+			select {
+			case fbEvents <- m:
+			default:
+			}
+			return
+		}
 		if m.Job == j.Spec.ID || m.Type == rendezvous.TRevoked || m.Type == rendezvous.TPresence {
 			select {
 			case events <- m:
@@ -392,7 +438,7 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 				}
 				r.update(j)
 			case rendezvous.TServing:
-				complete, err := r.window(ctx, j, events)
+				complete, err := r.window(ctx, j, events, fbEvents)
 				if ctx.Err() != nil {
 					j.setPhase(PhasePaused, "paused on this computer")
 					r.update(j)
@@ -412,6 +458,9 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 				}
 				reason := "waiting for the phone's next check-in"
 				if err != nil {
+					j.mu.Lock()
+					j.LastError = reasonOf(err)
+					j.mu.Unlock()
 					reason = "connection ended (" + reasonOf(err) + "); waiting for the phone's next check-in"
 				}
 				j.setPhase(PhaseWaiting, reason)
@@ -440,14 +489,22 @@ func reasonOf(err error) string {
 		return "connection lost"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case strings.Contains(err.Error(), "fallback"), strings.Contains(err.Error(), "mailbox"), strings.Contains(err.Error(), "direct connection"):
+		return err.Error()
 	}
 	return "unavailable"
 }
 
-func (r *Runner) strategy(job string) *transport.Strategy {
+func (r *Runner) strategy(job string, tcp ice.TCPMux) *transport.Strategy {
 	ch := r.Tracker.Channel()
 	d := r.Direct
 	d.MaxCandidates = 12
+	if r.Mapper != nil && d.Augment == nil {
+		d.Augment = r.Mapper.Augment
+	}
+	if tcp != nil {
+		d.TCPMux = tcp
+	}
 	if d.ConnectTimeout <= 0 {
 		d.ConnectTimeout = 25 * time.Second
 	}
@@ -456,7 +513,7 @@ func (r *Runner) strategy(job string) *transport.Strategy {
 }
 
 // window runs one serving window: connect, list if needed, copy.
-func (r *Runner) window(ctx context.Context, j *Journal, events <-chan rendezvous.Message) (bool, error) {
+func (r *Runner) window(ctx context.Context, j *Journal, events, fbEvents <-chan rendezvous.Message) (bool, error) {
 	dev := r.Tracker.Dev
 	j.mu.Lock()
 	j.Windows++
@@ -501,8 +558,18 @@ func (r *Runner) window(ctx context.Context, j *Journal, events <-chan rendezvou
 		return false, err
 	}
 	if r.Dial == nil {
-		strat = r.strategy(j.Spec.ID)
+		var mux ice.TCPMux
+		if r.TCP {
+			if m, closeMux, err := TCPListener(); err == nil {
+				mux = m
+				defer closeMux()
+			}
+		}
+		strat = r.strategy(j.Spec.ID, mux)
 		strat.Me = client.Identity()
+		if r.Mapper != nil {
+			defer r.Mapper.Close() // remove router mappings when the window ends
+		}
 	}
 	defer client.Close()
 	// Follow phone notices while connected.
@@ -542,12 +609,35 @@ func (r *Runner) window(ctx context.Context, j *Journal, events <-chan rendezvou
 			}
 		}
 	}()
-	connectCtx, ccancel := context.WithTimeout(wctx, 2*time.Minute)
+	connectFor := 2 * time.Minute
+	if j.Spec.Fallback {
+		connectFor = 45 * time.Second // one full ICE attempt, then the fallback
+	}
+	connectCtx, ccancel := context.WithTimeout(wctx, connectFor)
 	err = retryConnect(connectCtx, client, func(err error) {
 		j.setPhase(PhaseConnecting, "retrying: "+reasonOf(err))
 		r.update(j)
 	})
 	ccancel()
+	if err != nil && j.Spec.Fallback && wctx.Err() == nil {
+		var pe *proto.Error
+		if !(errors.As(err, &pe) && pe.Fatal()) {
+			ferr := r.fallback(wctx, j, fbEvents)
+			if ferr == nil && j.Totals().Pending == 0 {
+				if j.Spec.Kind == rendezvous.KindBackup {
+					_ = writeManifest(j)
+				}
+				return true, nil
+			}
+			if errors.Is(ferr, errFbPaused) {
+				return false, nil
+			}
+			if ferr == nil {
+				ferr = errors.New("some files wait for a direct connection")
+			}
+			return false, r.terminal(j, ferr, &stopMu, &stopErr)
+		}
+	}
 	if err != nil {
 		return false, r.terminal(j, err, &stopMu, &stopErr)
 	}
@@ -676,6 +766,19 @@ func (j *Journal) choose(picked []desktop.Item) {
 	j.Chosen = true
 }
 
+// ViaMailbox counts files received through the fallback.
+func (j *Journal) ViaMailbox() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n := 0
+	for _, it := range j.Items {
+		if it.Via == "mailbox" {
+			n++
+		}
+	}
+	return n
+}
+
 // Snapshot returns a copy of the items for display.
 func (j *Journal) Snapshot() []ItemState {
 	j.mu.Lock()
@@ -750,7 +853,7 @@ func (j *Journal) apply(rs []desktop.ItemResult) bool {
 		it := &j.Items[i]
 		it.Tries++
 		if r.Err == "" && r.Result.Verified {
-			it.State, it.SavedAs, it.SHA256, it.Size, it.Err = ItemDone, r.Result.SavedAs, r.Result.SHA256, r.Result.Size, ""
+			it.State, it.SavedAs, it.SHA256, it.Size, it.Err, it.Via = ItemDone, r.Result.SavedAs, r.Result.SHA256, r.Result.Size, "", "direct"
 			progressed = true
 			continue
 		}

@@ -8,6 +8,13 @@
          check-in after a reboot. No broadcast receiver is declared. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- R0.8 optional instant wake: find installed UnifiedPush distributors. -->
+    <queries>
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
+    </queries>
+
     <application>
         <service
             android:name=".session.CheckInJobService"
@@ -18,5 +25,27 @@
             android:name=".session.PersistentService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- R0.8 UnifiedPush AND_3 connector. Exported as the protocol
+             requires; deliveries need the random registration token and
+             only trigger the normal authenticated check-in. -->
+        <receiver
+            android:name=".session.UnifiedPush$Receiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".session.RaiseService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.RAISE_TO_FOREGROUND" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

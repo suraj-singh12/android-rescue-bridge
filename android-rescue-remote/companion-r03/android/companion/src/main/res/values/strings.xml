@@ -218,6 +218,25 @@ Companion sends small encrypted messages through %4$s. It sees network addresses
     <string name="cause_conditions">Wi‑Fi or charging preference</string>
     <string name="cause_revoked">access ended</string>
     <string name="cause_error">problem on the phone</string>
+    <!-- R0.8 -->
+    <string name="notif_checking_title">Checking for your Mac’s request</string>
+    <string name="notif_checking_text">Your Mac asked for this phone. Read-only; tap Stop to end.</string>
+    <string name="notif_persistent_mailbox">Sending small files slowly through the encrypted mailbox</string>
+    <string name="faster_title">Faster response</string>
+    <string name="faster_detail">While charging, Companion checks about every 5 minutes at no battery cost. Instant wake uses a free UnifiedPush app such as ntfy, so your Mac can reach this phone within seconds. No account.</string>
+    <string name="wake_allow">Instant wake</string>
+    <string name="wake_none">Install a UnifiedPush app (for example ntfy) to use instant wake.</string>
+    <string name="wake_pending">Waiting for %1$s to confirm…</string>
+    <string name="wake_on">On through %1$s</string>
+    <string name="fallback_title">Slow fallback for small files</string>
+    <string name="fallback_detail">Some networks block direct connections. If you allow it, your Mac can ask for small files through the same encrypted mailbox, about 16 MB every 3 hours. ntfy.sh stores the encrypted pieces for up to 3 hours and cannot read them.</string>
+    <string name="fallback_allow">Allow slow fallback</string>
+    <string name="r_battery_saver">Battery Saver is on, so Android may delay checks.</string>
+    <string name="h_woken">Woken by your Mac</string>
+    <string name="h_wake">Instant wake %1$s</string>
+    <string name="h_fallback">Slow fallback %1$s</string>
+    <string name="cause_done_mailbox">your Mac finished</string>
+    <string name="ongoing_fast">Charging · checking about every 5 minutes</string>
     <plurals name="days">
         <item quantity="one">%d day</item>
         <item quantity="other">%d days</item>

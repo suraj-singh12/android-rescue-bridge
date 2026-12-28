@@ -13,11 +13,14 @@ import (
 	"io"
 	"net/http"
 	"sync/atomic"
+	"syscall"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +36,7 @@ import (
 
 // r07World is one enrolled phone and computer sharing a mailbox.
 type r07World struct {
+	fallback bool // the phone's owner allowed the mailbox fallback
 	box    *rendezvous.Memory
 	mb     rendezvous.Mailbox
 	dev    remote.Device
@@ -43,6 +47,11 @@ type r07World struct {
 
 func newR07World(t *testing.T, scopes map[string]string) *r07World {
 	t.Helper()
+	if !strings.Contains(t.Name(), "RealNtfy") {
+		personal.FbGap = 0 // in-memory mailbox has no request limit
+	} else {
+		personal.FbGap = 5 * time.Second
+	}
 	w := &r07World{box: &rendezvous.Memory{}, scopes: scopes}
 	phoneSeed, macSeed, secret := make([]byte, 32), make([]byte, 32), make([]byte, 16)
 	rand.Read(phoneSeed)
@@ -51,7 +60,7 @@ func newR07World(t *testing.T, scopes map[string]string) *r07World {
 	phoneFP, _ := rendezvous.KeyFingerprint(ed25519.NewKeyFromSeed(phoneSeed).Public().(ed25519.PublicKey))
 	name := rendezvous.RegisterMemory(fmt.Sprintf("e2e-%p", w), w.box)
 	w.mb = w.box
-	if base := os.Getenv("ARR_R07_MAILBOX"); base != "" && t.Name() == "TestR07RealNtfyServer" {
+	if base := os.Getenv("ARR_R07_MAILBOX"); base != "" && strings.Contains(t.Name(), "RealNtfy") {
 		n, err := rendezvous.NewNtfy(base)
 		if err != nil {
 			t.Fatal(err)
@@ -88,6 +97,21 @@ func (w *r07World) servePhone(t *testing.T, ctx context.Context, job string, cfg
 	t.Cleanup(cancel)
 	go l.Run(lctx)
 	_ = ch.Send(ctx, rendezvous.TServing, job, rendezvous.Serving{Until: a.Invite().Expires.UnixMilli()}, time.Hour)
+	if w.fallback {
+		fb := &personal.Fallback{Agent: a, Ch: ch, Job: job}
+		fb.Start(lctx)
+		go ch.Subscribe(lctx, time.Now().Add(-5*time.Second).Unix(), func(m rendezvous.Message) {
+			if m.Job == job && (m.Type == rendezvous.TFbList || m.Type == rendezvous.TFbGet) {
+				fb.Offer(m)
+			}
+		})
+	} else {
+		go ch.Subscribe(lctx, time.Now().Add(-5*time.Second).Unix(), func(m rendezvous.Message) {
+			if m.Job == job && (m.Type == rendezvous.TFbList || m.Type == rendezvous.TFbGet) {
+				_ = ch.Send(ctx, rendezvous.TFbError, job, rendezvous.FbError{Code: "fallback_off"}, time.Hour)
+			}
+		})
+	}
 	return a, l
 }
 
@@ -108,10 +132,22 @@ type r07Result struct {
 	reason    string
 	windows   int
 	connects  int
+	cpuMs     int64   // process CPU (phone and Mac endpoints together)
+	heapMiB   float64 // peak Go heap in use during the run
+}
+
+func cpuNow() time.Duration {
+	var ru syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
 
 // recoverOnce runs request -> check-in -> serving -> verified copy.
 func recoverOnce(t *testing.T, w *r07World, phoneCfg, deskCfg transport.DirectConfig, spec remote.Spec, during func(*phone.Agent, *transport.PhoneListener), budget time.Duration) r07Result {
+	return recoverWith(t, w, phoneCfg, deskCfg, spec, during, budget, nil)
+}
+
+func recoverWith(t *testing.T, w *r07World, phoneCfg, deskCfg transport.DirectConfig, spec remote.Spec, during func(*phone.Agent, *transport.PhoneListener), budget time.Duration, tune func(*remote.Runner)) r07Result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
@@ -129,6 +165,28 @@ func recoverOnce(t *testing.T, w *r07World, phoneCfg, deskCfg transport.DirectCo
 		t.Fatal(err)
 	}
 	run := &remote.Runner{Tracker: tr, Direct: deskCfg, RetryFirst: 2 * time.Second}
+	if tune != nil {
+		tune(run)
+	}
+	cpu0 := cpuNow()
+	var peak uint64
+	stopSample := make(chan struct{})
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		var ms runtime.MemStats
+		for {
+			runtime.ReadMemStats(&ms)
+			if ms.HeapInuse > peak {
+				peak = ms.HeapInuse
+			}
+			select {
+			case <-stopSample:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
 	start := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- run.Run(ctx, j) }()
@@ -153,10 +211,17 @@ func recoverOnce(t *testing.T, w *r07World, phoneCfg, deskCfg transport.DirectCo
 		<-done // the runner saves a paused journal before returning
 	}
 	res.totalMs = time.Since(start).Milliseconds()
+	close(stopSample)
+	<-sampled
+	res.cpuMs = (cpuNow() - cpu0).Milliseconds()
+	res.heapMiB = float64(peak) / (1 << 20)
 	phase, reason := j.PhaseReason()
 	res.ok = err == nil && phase == remote.PhaseComplete
 	res.reason = reason
-	if !res.ok && reason == "" {
+	if j.LastError != "" && !res.ok {
+		res.reason = j.LastError
+	}
+	if !res.ok && res.reason == "" {
 		res.reason = phase
 	}
 	if j.FirstByte > 0 {
@@ -339,7 +404,7 @@ func TestR07Resilience(t *testing.T) {
 			phoneCfg := transport.DirectConfig{Net: sim.Phone, STUN: stun}
 			res := recoverOnce(t, w, phoneCfg, transport.DirectConfig{Net: sim.Desktop, STUN: stun}, remote.Spec{}, during, sc.budget)
 			t.Logf("%s ok=%v connect=%dms total=%dms %.2f MiB/s connects=%d windows=%d reason=%s", sc.name, res.ok, res.connectMs, res.totalMs, res.mib, res.connects, res.windows, res.reason)
-			record(t, out, "resilience", sc.name, "", strconv.FormatBool(res.ok), strconv.FormatInt(res.connectMs, 10),
+			record(t, out, "resilience", sc.name, fmt.Sprintf("cpu_ms=%d heap_mib=%.1f", res.cpuMs, res.heapMiB), strconv.FormatBool(res.ok), strconv.FormatInt(res.connectMs, 10),
 				strconv.FormatInt(res.totalMs, 10), fmt.Sprintf("%.2f", res.mib), res.path, res.reason, strconv.Itoa(res.connects))
 			if !res.ok {
 				t.Errorf("%s failed: %s", sc.name, res.reason)

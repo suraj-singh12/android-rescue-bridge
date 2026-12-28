@@ -25,6 +25,10 @@ type Presence struct {
 	Folders      int      `json:"folders"`   // number of authorised folders
 	Backup       *Backup  `json:"backup,omitempty"`
 	Version      string   `json:"version,omitempty"`
+	// R0.8 availability hints for the computer.
+	Fast     bool `json:"fast,omitempty"`     // checking every few minutes (charging)
+	Wake     bool `json:"wake,omitempty"`     // instant wake registered
+	Fallback bool `json:"fallback,omitempty"` // owner allowed the mailbox fallback
 	Until        int64    `json:"until,omitempty"` // enrolment end (unix ms)
 }
 
@@ -47,6 +51,9 @@ type Request struct {
 	Kind    string   `json:"kind"`
 	Scopes  []string `json:"scopes,omitempty"` // subset of authorised folders; empty = all
 	Created int64    `json:"created"`
+	// Fallback: the computer may use the slow mailbox fallback for this
+	// job if the phone's owner also allowed it (R0.8).
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 // Serving tells the computer that offers for Job are being answered.

@@ -24,6 +24,9 @@ type Status struct {
 	ServingUntil int64                `json:"serving_until,omitempty"`
 	Explain      string               `json:"explain"`
 	Mailbox      string               `json:"mailbox"` // ok | unreachable | rate_limited
+	// Wake is the phone's instant-wake registration (R0.8). It is a
+	// capability URL: kept in the 0600 state file, never shown.
+	Wake *rendezvous.Wake `json:"wake,omitempty"`
 }
 
 // Tracker follows one device's mailbox and keeps the latest status. It
@@ -104,13 +107,20 @@ func classify(s Status, now time.Time) (string, string, int64) {
 	}
 	// Presence is reported at most hourly; check-ins in between are silent.
 	if now.Sub(time.UnixMilli(s.LastSeen)) <= time.Hour+2*interval {
-		return "online", "Checking in. A request is answered at the next check-in.", next.UnixMilli()
+		switch {
+		case s.Wake != nil:
+			return "online", "Checking in. Instant wake is set up, so a request usually reaches the phone within a minute.", next.UnixMilli()
+		case p.Fast:
+			return "online", "Charging: the phone checks about every 5 minutes.", next.UnixMilli()
+		}
+		return "online", "Checking in. A request is answered at the next check-in, usually within 15–20 minutes.", next.UnixMilli()
 	}
 	return "offline", "No recent check-in. The phone may be off, without network, in deep battery saving or force-stopped. A request will wait.", next.UnixMilli()
 }
 
 func restrictionText(rs []string) string {
 	m := map[string]string{
+		"battery_saver": "Battery Saver is on, so Android may delay checks.",
 		"notifications": "Notifications for Companion are off, so it cannot show that recovery is active.",
 		"folders":       "A folder permission ended on the phone.",
 		"battery":       "Battery optimisation may delay check-ins for hours.",
@@ -163,6 +173,15 @@ func (t *Tracker) observe(m rendezvous.Message) {
 		}
 	case rendezvous.TRevoked:
 		t.st.State = "removed"
+	case rendezvous.TWake:
+		var w rendezvous.Wake
+		if m.Decode(&w) == nil {
+			if w.Endpoint == "" {
+				t.st.Wake = nil
+			} else {
+				t.st.Wake = &w
+			}
+		}
 	}
 	subs := make([]func(rendezvous.Message), 0, len(t.subs))
 	for _, f := range t.subs {

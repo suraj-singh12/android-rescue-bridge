@@ -23,6 +23,7 @@ import com.androidrescue.remote.companion.session.PersistentScheduler;
 import com.androidrescue.remote.companion.session.PersistentServer;
 import com.androidrescue.remote.companion.session.PersistentStore;
 import com.androidrescue.remote.companion.session.PersonalStore;
+import com.androidrescue.remote.companion.session.UnifiedPush;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,6 +89,19 @@ final class OngoingPanel {
             refresh.run();
         };
         for (int id : new int[]{R.id.backup_allow, R.id.backup_wifi, R.id.backup_charging}) a.findViewById(id).setOnClickListener(backup);
+        a.findViewById(R.id.fallback_allow).setOnClickListener(v -> {
+            try { ps.setFallback(((CheckBox) v).isChecked()); } catch (Exception e) { ((CheckBox) v).setChecked(false); }
+            refresh.run();
+        });
+        a.findViewById(R.id.wake_allow).setOnClickListener(v -> {
+            if (((CheckBox) v).isChecked()) {
+                List<String> d = UnifiedPush.distributors(a);
+                if (d.isEmpty() || !UnifiedPush.register(a, d.get(0))) ((CheckBox) v).setChecked(false);
+            } else {
+                UnifiedPush.unregister(a, "turned off by owner");
+            }
+            refresh.run();
+        });
     }
 
     /** Primary device action for an R0.7 mailbox pairing. */
@@ -177,6 +191,7 @@ final class OngoingPanel {
         String enrolment = null;
         try { enrolment = ps.enrolmentJson(store.readAvailable(), ps.consent()); } catch (Exception ignored) { /* nothing to notify */ }
         PersistentServer.stopCurrent("revoked");
+        UnifiedPush.unregister(a, why);
         ps.disable(why);
         PersistentScheduler.cancel(a);
         if (enrolment != null) {
@@ -197,6 +212,7 @@ final class OngoingPanel {
         show(R.id.ongoing_off, on);
         show(R.id.ongoing_stop, serving != null);
         show(R.id.backup_group, on);
+        show(R.id.faster_group, on);
         label(R.id.ongoing_pause).setText(ps.paused() ? R.string.resume : R.string.pause_day);
         TextView status = label(R.id.ongoing_status), detail = label(R.id.ongoing_detail);
         if (!on) {
@@ -213,6 +229,7 @@ final class OngoingPanel {
             long last = ps.lastContact();
             status.setText(last > 0 ? a.getString(R.string.ongoing_on, ago(last)) : a.getString(R.string.ongoing_waiting));
             List<String> lines = new ArrayList<>();
+            if (PersistentController.conditions(a, null).charging) lines.add(a.getString(R.string.ongoing_fast));
             if (!ps.lastProblem().isEmpty()) lines.add(a.getString(R.string.ongoing_problem, problem(ps.lastProblem())));
             long base = Math.max(ps.lastCheckIn(), last);
             if (base > 0) lines.add(a.getString(R.string.ongoing_next, when(base + PersistentStore.INTERVAL_MS)));
@@ -234,9 +251,35 @@ final class OngoingPanel {
                 ((CheckBox) a.findViewById(R.id.backup_charging)).setChecked(k.chargingOnly);
                 a.findViewById(R.id.backup_wifi).setEnabled(k.backup);
                 a.findViewById(R.id.backup_charging).setEnabled(k.backup);
+                ((CheckBox) a.findViewById(R.id.fallback_allow)).setChecked(k.fallback);
             } catch (Exception ignored) { /* consent unreadable: shown as error elsewhere */ }
         }
+        renderWake();
         label(R.id.activity).setText(history());
+    }
+
+    private void renderWake() {
+        CheckBox box = a.findViewById(R.id.wake_allow);
+        TextView status = label(R.id.wake_status);
+        List<String> ds = UnifiedPush.distributors(a);
+        boolean registered = !ps.wakeToken().isEmpty();
+        box.setChecked(registered);
+        box.setEnabled(registered || !ds.isEmpty());
+        if (registered) {
+            String name = appName(ps.wakeDistributor());
+            status.setText(ps.wakeEndpoint().isEmpty() ? a.getString(R.string.wake_pending, name) : a.getString(R.string.wake_on, name));
+        } else {
+            status.setText(ds.isEmpty() ? a.getString(R.string.wake_none) : "");
+        }
+        show(R.id.wake_status, status.getText().length() > 0);
+    }
+
+    private String appName(String pkg) {
+        try {
+            return a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) {
+            return pkg;
+        }
     }
 
     private PersonalStore.Record safe(PersonalStore.Record r) {
@@ -274,6 +317,9 @@ final class OngoingPanel {
             case "foreground_refused": return a.getString(R.string.h_foreground);
             case "backup": return a.getString(R.string.h_backup, e.detail);
             case "restored": return a.getString(R.string.h_restored);
+            case "woken": return a.getString(R.string.h_woken);
+            case "wake": return a.getString(R.string.h_wake, e.detail);
+            case "fallback": return a.getString(R.string.h_fallback, e.detail);
             default: return e.kind;
         }
     }
@@ -310,6 +356,7 @@ final class OngoingPanel {
             case "battery": return R.string.r_battery;
             case "background": return R.string.r_background;
             case "data_saver": return R.string.r_data_saver;
+            case "battery_saver": return R.string.r_battery_saver;
             default: return R.string.r_low_battery;
         }
     }

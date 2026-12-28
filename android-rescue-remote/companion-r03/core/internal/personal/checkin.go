@@ -11,6 +11,8 @@ package personal
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sort"
 	"time"
@@ -80,6 +82,7 @@ const (
 // Job is the phone's view of one recovery or backup request.
 type Job struct {
 	Kind     string   `json:"kind"`
+	Fallback bool     `json:"fallback,omitempty"`
 	Scopes   []string `json:"scopes,omitempty"`
 	Until    int64    `json:"until"`  // request expiry, unix ms
 	Status   string   `json:"status"` // pending | done | stopped | expired
@@ -96,6 +99,7 @@ type State struct {
 	LastPresence int64          `json:"last_presence"` // unix ms
 	LastState    string         `json:"last_state"`
 	LastContact  int64          `json:"last_contact"` // last successful mailbox exchange, unix ms
+	WakeSent     string         `json:"wake_sent,omitempty"` // hash of the registration last sent
 }
 
 // Input is one check-in.
@@ -111,6 +115,9 @@ type Input struct {
 	// notifications are hidden or folder access ended); the reason is
 	// reported to the computer as a restriction.
 	Blocked bool `json:"blocked"`
+	// Wake is the phone's UnifiedPush registration (R0.8); nil leaves the
+	// computer's copy unchanged, an empty endpoint clears it.
+	Wake *rendezvous.Wake `json:"wake,omitempty"`
 }
 
 // Actions.
@@ -130,6 +137,8 @@ type Result struct {
 	Kind           string   `json:"kind,omitempty"`
 	Scopes         []string `json:"scopes,omitempty"`
 	JobUntil       int64    `json:"job_until,omitempty"`
+	Fallback       bool     `json:"fallback,omitempty"`
+	Ignored        int      `json:"ignored,omitempty"` // requests older than the current consent
 	PostedPresence bool     `json:"posted_presence"`
 	Received       int      `json:"received"`
 	Rejected       int      `json:"rejected"`
@@ -208,11 +217,18 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 			if _, known := res.State.Jobs[m.Job]; known {
 				continue // re-posted or replayed request: never revives a job
 			}
+			// A request made before the current consent (for example
+			// before the owner turned ongoing recovery off and on again)
+			// never survives that revocation.
+			if in.Enrolment.Since > 0 && m.TS < in.Enrolment.Since*1000 {
+				res.Ignored++
+				continue
+			}
 			var r rendezvous.Request
 			if m.Decode(&r) != nil || r.Validate() != nil {
 				continue
 			}
-			res.State.Jobs[m.Job] = Job{Kind: r.Kind, Scopes: r.Scopes, Until: m.Exp, Status: JobPending, Received: now.UnixMilli()}
+			res.State.Jobs[m.Job] = Job{Kind: r.Kind, Scopes: r.Scopes, Fallback: r.Fallback, Until: m.Exp, Status: JobPending, Received: now.UnixMilli()}
 		case rendezvous.TDone:
 			if j, ok := res.State.Jobs[m.Job]; ok && j.Status == JobPending {
 				j.Status = JobDone
@@ -236,8 +252,16 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 	} else if in.Blocked {
 		presenceState = "restricted"
 	} else if id, j, ok := pick(res.State.Jobs, in, now); ok {
-		res.Action, res.Job, res.Kind, res.Scopes, res.JobUntil = ActServe, id, j.Kind, j.Scopes, j.Until
+		res.Action, res.Job, res.Kind, res.Scopes, res.JobUntil, res.Fallback = ActServe, id, j.Kind, j.Scopes, j.Until, j.Fallback
 		presenceState = "serving"
+	}
+	if in.Wake != nil {
+		h := sha256.Sum256([]byte(in.Wake.Endpoint + "|" + in.Wake.P256dh + "|" + in.Wake.Auth))
+		if hs := hex.EncodeToString(h[:8]); hs != res.State.WakeSent {
+			if err := ch.Send(ctx, rendezvous.TWake, "", in.Wake, 30*24*time.Hour); err == nil {
+				res.State.WakeSent = hs
+			}
+		}
 	}
 	every := time.Duration(in.PresenceEveryS) * time.Second
 	if every <= 0 {
@@ -301,6 +325,9 @@ func backupAllowed(in Input) bool {
 	}
 	if b.ChargingOnly && !in.Presence.Charging {
 		return false
+	}
+	if !in.Presence.Charging && in.Presence.Battery >= 0 && in.Presence.Battery < 30 {
+		return false // preventive copies never drain a low battery
 	}
 	return true
 }

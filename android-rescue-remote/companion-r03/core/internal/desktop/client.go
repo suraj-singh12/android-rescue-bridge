@@ -637,6 +637,10 @@ func safeScope(s string) error {
 	return nil
 }
 
+// Publish publishes a verified part file under root at want without ever
+// replacing an existing file (R0.8 fallback uses the same rule).
+func Publish(root *os.Root, part, want string) (string, error) { return promoteNoClobber(root, part, want) }
+
 // promoteNoClobber publishes the verified part file at want, or at
 // "name (n).ext" if want exists. os.Link fails with EEXIST rather than
 // replacing, so an existing file is never overwritten, even under races.

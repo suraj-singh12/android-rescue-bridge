@@ -22,13 +22,24 @@ public class PersistentService extends Service {
     private static final String TAG = "PersistentService";
     static final String ACTION_SERVE = "com.androidrescue.remote.companion.PERSISTENT_SERVE";
     public static final String ACTION_STOP = "com.androidrescue.remote.companion.PERSISTENT_STOP";
-    static final String EXTRA_JOB = "job", EXTRA_KIND = "kind", EXTRA_SCOPES = "scopes";
+    static final String EXTRA_JOB = "job", EXTRA_KIND = "kind", EXTRA_SCOPES = "scopes", EXTRA_FALLBACK = "fallback";
+    /** R0.8: check at once after an instant-wake delivery (visible while it runs). */
+    static final String ACTION_CHECK = "com.androidrescue.remote.companion.PERSISTENT_CHECK";
 
     /** Returns false when Android refuses a foreground start now. */
-    static boolean start(Context ctx, String job, String kind, List<String> scopes) {
+    static boolean start(Context ctx, String job, String kind, List<String> scopes, boolean fallback) {
         Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
-                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, kind)
+                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, kind).putExtra(EXTRA_FALLBACK, fallback)
                 .putStringArrayListExtra(EXTRA_SCOPES, new ArrayList<>(scopes));
+        return startFg(ctx, i);
+    }
+
+    /** Starts a visible check after a wake; false when Android refuses. */
+    static boolean check(Context ctx) {
+        return startFg(ctx, new Intent(ctx, PersistentService.class).setAction(ACTION_CHECK));
+    }
+
+    private static boolean startFg(Context ctx, Intent i) {
         try {
             ctx.startForegroundService(i);
             return true;
@@ -54,6 +65,25 @@ public class PersistentService extends Service {
             if (!PersistentServer.stopCurrent("stopped")) stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_CHECK.equals(action)) {
+            if (PersistentServer.current() != null) return START_NOT_STICKY;
+            Notifications.ensureChannels(this);
+            try {
+                startForeground(Notifications.ID_PERSISTENT, Notifications.buildChecking(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } catch (RuntimeException e) {
+                PersistentScheduler.wake(this);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            new Thread(() -> {
+                PersistentController.Outcome o = PersistentController.checkIn(getApplicationContext());
+                if (!"serve".equals(o.action) || o.hostInJob) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    stopSelf();
+                }
+            }, "arr-wake-check").start();
+            return START_NOT_STICKY;
+        }
         if (!ACTION_SERVE.equals(action) || PersistentServer.current() != null) {
             if (PersistentServer.current() == null) stopSelf();
             return START_NOT_STICKY;
@@ -69,7 +99,7 @@ public class PersistentService extends Service {
             return START_NOT_STICKY;
         }
         PersistentServer s = PersistentServer.create(this, intent.getStringExtra(EXTRA_JOB), intent.getStringExtra(EXTRA_KIND),
-                intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", () -> {
+                intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", intent.getBooleanExtra(EXTRA_FALLBACK, false), () -> {
                     stopForeground(STOP_FOREGROUND_REMOVE);
                     stopSelf();
                 });

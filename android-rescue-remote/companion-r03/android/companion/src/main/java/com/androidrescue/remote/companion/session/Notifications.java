@@ -78,9 +78,16 @@ public final class Notifications {
                 .setContentText(ctx.getString(R.string.notif_persistent_waiting)).build();
     }
 
+    /** R0.8: shown while a wake-triggered check-in runs. */
+    public static Notification buildChecking(Context ctx) {
+        return persistentBase(ctx).setContentTitle(ctx.getString(R.string.notif_checking_title))
+                .setContentText(ctx.getString(R.string.notif_checking_text)).build();
+    }
+
     /** R0.7 serving window: who may read, progress and Stop. */
     public static Notification buildPersistent(Context ctx, PersistentServer s) {
-        String text = ctx.getString(s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);
+        String text = ctx.getString(s.viaMailbox() ? R.string.notif_persistent_mailbox
+                : s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);
         if (s.bytes() > 0) text += " · " + ctx.getString(R.string.sent, Formatter.formatShortFileSize(ctx, s.bytes()));
         Notification.Builder b = persistentBase(ctx)
                 .setContentTitle(ctx.getString("backup".equals(s.kind()) ? R.string.notif_backup_title : R.string.notif_persistent_title))

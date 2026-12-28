@@ -47,8 +47,9 @@ func main() {
 	}
 	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	store := &remote.FileStore{Path: filepath.Join(*work, "devices.json")}
-	p := &r07sim.Phone{Name: "Pixel test phone", Scopes: scopes, Servers: []string{server}, Interval: *interval, Direct: loop, Logf: logf,
-		Presence: rendezvous.Presence{Battery: 64, Charging: true, Network: "wifi", Unmetered: true, CheckinS: int(interval.Seconds()), Folders: 2, Version: "0.7.0-sim"}}
+	p := &r07sim.Phone{Name: "Pixel test phone", Scopes: scopes, Servers: []string{server}, Interval: *interval, Direct: loop, Logf: logf, Fallback: true,
+		Presence: rendezvous.Presence{Battery: 64, Charging: true, Network: "wifi", Unmetered: true, CheckinS: int(interval.Seconds()), Folders: 2,
+			Version: "0.8.0-sim", Fast: true, Fallback: true}}
 	if err := store.Add(p.Enrol()); err != nil {
 		panic(err)
 	}
@@ -59,7 +60,7 @@ func main() {
 		}
 	}
 	go p.Run(ctx)
-	app := &deskapp.App{Store: store, Root: filepath.Join(*work, "Android Rescue R07"), Direct: loop, Logf: logf,
+	app := &deskapp.App{Store: store, Root: filepath.Join(*work, "Android Rescue R07"), Direct: loop, Logf: logf, NoPortMap: true,
 		Pair: func(ctx context.Context, invite, name string, onSAS func(string)) (remote.Device, error) {
 			onSAS("482 913")
 			time.Sleep(6 * time.Second)

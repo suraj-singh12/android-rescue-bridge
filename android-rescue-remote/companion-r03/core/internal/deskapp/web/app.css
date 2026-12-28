@@ -59,3 +59,4 @@ summary { cursor: pointer; color: var(--green); font-weight: 600; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .error { color: var(--danger); }
 .panel h2 { margin-top: 0; }
+.small-gap { margin-top: 10px; font-size: 14px; color: var(--muted); }

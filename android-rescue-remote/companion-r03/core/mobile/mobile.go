@@ -86,6 +86,10 @@ type config struct {
 	// IdleServeS ends a persistent serving window when no computer is
 	// connected for this long (default 300 s), saving battery.
 	IdleServeS int `json:"idle_serve_seconds"`
+	// R0.8: the owner allowed the slow mailbox fallback on this phone, and
+	// the budget already used (persisted by the app).
+	Fallback bool      `json:"fallback"`
+	FbBudget *personal.FbBudget `json:"fallback_budget"`
 	// Unknown keys (e.g. "demo", "relay_token") are ignored.
 }
 
@@ -227,6 +231,7 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 			}
 		}
 		s.listener.P2P.MaxCandidates = 12
+		s.listener.P2P.ActiveTCP = true // reach a Mac's passive ICE-TCP if UDP is blocked
 		s.listener.P2P.ConnectTimeout = 25 * time.Second
 		s.listener.SignalDial = func(ctx context.Context) (transport.Signaler, error) {
 			return transport.DialMailboxSignal(ctx, s.mbox, job)
@@ -294,10 +299,29 @@ func (s *Session) announce() {
 		}
 	}
 	announce()
-	// End at once when the computer reports the job complete.
+	// End at once when the computer reports the job complete; pass
+	// fallback requests to the fallback only if the owner allowed it.
+	var fb *personal.Fallback
+	if s.cfg.Fallback {
+		fb = &personal.Fallback{Agent: s.agent, Ch: s.mbox, Job: s.cfg.Job, Event: s.event}
+		if s.cfg.FbBudget != nil {
+			fb.Budget = *s.cfg.FbBudget
+		}
+		fb.Start(s.ctx)
+	}
 	go s.mbox.Subscribe(s.ctx, time.Now().Add(-5*time.Second).Unix(), func(m rendezvous.Message) {
-		if m.Job == s.cfg.Job && m.Type == rendezvous.TDone {
+		if m.Job != s.cfg.Job {
+			return
+		}
+		switch m.Type {
+		case rendezvous.TDone:
 			s.StopWithReason("done")
+		case rendezvous.TFbList, rendezvous.TFbGet:
+			if fb != nil {
+				fb.Offer(m)
+			} else {
+				_ = s.mbox.Send(s.ctx, rendezvous.TFbError, s.cfg.Job, rendezvous.FbError{Code: "fallback_off"}, time.Hour)
+			}
 		}
 	})
 	idle := time.Duration(s.cfg.IdleServeS) * time.Second
@@ -473,7 +497,7 @@ func (s *Session) ExpiresAtUnixMs() int64 { return s.agent.Invite().Expires.Unix
 func (s *Session) State() string { return string(s.agent.State()) }
 
 // Version identifies the core build.
-func Version() string { return "r07-core-0.7.0" }
+func Version() string { return "r08-core-0.8.0" }
 
 func (s *Session) onAgentEvent(kind string, f map[string]any) {
 	switch kind {

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
@@ -43,6 +44,10 @@ type App struct {
 	Logf   func(string, ...any)
 	// Pair overrides pairing (tests).
 	Pair func(ctx context.Context, invite, name string, onSAS func(string)) (remote.Device, error)
+	// NoPortMap disables router port mapping (R0.8 default on).
+	NoPortMap bool
+	// Mapper overrides the router client (simulations).
+	Mapper remote.PortMapper
 
 	token string
 	ctx   context.Context
@@ -51,6 +56,7 @@ type App struct {
 	jobs  map[string]*run
 	pair  pairState
 	set   settings
+	tombs *remote.Tombstones
 }
 
 type device struct {
@@ -112,6 +118,8 @@ func (a *App) Start(ctx context.Context, port int) (string, error) {
 		a.track(d)
 	}
 	a.loadJobs()
+	a.tombs = &remote.Tombstones{Path: filepath.Join(a.stateDir(), "tombstones.json")}
+	go a.tombs.Repost(ctx, 6*time.Hour, a.Logf)
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return "", err
@@ -200,7 +208,15 @@ func (a *App) startJob(r *run) {
 	r.cancel, r.running = cancel, true
 	r.choose = make(chan []desktop.Item, 1)
 	a.mu.Unlock()
-	runner := &remote.Runner{Tracker: d.tracker, Direct: a.Direct, Logf: a.Logf,
+	var mapper *remote.Mapper
+	if !a.NoPortMap {
+		var c remote.PortMapper = a.Mapper
+		if c == nil {
+			c = &portmap.Client{Logf: a.Logf}
+		}
+		mapper = &remote.Mapper{Client: c, Logf: a.Logf}
+	}
+	runner := &remote.Runner{Tracker: d.tracker, Direct: a.Direct, Logf: a.Logf, Mapper: mapper, TCP: !a.NoPortMap,
 		Choose: func(ctx context.Context, j *remote.Journal) ([]desktop.Item, error) {
 			select {
 			case items := <-r.choose:
@@ -235,6 +251,11 @@ func (a *App) startJob(r *run) {
 
 // NewJob creates and starts a recovery or backup job.
 func (a *App) NewJob(device, kind, filter string, items []desktop.Item) (*remote.Journal, error) {
+	return a.NewJobOpt(device, kind, filter, items, false)
+}
+
+// NewJobOpt also chooses whether the slow mailbox fallback may be used.
+func (a *App) NewJobOpt(device, kind, filter string, items []desktop.Item, fallback bool) (*remote.Journal, error) {
 	a.mu.Lock()
 	d := a.devs[device]
 	var limit int64
@@ -252,7 +273,7 @@ func (a *App) NewJob(device, kind, filter string, items []desktop.Item) (*remote
 		limit = 0
 	}
 	j, err := remote.NewJournal(remote.Spec{Device: device, Kind: kind, Filter: filter, Items: items,
-		Dest: filepath.Join(a.deviceDir(d.dev), sub), LimitBytes: limit})
+		Dest: filepath.Join(a.deviceDir(d.dev), sub), LimitBytes: limit, Fallback: fallback})
 	if err != nil {
 		return nil, err
 	}
@@ -375,10 +396,14 @@ type JobView struct {
 	Finished int64         `json:"finished,omitempty"`
 	Dest     string        `json:"dest"`
 	Windows  int           `json:"windows"`
+	Fallback bool          `json:"fallback"`
+	Mailbox  int           `json:"mailbox_files"` // files received through the fallback
+	Wakes    int           `json:"wakes"`
 }
 
 type deviceView struct {
 	remote.Status
+	Instant bool `json:"instant"`
 	Backup backupSetting `json:"backup"`
 	Source string        `json:"source"`
 	Folder string        `json:"folder"`
@@ -388,14 +413,17 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	var ds []deviceView
 	for id, d := range a.devs {
-		ds = append(ds, deviceView{Status: d.tracker.Status(), Backup: a.set.Backup[id], Source: d.dev.Source, Folder: a.deviceDir(d.dev)})
+		st := d.tracker.Status()
+		v := deviceView{Status: st, Instant: st.Wake != nil, Backup: a.set.Backup[id], Source: d.dev.Source, Folder: a.deviceDir(d.dev)}
+		v.Wake = nil // capability URL: never sent to the page
+		ds = append(ds, v)
 	}
 	var js []JobView
 	for _, rr := range a.jobs {
 		p, reason := rr.j.PhaseReason()
 		js = append(js, JobView{ID: rr.j.Spec.ID, Device: rr.device, Kind: rr.j.Spec.Kind, Filter: rr.j.Spec.Filter, Phase: p,
 			Reason: reason, Running: rr.running, Totals: rr.j.Totals(), Started: rr.j.Started, Finished: rr.j.Finished,
-			Dest: rr.j.Spec.Dest, Windows: rr.j.Windows})
+			Dest: rr.j.Spec.Dest, Windows: rr.j.Windows, Fallback: rr.j.Spec.Fallback, Mailbox: rr.j.ViaMailbox(), Wakes: rr.j.Wakes})
 	}
 	ps := a.pair
 	kind := a.Store.Kind()
@@ -475,6 +503,7 @@ func (a *App) createJob(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Device, Kind, Filter string
 		Items                []desktop.Item
+		Fallback             bool
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
 		fail(w, 400, "bad request")
@@ -483,7 +512,7 @@ func (a *App) createJob(w http.ResponseWriter, r *http.Request) {
 	if in.Kind == "" {
 		in.Kind = rendezvous.KindRecover
 	}
-	j, err := a.NewJob(in.Device, in.Kind, in.Filter, in.Items)
+	j, err := a.NewJobOpt(in.Device, in.Kind, in.Filter, in.Items, in.Fallback)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -597,7 +626,7 @@ func (a *App) forget(w http.ResponseWriter, r *http.Request) {
 	d.cancel()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	err := remote.Forget(ctx, a.Store, id)
+	err := remote.ForgetWith(ctx, a.Store, id, a.tombs)
 	if err != nil && !strings.Contains(err.Error(), "mailbox") {
 		writeJSON(w, map[string]string{"ok": "removed", "note": "Removed here. The phone could not be told; remove this computer on the phone too."})
 		return
@@ -644,6 +673,9 @@ func (a *App) stopCode(w http.ResponseWriter, r *http.Request) {
 	if err := rendezvous.PostStop(ctx, box, in.Code, time.Now()); err != nil {
 		fail(w, 400, "Could not send the stop: "+err.Error())
 		return
+	}
+	if n, err := remote.StopNotice([]string{in.Server}, in.Code, time.Now()); err == nil {
+		_ = a.tombs.Add(n) // keep reposting for 7 days while this app runs
 	}
 	writeJSON(w, map[string]string{"ok": "sent"})
 }

@@ -2,10 +2,12 @@ package transport
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
 	"time"
 
+	"github.com/pion/ice/v4"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 )
 
@@ -71,39 +73,55 @@ func (s *MailboxSignaler) Close() error {
 	return nil
 }
 
-// TrimOffer drops the lowest-priority candidates until the encoded offer
-// fits the mailbox. ICE lists candidates in gathering order; server
-// reflexive candidates are kept in preference to extra host addresses.
+// TrimOffer keeps the most useful candidates when an offer must fit the
+// mailbox: server or peer reflexive first, then global IPv6 host
+// addresses (reachable without NAT on most carriers), then other hosts.
+// Duplicates of the same address and port are removed.
 func TrimOffer(cands []string, max int) []string {
-	if len(cands) <= max {
-		return cands
+	rank := func(c string) int {
+		cd, err := ice.UnmarshalCandidate(c)
+		if err != nil {
+			return 9
+		}
+		switch cd.Type() {
+		case ice.CandidateTypeServerReflexive, ice.CandidateTypePeerReflexive:
+			return 0
+		case ice.CandidateTypeRelay:
+			return 4
+		}
+		ip := net.ParseIP(cd.Address())
+		switch {
+		case ip == nil:
+			return 8
+		case ip.To4() == nil && ip.IsGlobalUnicast() && !isULA(ip):
+			return 1
+		case ip.To4() != nil:
+			return 2
+		}
+		return 3
 	}
-	var srflx, host []string
-	for _, c := range cands {
-		if containsWord(c, "srflx") || containsWord(c, "prflx") {
-			srflx = append(srflx, c)
-		} else {
-			host = append(host, c)
+	seen := map[string]bool{}
+	var keep []string
+	for r := 0; r <= 9; r++ {
+		for _, c := range cands {
+			if rank(c) != r {
+				continue
+			}
+			key := c
+			if cd, err := ice.UnmarshalCandidate(c); err == nil {
+				key = cd.NetworkType().String() + cd.Address() + ":" + fmt.Sprint(cd.Port()) + cd.Type().String()
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if max > 0 && len(keep) >= max {
+				return keep
+			}
+			keep = append(keep, c)
 		}
 	}
-	out := append([]string{}, srflx...)
-	for _, c := range host {
-		if len(out) >= max {
-			break
-		}
-		out = append(out, c)
-	}
-	if len(out) > max {
-		out = out[:max]
-	}
-	return out
+	return keep
 }
 
-func containsWord(s, w string) bool {
-	for i := 0; i+len(w) <= len(s); i++ {
-		if s[i:i+len(w)] == w {
-			return true
-		}
-	}
-	return false
-}
+func isULA(ip net.IP) bool { return len(ip) == net.IPv6len && ip[0]&0xfe == 0xfc }

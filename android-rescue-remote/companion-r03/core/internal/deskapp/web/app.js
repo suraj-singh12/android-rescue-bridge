@@ -8,7 +8,7 @@ const STATES = {
 };
 const PHASES = {
   waiting: "Waiting for the phone", connecting: "Connecting directly", listing: "Reading folder list",
-  choosing: "Choose files", copying: "Copying and verifying", complete: "Complete", stopped: "Stopped on the phone",
+  choosing: "Choose files", copying: "Copying and verifying", fallback: "Slow mailbox copy", complete: "Complete", stopped: "Stopped on the phone",
   removed: "Phone removed this computer", paused: "Paused", cancelled: "Cancelled", failed: "Could not continue",
 };
 const FILTERS = { photos: "Photos", videos: "Videos", documents: "Documents", audio: "Audio", all: "Everything", selected: "Selected files", browse: "Browse" };
@@ -40,8 +40,8 @@ function renderDevices() {
     if (!card) {
       card = $("#device-t").content.firstElementChild.cloneNode(true);
       card.dataset.id = d.id;
-      $(".quick", card).onclick = () => newJob(d.id, $(".filter", card).value);
-      $(".browse", card).onclick = () => newJob(d.id, "browse");
+      $(".quick", card).onclick = () => newJob(d.id, $(".filter", card).value, $(".fb", card).checked);
+      $(".browse", card).onclick = () => newJob(d.id, "browse", $(".fb", card).checked);
       $(".forget", card).onclick = () => forget(d.id, d.name);
       const saveBackup = () => api(`/api/devices/${d.id}/backup`, {
         enabled: $(".bk-on", card).checked, every_hours: +$(".bk-every", card).value, limit_gb: +$(".bk-limit", card).value,
@@ -65,6 +65,9 @@ function renderDevices() {
       if (p.network) facts.push(p.network === "wifi" ? "Wi‑Fi" : p.network === "cellular" ? "Mobile data" : "Network");
       if (p.folders) facts.push(`${p.folders} authorised folder${p.folders > 1 ? "s" : ""}`);
       if (p.until) facts.push(`Permission until ${new Date(p.until).toLocaleDateString()}`);
+      if (d.instant) facts.push("Instant wake on");
+      else if (p.fast) facts.push("Fast checks while charging");
+      if (p.fallback) facts.push("Mailbox fallback allowed");
     }
     if (d.source === "r06-import") facts.push("Imported from R0.6");
     $(".facts", card).textContent = facts.join(" · ");
@@ -81,6 +84,7 @@ function jobText(j) {
   if (t.files) parts.push(`${t.done} of ${t.files - t.skipped} files · ${size(t.bytes_done)} of ${size(Math.max(0, t.bytes - t.bytes_skipped))}`);
   if (t.failed) parts.push(`${t.failed} failed`);
   if (t.skipped && j.kind === "backup") parts.push(`${t.skipped} unchanged`);
+  if (j.mailbox_files) parts.push(`${j.mailbox_files} through the mailbox`);
   return parts.join(" · ");
 }
 
@@ -111,7 +115,9 @@ async function renderJobs() {
     }
     const info = document.createElement("p");
     info.className = "reason";
-    info.textContent = [jobText(j), j.reason, j.phase === "waiting" ? "The request waits up to three days. Keep this Mac awake and online." : ""].filter(Boolean).join(" · ");
+    const hint = j.phase === "waiting" ? (j.wakes ? "The phone was woken. If it does not answer, the request waits up to three days." : "The request waits up to three days. Keep this Mac awake and online.")
+      : j.phase === "fallback" ? "About 16 MB every 3 hours within ntfy.sh's free limits. Larger files wait for a direct connection." : "";
+    info.textContent = [jobText(j), j.reason, hint].filter(Boolean).join(" · ");
     el.append(info);
     const dest = document.createElement("p");
     dest.className = "path";
@@ -164,8 +170,8 @@ async function act(id, a) {
   try { await api(`/api/jobs/${id}/${a}`, {}); } catch (e) { alert(e.message); }
   refresh();
 }
-async function newJob(device, filter) {
-  try { await api("/api/jobs", { device, kind: "recover", filter }); } catch (e) { alert(e.message); }
+async function newJob(device, filter, fallback) {
+  try { await api("/api/jobs", { device, kind: "recover", filter, fallback: !!fallback }); } catch (e) { alert(e.message); }
   refresh();
 }
 async function forget(id, name) {

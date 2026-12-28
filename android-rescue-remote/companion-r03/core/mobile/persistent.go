@@ -12,6 +12,7 @@ import (
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/personal"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/wakepush"
 )
 
 // checkInTimeout bounds one check-in, well inside a JobScheduler window.
@@ -95,4 +96,14 @@ func mustJSON(v any) string {
 		return `{"action":"none","error":"encode"}`
 	}
 	return string(b)
+}
+
+// NewWakeKeys returns {"p256dh":…,"auth":…} for a UnifiedPush registration
+// (R0.8). The phone never decrypts wake content, so no private key is kept.
+func NewWakeKeys() string {
+	p, a, err := wakepush.NewKeys()
+	if err != nil {
+		return "{}"
+	}
+	return mustJSON(map[string]string{"p256dh": p, "auth": a})
 }

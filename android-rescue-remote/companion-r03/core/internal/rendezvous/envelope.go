@@ -34,6 +34,14 @@ const (
 	TStopped  = "stopped"  // phone -> mac: the owner pressed Stop for a job
 	TForget   = "forget"   // mac -> phone: this computer removed the pairing
 	TRevoked  = "revoked"  // phone -> mac: the phone removed this computer
+	// R0.8 store-and-forward fallback through mailbox attachments.
+	TFbList    = "fb_list"    // mac -> phone: list the job's folders by mailbox
+	TFbListing = "fb_listing" // phone -> mac: encrypted listing attached
+	TFbGet     = "fb_get"     // mac -> phone: send these files from offsets
+	TFbChunk   = "fb_chunk"   // phone -> mac: one encrypted chunk attached
+	TFbError   = "fb_error"   // phone -> mac: one file cannot be sent
+	TFbPause   = "fb_pause"   // phone -> mac: budget or pacing reached
+	TWake      = "wake"       // phone -> mac: UnifiedPush endpoint for instant wake
 )
 
 var maxTTL = map[string]time.Duration{
@@ -46,6 +54,13 @@ var maxTTL = map[string]time.Duration{
 	TStopped:  7 * 24 * time.Hour,
 	TForget:   30 * 24 * time.Hour,
 	TRevoked:  30 * 24 * time.Hour,
+	TFbList:    time.Hour,
+	TFbListing: 3 * time.Hour,
+	TFbGet:     time.Hour,
+	TFbChunk:   3 * time.Hour, // ntfy.sh attachments expire after 3 h
+	TFbError:   3 * time.Hour,
+	TFbPause:   24 * time.Hour,
+	TWake:      30 * 24 * time.Hour,
 }
 
 // MaxWire is below ntfy's default 4,096-byte message limit; larger bodies
@@ -73,6 +88,8 @@ type Header struct {
 type Message struct {
 	Header
 	Topic string
+	// Attachment URL from the mailbox (untrusted; check the signed hash).
+	Attachment string
 }
 
 type inner struct {

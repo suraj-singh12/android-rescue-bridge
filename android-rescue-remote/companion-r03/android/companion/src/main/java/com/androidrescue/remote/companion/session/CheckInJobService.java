@@ -20,7 +20,7 @@ public class CheckInJobService extends JobService {
         Thread t = new Thread(() -> {
             PersistentController.Outcome o = PersistentController.checkIn(getApplicationContext());
             if (o.hostInJob) {
-                PersistentServer s = PersistentServer.create(getApplicationContext(), o.job, o.kind, o.scopes, "job",
+                PersistentServer s = PersistentServer.create(getApplicationContext(), o.job, o.kind, o.scopes, "job", o.fallback,
                         () -> jobFinished(params, false));
                 if (s != null) {
                     hosted = s;

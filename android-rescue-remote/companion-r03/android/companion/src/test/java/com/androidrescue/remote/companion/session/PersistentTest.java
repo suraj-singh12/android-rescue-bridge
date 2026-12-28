@@ -70,7 +70,7 @@ public class PersistentTest {
         return store.read();
     }
 
-    static PersistentStore enable(Context ctx) throws Exception {
+    public static PersistentStore enable(Context ctx) throws Exception {
         PersistentStore ps = new PersistentStore(ctx);
         PersistentStore.Consent c = new PersistentStore.Consent();
         c.servers.add("https://ntfy.sh");

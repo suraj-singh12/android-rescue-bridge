@@ -32,6 +32,8 @@ public final class PersistentController {
     public static final class Outcome {
         public String action = "none";
         public String job = "", kind = "", error = "";
+        /** R0.8: the request allows the mailbox fallback. */
+        public boolean fallback;
         public final ArrayList<String> scopes = new ArrayList<>();
         /** True when serving must be hosted by the caller (foreground start not allowed). */
         public boolean hostInJob;
@@ -68,6 +70,7 @@ public final class PersistentController {
         }
         PowerManager pm = ctx.getSystemService(PowerManager.class);
         if (pm != null && !pm.isIgnoringBatteryOptimizations(ctx.getPackageName())) c.restrictions.add("battery");
+        if (pm != null && pm.isPowerSaveMode()) c.restrictions.add("battery_saver");
         ActivityManager am = ctx.getSystemService(ActivityManager.class);
         if (am != null && am.isBackgroundRestricted()) c.restrictions.add("background");
         ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
@@ -96,15 +99,18 @@ public final class PersistentController {
         JSONObject presence = new JSONObject().put("battery", c.battery).put("charging", c.charging)
                 .put("network", c.network).put("unmetered", c.unmetered)
                 .put("checkin_s", PersistentStore.INTERVAL_MS / 1000).put("folders", r == null ? 0 : r.available.size())
-                .put("restrictions", new JSONArray(c.restrictions)).put("version", BuildConfig.VERSION_NAME);
-        return new JSONObject()
+                .put("restrictions", new JSONArray(c.restrictions)).put("version", BuildConfig.VERSION_NAME)
+                .put("fast", c.charging).put("wake", !ps.wakeEndpoint().isEmpty()).put("fallback", consent.fallback);
+        JSONObject in = new JSONObject()
                 .put("enrolment", new JSONObject(ps.enrolmentJson(r, consent)))
                 .put("state", new JSONObject(ps.stateJson()))
                 .put("presence", presence)
                 .put("presence_every_s", 3600)
                 .put("paused", ps.paused())
-                .put("blocked", c.blocked)
-                .toString();
+                .put("blocked", c.blocked);
+        JSONObject wake = ps.wakeJson();
+        if (wake != null) in.put("wake", wake);
+        return in.toString();
     }
 
     /** Runs one check-in. Never throws; problems are logged and returned. */
@@ -149,6 +155,7 @@ public final class PersistentController {
             out.error = res.optString("error");
             out.job = res.optString("job");
             out.kind = res.optString("kind");
+            out.fallback = res.optBoolean("fallback");
             JSONArray sc = res.optJSONArray("scopes");
             if (sc != null) for (int i = 0; i < sc.length(); i++) out.scopes.add(sc.getString(i));
             JSONObject st = res.optJSONObject("state");
@@ -156,6 +163,7 @@ public final class PersistentController {
         } catch (Exception e) {
             out.error = "core";
         }
+        if (c.charging) PersistentScheduler.fast(ctx);
         long now = System.currentTimeMillis();
         boolean contact = out.error.isEmpty() || out.error.equals("mailbox_post");
         String previous = ps.lastProblem();
@@ -174,7 +182,7 @@ public final class PersistentController {
                 break;
             case "serve":
                 ps.log("request", out.kind);
-                if (!PersistentService.start(ctx, out.job, out.kind, out.scopes)) out.hostInJob = true;
+                if (!PersistentService.start(ctx, out.job, out.kind, out.scopes, out.fallback)) out.hostInJob = true;
                 break;
             default:
                 break;
@@ -183,6 +191,7 @@ public final class PersistentController {
     }
 
     static void endOngoing(Context ctx, PersistentStore ps, String why) {
+        UnifiedPush.unregister(ctx, why);
         ps.disable(why);
         PersistentScheduler.cancel(ctx);
         PersistentService.stop(ctx, "revoked");

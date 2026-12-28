@@ -28,6 +28,8 @@ type Phone struct {
 	Direct   transport.DirectConfig
 	Presence rendezvous.Presence
 	Logf     func(string, ...any)
+	// Fallback: the simulated owner allowed the mailbox fallback (R0.8).
+	Fallback bool
 
 	mu      sync.Mutex
 	enrol   personal.Enrolment
@@ -129,11 +131,24 @@ func (p *Phone) serve(ctx context.Context, box rendezvous.Mailbox, job string) s
 	announce()
 	p.logf("sim phone: serving %s", job)
 	done := make(chan struct{}, 1)
+	var fb *personal.Fallback
+	if p.Fallback {
+		fb = &personal.Fallback{Agent: a, Ch: ch, Job: job}
+		fb.Start(lctx)
+	}
 	go ch.Subscribe(lctx, time.Now().Add(-5*time.Second).Unix(), func(m rendezvous.Message) {
-		if m.Job == job && m.Type == rendezvous.TDone {
+		if m.Job != job {
+			return
+		}
+		switch m.Type {
+		case rendezvous.TDone:
 			select {
 			case done <- struct{}{}:
 			default:
+			}
+		case rendezvous.TFbList, rendezvous.TFbGet:
+			if fb != nil {
+				fb.Offer(m)
 			}
 		}
 	})

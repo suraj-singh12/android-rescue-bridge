@@ -82,7 +82,11 @@ func Pair(ctx context.Context, text, name string, direct transport.DirectConfig,
 // Forget tells the phone, best effort, that this computer removed the
 // pairing, then deletes it from the store. Removal on the phone remains
 // the authoritative way to end access.
-func Forget(ctx context.Context, s Store, id string) error {
+func Forget(ctx context.Context, s Store, id string) error { return ForgetWith(ctx, s, id, nil) }
+
+// ForgetWith also keeps pre-sealed forget notices in ts for reposting, so a
+// phone offline for longer than the mailbox cache still receives one.
+func ForgetWith(ctx context.Context, s Store, id string, ts *Tombstones) error {
 	d, err := Find(s, id)
 	if err != nil {
 		return err
@@ -90,6 +94,11 @@ func Forget(ctx context.Context, s Store, id string) error {
 	var notice error
 	if box, err := rendezvous.OpenServers(d.Servers); err == nil {
 		notice = d.Channel(box).Send(ctx, rendezvous.TForget, "", nil, 30*24*time.Hour)
+	}
+	if ts != nil {
+		if ns, err := ForgetNotices(d, 30, time.Now()); err == nil {
+			_ = ts.Add(ns...)
+		}
 	}
 	if err := s.Remove(id); err != nil {
 		return err

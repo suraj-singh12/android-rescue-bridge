@@ -231,6 +231,15 @@ public class GalleryTest {
         a.findViewById(R.id.devices).performClick();
         capture(a, "29-ongoing-on", R.id.ongoing_pause, R.id.ongoing);
         capture(a, "30-ongoing-activity", R.id.ongoing_off, R.id.backup_group);
+        // R0.8: faster response and slow fallback, before and after opting in.
+        capture(a, "36-faster-off", R.id.fallback_allow, R.id.faster_group);
+        ps.setFallback(true);
+        ps.startWake("gallery-token", "io.heckel.ntfy", "{\"p256dh\":\"x\",\"auth\":\"y\"}");
+        ps.setWakeEndpoint("https://ntfy.sh/upGALLERY");
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "37-faster-on", R.id.fallback_allow, R.id.faster_group);
+        ps.stopWake("gallery");
+        ps.setFallback(false);
         org.robolectric.Shadows.shadowOf(app.getSystemService(android.os.PowerManager.class))
                 .setIgnoringBatteryOptimizations(app.getPackageName(), false);
         a.findViewById(R.id.devices).performClick();

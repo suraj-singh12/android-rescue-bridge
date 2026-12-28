@@ -50,7 +50,7 @@ public final class PersistentServer {
     private CoreSession session;
     private Poster poster;
     private volatile long bytes;
-    private volatile boolean connected, ended;
+    private volatile boolean connected, ended, viaMailbox;
     private long lastPost;
     private ConnectivityManager.NetworkCallback callback;
     private long until;
@@ -81,7 +81,8 @@ public final class PersistentServer {
     public String job() { return job; }
     public String kind() { return kind; }
     public long bytes() { return bytes; }
-    public boolean connected() { return connected; }
+    public boolean connected() { return connected || viaMailbox; }
+    public boolean viaMailbox() { return viaMailbox; }
     public long until() { return until; }
 
     /**
@@ -90,6 +91,12 @@ public final class PersistentServer {
      */
     public static PersistentServer create(Context ctx, String job, String kind, List<String> requested,
                                           String host, Runnable onEnd) {
+        return create(ctx, job, kind, requested, host, false, onEnd);
+    }
+
+    /** fallbackRequested: the computer's request allows the mailbox fallback. */
+    public static PersistentServer create(Context ctx, String job, String kind, List<String> requested,
+                                          String host, boolean fallbackRequested, Runnable onEnd) {
         PersistentStore ps = new PersistentStore(ctx);
         PersonalStore.Record r;
         PersistentStore.Consent c;
@@ -127,6 +134,9 @@ public final class PersistentServer {
                     .put("scopes", new JSONArray(names)).put("ttl_seconds", WINDOW_SECONDS)
                     .put("personal_window", r.window).put("mailbox", new JSONArray(c.servers))
                     .put("job", job).put("host", host).put("idle_serve_seconds", IDLE_SECONDS).put("p2p", true);
+            if (fallbackRequested && c.fallback) {
+                cfg.put("fallback", true).put("fallback_budget", new JSONObject(ps.fallbackBudget()));
+            }
             synchronized (LOCK) {
                 if (current != null) return null;
                 s.session = Core.get().newSession(cfg.toString(), new SafFileSource(ctx.getContentResolver(), trees), s.listener());
@@ -190,6 +200,17 @@ public final class PersistentServer {
             case "progress":
                 if (ev.bytesServed >= 0) bytes = ev.bytesServed;
                 post(false);
+                break;
+            case "fallback":
+                try {
+                    JSONObject b = new JSONObject(json).optJSONObject("budget");
+                    if (b != null) ps.setFallbackBudget(b.toString());
+                } catch (Exception ignored) { /* keep the previous budget */ }
+                if (!viaMailbox) {
+                    viaMailbox = true;
+                    ps.log("connected", "mailbox");
+                    post(true);
+                }
                 break;
             default:
                 break;

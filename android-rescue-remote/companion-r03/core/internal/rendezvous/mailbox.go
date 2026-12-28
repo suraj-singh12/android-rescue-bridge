@@ -2,6 +2,7 @@ package rendezvous
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,17 @@ type Raw struct {
 	Time  int64  // mailbox receive time, unix seconds
 	Topic string
 	Text  string
+	// Attachment is the URL of a file stored with the item (R0.8 fallback).
+	// It is untrusted; the signed message carries the expected hash.
+	Attachment     string
+	AttachmentSize int64
+}
+
+// FileBox is a mailbox that can also store small files with a message
+// (ntfy attachments). Files are AEAD-encrypted before upload.
+type FileBox interface {
+	PostFile(ctx context.Context, topic, text, name string, data []byte) error
+	Fetch(ctx context.Context, url string) ([]byte, error)
 }
 
 // Mailbox is a store-and-forward topic service. Implementations carry
@@ -165,11 +177,15 @@ func (n *Ntfy) post(ctx context.Context, topic, text string) error {
 }
 
 type ntfyEvent struct {
-	ID      string `json:"id"`
-	Time    int64  `json:"time"`
-	Event   string `json:"event"`
-	Topic   string `json:"topic"`
-	Message string `json:"message"`
+	ID         string `json:"id"`
+	Time       int64  `json:"time"`
+	Event      string `json:"event"`
+	Topic      string `json:"topic"`
+	Message    string `json:"message"`
+	Attachment *struct {
+		URL  string `json:"url"`
+		Size int64  `json:"size"`
+	} `json:"attachment,omitempty"`
 }
 
 func (n *Ntfy) url(topics []string, since int64, poll bool) string {
@@ -193,7 +209,11 @@ func readEvents(r io.Reader, deliver func(Raw)) error {
 		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Event != "message" || len(e.Message) > MaxWire {
 			continue
 		}
-		deliver(Raw{ID: e.ID, Time: e.Time, Topic: e.Topic, Text: e.Message})
+		r := Raw{ID: e.ID, Time: e.Time, Topic: e.Topic, Text: e.Message}
+		if e.Attachment != nil {
+			r.Attachment, r.AttachmentSize = e.Attachment.URL, e.Attachment.Size
+		}
+		deliver(r)
 	}
 	return sc.Err()
 }
@@ -247,6 +267,78 @@ func (n *Ntfy) Stream(ctx context.Context, topics []string, since int64, deliver
 	return err
 }
 
+// MaxFile is the largest file accepted for upload: below ntfy.sh's
+// published 2 MB attachment limit (docs/config.md, December 2026).
+const MaxFile = 1900 * 1024
+
+// PostFile uploads data as an attachment with text as the message
+// (PUT with X-Message), as documented for ntfy attachments.
+func (n *Ntfy) PostFile(ctx context.Context, topic, text, name string, data []byte) error {
+	if err := validTopics([]string{topic}); err != nil {
+		return err
+	}
+	if len(text) > MaxWire || len(data) > MaxFile {
+		return ErrTooLarge
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, n.Base+"/"+topic, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Message", text)
+	req.Header.Set("X-Filename", name)
+	req.Header.Set("X-Firebase", "no")
+	resp, err := n.do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.Body.Close()
+}
+
+// Fetch downloads an attachment, retrying transient failures three times.
+// Only URLs on this server are fetched.
+func (n *Ntfy) Fetch(ctx context.Context, u string) ([]byte, error) {
+	var err error
+	var b []byte
+	delay := 300 * time.Millisecond
+	for attempt := 0; attempt < 3; attempt++ {
+		if b, err = n.fetch(ctx, u); err == nil {
+			return b, nil
+		}
+		var se errServer
+		if ctx.Err() != nil || (!errors.As(err, &se) && !isNetErr(err)) {
+			return nil, err
+		}
+		sleepCtx(ctx, delay)
+		delay *= 3
+	}
+	return nil, err
+}
+
+func (n *Ntfy) fetch(ctx context.Context, u string) ([]byte, error) {
+	pu, err := url.Parse(u)
+	base, _ := url.Parse(n.Base)
+	if err != nil || pu.Scheme != base.Scheme || pu.Host != base.Host || !strings.HasPrefix(pu.Path, "/file/") {
+		return nil, errors.New("attachment URL is not on the mailbox server")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := n.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxFile+1))
+	if err == nil && len(b) > MaxFile {
+		err = ErrTooLarge
+	}
+	return b, err
+}
+
 // Memory is an in-process mailbox for tests and host simulations. It
 // models a cache with expiry and optional delivery faults.
 type Memory struct {
@@ -265,6 +357,9 @@ type Memory struct {
 	Posts int
 	// Delay holds each post before it becomes visible (operator latency).
 	Delay time.Duration
+	files map[string][]byte
+	// FileBytes counts uploaded attachment bytes.
+	FileBytes int64
 	Now   func() time.Time
 }
 
@@ -289,7 +384,31 @@ func (m *Memory) SetDown(v bool) { m.mu.Lock(); m.Down = v; m.mu.Unlock() }
 // PostCount returns accepted posts so far.
 func (m *Memory) PostCount() int { m.mu.Lock(); defer m.mu.Unlock(); return m.Posts }
 
-func (m *Memory) Post(ctx context.Context, topic, text string) error {
+func (m *Memory) Post(ctx context.Context, topic, text string) error { return m.post(ctx, topic, text, nil) }
+
+// PostFile stores data as an attachment of the message.
+func (m *Memory) PostFile(ctx context.Context, topic, text, _ string, data []byte) error {
+	if len(data) > MaxFile {
+		return ErrTooLarge
+	}
+	return m.post(ctx, topic, text, data)
+}
+
+// Fetch returns a stored attachment.
+func (m *Memory) Fetch(_ context.Context, u string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Down {
+		return nil, errDown
+	}
+	b, ok := m.files[u]
+	if !ok {
+		return nil, errors.New("attachment expired or unknown")
+	}
+	return append([]byte(nil), b...), nil
+}
+
+func (m *Memory) post(ctx context.Context, topic, text string, data []byte) error {
 	if len(text) > MaxWire {
 		return ErrTooLarge
 	}
@@ -316,6 +435,14 @@ func (m *Memory) Post(ctx context.Context, topic, text string) error {
 	}
 	m.seq++
 	r := Raw{ID: fmt.Sprintf("m%08d", m.seq), Time: m.now().Unix(), Topic: topic, Text: text}
+	if data != nil {
+		if m.files == nil {
+			m.files = map[string][]byte{}
+		}
+		r.Attachment, r.AttachmentSize = fmt.Sprintf("memory://att/%d", m.seq), int64(len(data))
+		m.files[r.Attachment] = append([]byte(nil), data...)
+		m.FileBytes += int64(len(data))
+	}
 	m.items = append(m.items, r)
 	for _, s := range m.subs {
 		if s.topics[topic] {
@@ -439,6 +566,37 @@ func (ms Multi) Post(ctx context.Context, topic, text string) error {
 		return nil
 	}
 	return errors.Join(errs...)
+}
+
+func (ms Multi) PostFile(ctx context.Context, topic, text, name string, data []byte) error {
+	var errs []error
+	for _, m := range ms {
+		if fb, ok := m.(FileBox); ok {
+			if err := fb.PostFile(ctx, topic, text, name, data); err == nil {
+				return nil // one copy is enough: files are large
+			} else {
+				errs = append(errs, err)
+			}
+		}
+	}
+	if len(errs) == 0 {
+		return errors.New("no mailbox server supports files")
+	}
+	return errors.Join(errs...)
+}
+
+func (ms Multi) Fetch(ctx context.Context, u string) ([]byte, error) {
+	var errs []error
+	for _, m := range ms {
+		if fb, ok := m.(FileBox); ok {
+			b, err := fb.Fetch(ctx, u)
+			if err == nil {
+				return b, nil
+			}
+			errs = append(errs, err)
+		}
+	}
+	return nil, errors.Join(errs...)
 }
 
 func (ms Multi) Poll(ctx context.Context, topics []string, since int64) ([]Raw, error) {

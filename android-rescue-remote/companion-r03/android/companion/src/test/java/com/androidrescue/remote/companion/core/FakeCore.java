@@ -46,6 +46,10 @@ public final class FakeCore implements CoreBridge {
 
     @Override public String notifyRemoved(String enrolmentJson, String kind) { notices.add(kind); return ""; }
 
+    @Override public String newWakeKeys() {
+        return "{\"p256dh\":\"BFAKEFAKEFAKE\",\"auth\":\"AUTHAUTHAUTHAUTHAUTHAA\"}";
+    }
+
     public static final class FakeSession implements CoreSession {
         public int startCalls;
         public int stopCalls;

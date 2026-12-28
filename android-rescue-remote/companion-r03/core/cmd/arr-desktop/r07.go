@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/deskapp"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
@@ -36,6 +37,8 @@ var (
 	phoneName    = flag.String("name", "My phone", "R0.7 pair: name for the phone")
 	waitFor      = flag.Duration("wait", 72*time.Hour, "R0.7 recover/backup: how long to wait for the phone")
 	importR06    = flag.Bool("import-r06", false, "R0.7: explicitly import the R0.6 Keychain pairing")
+	fallbackOK   = flag.Bool("fallback", false, "R0.8 recover: allow the slow encrypted mailbox fallback for small files")
+	noPortMap    = flag.Bool("no-portmap", false, "R0.8: do not ask the home router for a port mapping")
 )
 
 var r07Modes = map[string]bool{"app": true, "devices": true, "recover": true, "backup": true, "forget": true, "stop-code": true, "pair7": true}
@@ -112,7 +115,7 @@ func runR07(mode, helper, invitePath, out string) bool {
 	logf := func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) }
 	switch mode {
 	case "app":
-		app := &deskapp.App{Store: st, Root: dataRoot(), Direct: direct(), Logf: logf}
+		app := &deskapp.App{Store: st, Root: dataRoot(), Direct: direct(), Logf: logf, NoPortMap: *noPortMap || os.Getenv("ARR_REHEARSAL_LOOPBACK") == "1"}
 		url, err := app.Start(ctx, *appPort)
 		must(err)
 		fmt.Fprintln(os.Stderr, "Android Rescue · My Devices is running on this Mac only.")
@@ -150,7 +153,7 @@ func runR07(mode, helper, invitePath, out string) bool {
 		}
 		emit(map[string]any{"event": "devices", "devices": out})
 	case "forget":
-		err := remote.Forget(ctx, st, *deviceID)
+		err := remote.ForgetWith(ctx, st, *deviceID, &remote.Tombstones{Path: filepath.Join(dataRoot(), ".state", "tombstones.json")})
 		if err != nil && strings.Contains(err.Error(), "no paired phone") {
 			must(err)
 		}
@@ -175,12 +178,17 @@ func runR07(mode, helper, invitePath, out string) bool {
 			dest = filepath.Join(dataRoot(), d.Name+" "+d.ID[:4], map[string]string{"recover": "Recovered", "backup": "Backup"}[mode])
 		}
 		dest, _ = filepath.Abs(dest)
-		j, err := remote.NewJournal(remote.Spec{Device: d.ID, Kind: kind, Filter: *filter, Dest: dest})
+		j, err := remote.NewJournal(remote.Spec{Device: d.ID, Kind: kind, Filter: *filter, Dest: dest, Fallback: *fallbackOK && mode == "recover"})
 		must(err)
 		wctx, wcancel := context.WithTimeout(ctx, *waitFor)
 		defer wcancel()
 		last := ""
-		r := &remote.Runner{Tracker: t, Direct: direct(), Logf: logf, OnUpdate: func(j *remote.Journal) {
+		var mapper *remote.Mapper
+		rehearsal := os.Getenv("ARR_REHEARSAL_LOOPBACK") == "1"
+		if !*noPortMap && !rehearsal {
+			mapper = &remote.Mapper{Client: &portmap.Client{Logf: logf}, Logf: logf}
+		}
+		r := &remote.Runner{Tracker: t, Direct: direct(), Logf: logf, Mapper: mapper, TCP: !*noPortMap && !rehearsal, OnUpdate: func(j *remote.Journal) {
 			p, reason := j.PhaseReason()
 			tot := j.Totals()
 			line := fmt.Sprintf("%s %s %d/%d", p, reason, tot.Done, tot.Files-tot.Skipped)
@@ -193,7 +201,8 @@ func runR07(mode, helper, invitePath, out string) bool {
 		err = r.Run(wctx, j)
 		p, reason := j.PhaseReason()
 		emit(map[string]any{"event": "result", "ok": err == nil && p == remote.PhaseComplete, "stage": p, "reason": reason,
-			"totals": j.Totals(), "windows": j.Windows, "connects": j.Connects, "paths": j.Paths, "job": j.Spec.ID})
+			"totals": j.Totals(), "windows": j.Windows, "connects": j.Connects, "paths": j.Paths, "job": j.Spec.ID,
+			"mailbox_files": j.ViaMailbox(), "wakes": j.Wakes, "portmaps": mapper.Granted(), "last_error": j.LastError})
 		if err != nil || p != remote.PhaseComplete {
 			os.Exit(2)
 		}

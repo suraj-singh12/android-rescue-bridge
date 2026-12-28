@@ -36,6 +36,8 @@ public final class GomobileCoreBridge implements CoreBridge {
 
     @Override public String notifyRemoved(String enrolmentJson, String kind) { return Mobile.notifyRemoved(enrolmentJson, kind); }
 
+    @Override public String newWakeKeys() { return Mobile.newWakeKeys(); }
+
     static final class FsAdapter implements FileSource {
         private final CoreFileSource fs;
 

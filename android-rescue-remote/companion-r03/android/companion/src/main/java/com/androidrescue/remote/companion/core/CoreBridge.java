@@ -26,4 +26,7 @@ public interface CoreBridge {
 
     /** Best-effort notice to the trusted computer: kind "removed" or "off". Background thread only. */
     String notifyRemoved(String enrolmentJson, String kind);
+
+    /** R0.8: {"p256dh","auth"} for a UnifiedPush registration (no private key kept). */
+    String newWakeKeys();
 }

@@ -66,10 +66,13 @@ public final class PersistentStore {
         public JSONObject stop;
         public long since, until;
         public boolean backup, wifiOnly = true, chargingOnly = true;
+        /** R0.8: slow encrypted mailbox fallback for small files (owner opt-in). */
+        public boolean fallback;
 
         JSONObject toJson() throws Exception {
             JSONObject o = new JSONObject().put("servers", new JSONArray(servers)).put("since", since).put("until", until)
-                    .put("backup", new JSONObject().put("enabled", backup).put("wifi_only", wifiOnly).put("charging_only", chargingOnly));
+                    .put("backup", new JSONObject().put("enabled", backup).put("wifi_only", wifiOnly).put("charging_only", chargingOnly))
+                    .put("fallback", fallback);
             if (stop != null) o.put("stop", stop);
             return o;
         }
@@ -81,6 +84,7 @@ public final class PersistentStore {
             c.stop = o.optJSONObject("stop");
             c.since = o.getLong("since");
             c.until = o.optLong("until");
+            c.fallback = o.optBoolean("fallback");
             JSONObject b = o.optJSONObject("backup");
             if (b != null) {
                 c.backup = b.optBoolean("enabled");
@@ -130,9 +134,65 @@ public final class PersistentStore {
         log("backup", enabled ? "on" : "off");
     }
 
+    /** R0.8: allows or forbids the mailbox fallback inside the existing consent. */
+    public void setFallback(boolean allow) throws Exception {
+        Consent c = consent();
+        c.fallback = allow;
+        write((SecretKey) keys().getKey(ALIAS, null), c);
+        log("fallback", allow ? "on" : "off");
+    }
+
+    // ---- R0.8 instant wake (UnifiedPush) ------------------------------------
+    // The token, endpoint and keys are not secret from Android (they are
+    // delivery capabilities, not credentials for reading files); they stay in
+    // app-private preferences excluded from backup.
+
+    public String wakeToken() { return prefs().getString("wake_token", ""); }
+    public String wakeDistributor() { return prefs().getString("wake_distributor", ""); }
+    public String wakeEndpoint() { return prefs().getString("wake_endpoint", ""); }
+
+    public void startWake(String token, String distributor, String keysJson) {
+        prefs().edit().putString("wake_token", token).putString("wake_distributor", distributor)
+                .putString("wake_keys", keysJson).remove("wake_endpoint").commit();
+        log("wake", "requested");
+    }
+
+    public void setWakeEndpoint(String endpoint) {
+        prefs().edit().putString("wake_endpoint", endpoint).commit();
+        log("wake", "on");
+    }
+
+    public void stopWake(String why) {
+        boolean had = !wakeToken().isEmpty();
+        prefs().edit().remove("wake_token").remove("wake_distributor").remove("wake_keys").remove("wake_endpoint")
+                .putBoolean("wake_clear_pending", had).commit();
+        if (had) log("wake", why);
+    }
+
+    /** The registration to send to the computer, or null when unchanged/none. */
+    public JSONObject wakeJson() {
+        try {
+            if (!wakeEndpoint().isEmpty()) {
+                JSONObject k = new JSONObject(prefs().getString("wake_keys", "{}"));
+                return new JSONObject().put("endpoint", wakeEndpoint()).put("p256dh", k.optString("p256dh")).put("auth", k.optString("auth"));
+            }
+            if (prefs().getBoolean("wake_clear_pending", false)) return new JSONObject().put("endpoint", "");
+        } catch (Exception ignored) { /* no wake */ }
+        return null;
+    }
+
+    public long lastWake() { return prefs().getLong("last_wake", 0); }
+
+    void woke(long now) { prefs().edit().putLong("last_wake", now).apply(); }
+
+    public String fallbackBudget() { return prefs().getString("fb_budget", "{}"); }
+
+    void setFallbackBudget(String json) { prefs().edit().putString("fb_budget", json).apply(); }
+
     /** Ends ongoing recovery. History stays until the computer is removed. */
     public void disable(String why) {
-        prefs().edit().remove("consent").remove("state").remove("paused_until").remove("serving").commit();
+        prefs().edit().remove("consent").remove("state").remove("paused_until").remove("serving")
+                .remove("wake_token").remove("wake_endpoint").remove("wake_keys").remove("wake_distributor").commit();
         try { keys().deleteEntry(ALIAS); } catch (Exception ignored) { /* nothing stored */ }
         log("disabled", why);
     }
