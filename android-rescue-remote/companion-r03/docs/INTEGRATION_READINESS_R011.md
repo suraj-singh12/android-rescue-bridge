@@ -16,7 +16,7 @@ Each branch strictly contains the previous one; all target `experimental/rescue-
 | [#87](https://github.com/suraj-singh12/android-rescue-bridge/pull/87) | `feature/r08-internet-reliability` | `df84794f` | 6 | R0.8 internet reliability |
 | [#88](https://github.com/suraj-singh12/android-rescue-bridge/pull/88) | `feature/r09-recovery-engines` | `d6d08d2a` | 3 | R0.9 saved copies |
 | [#89](https://github.com/suraj-singh12/android-rescue-bridge/pull/89) | `feature/r010-unified-recovery` | `0154aebf` | 3 | R0.10 live recovery and file management |
-| R0.11 draft (this branch) | `feature/r011-storage-integration` | see the PR | 3 | Storage access, whole folders, readiness |
+| [#90](https://github.com/suraj-singh12/android-rescue-bridge/pull/90) | `feature/r011-storage-integration` | see the PR | 3 | Storage access, whole folders, readiness |
 
 **Isolation:** across the whole stack, no file under `android-rescue-local/` changes and nothing in the ADB bridge (`android-rescue-remote/` outside `companion-r03/`) changes except `android-rescue-remote/README.md` (#85, a pointer). Shared repository files touched: root `AGENTS.md` and `docs/SOP.md` (#84, #85: reading order and evidence rules), `docs/HANDOFF.md`, `docs/PROJECT_STATE.md`, `docs/programme/PROGRAMME_TRACKER.md` and `user-docs/` (records, every milestone).
 
