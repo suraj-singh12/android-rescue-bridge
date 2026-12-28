@@ -1,5 +1,12 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.11 workflow map
+
+- Storage the Mac can reach when you allow it: **Folders I choose** (default) or **All shared storage** (your choice + Android's All files access); unattended recovery always uses chosen folders only
+- Approval on the phone: Where (folders | all shared storage) · view only or changes · 15/30/60 min · Stop, end time, turning off All files access or removing the computer ends it
+- Whole folders: download (structure, empty folders, verified) · upload (picker or drag and drop) · copy and move on the phone · keep both, skip or replace · pause, resume, retry · Put back from the trash
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R011.md): `quick` (10–15 min) → extended phases · [Integration readiness](../android-rescue-remote/companion-r03/docs/INTEGRATION_READINESS_R011.md) · [Mind map](../android-rescue-remote/companion-r03/preserved-evidence-r011/MINDMAP.md)
+
 ## Companion R0.10 workflow map
 
 - One app on each side: Companion on the phone (updates R0.9 in place) and My Devices on the Mac

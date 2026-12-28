@@ -1,0 +1,15 @@
+test	result	seconds
+TestR011SharedStorageKeepsAndroidBoundaries	PASS	0.01
+TestR011BroadViewOnly	PASS	0.00
+TestR011ListPagingCoversHugeFolders	PASS	0.59
+TestR011CopyMoveReplaceIsExplicitAndRecoverable	PASS	0.05
+TestR011NoSilentLossOnMoves	PASS	0.00
+TestR011RestoreFromTrash	PASS	0.05
+TestR011ReplaceNeverLosesTheOldFileOnAFullPhone	PASS	0.05
+TestScopeConfinementAndReadOnly	PASS	0.05
+TestR011FolderOperations	PASS	16.49
+TestR011FolderPartialAndControls	PASS	1.59
+TestR011ReadOnlySessionRefusesFolderChanges	PASS	1.16
+TestBroadSessionValidation	PASS	0.00
+TestFreeNameKeepsExtensionsAndFolderNames	PASS	0.00
+TestTrashFoldersInTheSameSecondStayDated	PASS	0.00

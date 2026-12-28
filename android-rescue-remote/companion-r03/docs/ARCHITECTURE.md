@@ -1,5 +1,23 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.11 · storage access and whole-folder operations (debug only)
+
+```text
+Phone (Companion .r09 v11)                                   Mac (deskapp)
+ My Devices: Folders I choose (default) | All shared storage (consent + Android's All files access)
+ manage request → ask → ManageActivity: Where (folders | all) · view only | changes · 15–60 min
+   folders → NewManageSession (SAF, R0.10)                    live page → groups of per-file items:
+   all     → NewBroadSession → phone.SharedSource              download-tree · upload-plan + upload?tid · tree (copy | move)
+             volumes from StorageManager, os.Root per volume   pause · resume · cancel · retry · receipts
+             Android/data, Android/obb … hidden and refused    Done only when every file arrived and every folder listed
+             All files access checked every 2 s                HelloOK.Caps: list_offset · replace_copy · restore
+```
+
+- **Storage choice** (`session/StorageAccess`, D-81–D-82): a mode and a consent time in `arr.r011.storage`; `available()` needs mode `all`, consent and Android's grant. `PersistentServer.createManage(…, all, changes, …)` builds a broad window only then, at most 61 minutes; `create()` (unattended) never does. The `restricted` build type (`src/restricted/AndroidManifest.xml`, `BuildConfig.ALL_FILES=false`) is the same app without the permission; `ManifestSyncTest` keeps the two manifests identical otherwise.
+- **Phone protocol** (D-85–D-87): listings are name-sorted and paged by `Request.Offset`; copy and move honour `Replace` (land-then-swap); op `restore` reads `.arr-origin.json` in the dated trash folder; one handler per upload id; folders are not moved across scopes in one step.
+- **Mac** (`internal/deskapp/tree.go`): planners walk phone folders with `ListAll` (one listing at a time on the session connection), create folders with checked `mkdir`, queue per-file downloads, uploads, copies or moves into the existing transfer worker, and settle each group; bounds 200,000 files, 50,000 folders, 64 levels. `web/live.js` adds folder selection, conflict choices, folder upload (picker and drag and drop) and group controls.
+- **Kit** (`acceptance/r011`): `quick` and extended phases; `folders.py` drives the page API against the simulator or the real phone.
+
 ## R0.10 · live recovery and owner-approved file management (debug only)
 
 ```text

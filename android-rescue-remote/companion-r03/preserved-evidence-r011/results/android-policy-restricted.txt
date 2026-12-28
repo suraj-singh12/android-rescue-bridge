@@ -1,0 +1,4 @@
+variant: restricted
+merged manifest: <repo>/android-rescue-remote/companion-r03/android/companion/build/intermediates/merged_manifest/restricted/processRestrictedMainManifest/AndroidManifest.xml
+permissions: android.permission.ACCESS_NETWORK_STATE, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_DATA_SYNC, android.permission.INTERNET, android.permission.POST_NOTIFICATIONS, android.permission.RECEIVE_BOOT_COMPLETED
+RESULT: PASS

@@ -1,5 +1,16 @@
 # Roadmap after the R0.4 security review
 
+## R0.11 priority order · 28 December 2026
+
+1. Owner runs `bash accept-r011.sh quick` (10–15 minutes), then the extended phases (`storage-all`, `revoke`, `interrupted`, `decline`, `background`, `reboot`, `independent`, `saved`). Gate: as in the [guide](PHYSICAL_ACCEPTANCE_R011.md).
+2. Integration review of the stack #84–R0.11 into `experimental/rescue-remote` ([readiness](INTEGRATION_READINESS_R011.md)); bottom-up merges with merge commits.
+3. R11-1: persist unfinished folder operations across Mac app restarts.
+4. R11-2: real SD cards and document providers; clean up stale upload parts.
+5. R11-3: an independent security review before any wider distribution; decide Play eligibility (All files access declaration) or keep the restricted variant for distribution.
+6. R10-1 to R10-4 (R10-3 done), R9 and R8 items carry forward. G2–G4 stay closed.
+
+Done in R0.11: all shared storage with consent and per-session approval, restricted variant, whole-folder download, upload, copy and move with conflict choices and controls, put back from the trash, capability negotiation, Syncthing reassessment, integration-readiness report.
+
 ## R0.10 priority order · 28 December 2026
 
 1. Owner runs `bash accept-r010.sh smoke` (about 15 minutes: update in place, live recovery, file management), then `manage-stop` and `decline`. Gate: live recovery with the phone untouched and every file verified; no change before Allow; Decline changes nothing; Stop ends an upload at once; uploads on the phone match; trash holds deleted and replaced files.

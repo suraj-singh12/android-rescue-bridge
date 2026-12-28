@@ -1,0 +1,45 @@
+== companion-debug.apk
+package: name='com.androidrescue.remote.companion.r09' versionCode='11' versionName='0.11.0-proto-debug'
+minSdkVersion:'31'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -c -P 16 4: OK
+size_bytes 24404551
+sha256 d72fc2640b6cb9437586d13a51652e5171dcc8996abab5d4ec536d215e7e011e
+native lib/arm64-v8a/libgojni.so 11575792 Stored
+native lib/x86_64/libgojni.so 12508880 Stored
+== companion-restricted.apk
+package: name='com.androidrescue.remote.companion.r09' versionCode='11' versionName='0.11.0-proto-restricted'
+minSdkVersion:'31'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -c -P 16 4: OK
+size_bytes 24404531
+sha256 a492564960029a2200bb2a5254a616e1bd36b3fadec4382fcdc350ea77c0c2a8
+native lib/arm64-v8a/libgojni.so 11575792 Stored
+native lib/x86_64/libgojni.so 12508880 Stored
+== R0.10 reference
+r010_apk_size_bytes 24311187 (preserved-evidence-r010/results/apk-verification.txt)

@@ -1,4 +1,12 @@
-# Rescue Companion · R0.10 owner evaluation
+# Rescue Companion · R0.11 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R011.md) · [What was tested](preserved-evidence-r011/QUALIFICATION.md) · [Security](preserved-evidence-r011/SECURITY.md) · [Integration readiness](docs/INTEGRATION_READINESS_R011.md) · [Syncthing decision](preserved-evidence-r011/SYNCTHING_INTEGRATION.md) · [Gallery](preserved-evidence-r011/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
+
+R0.11 completes file management. The Mac now downloads, uploads, copies and moves whole folders, keeping their structure and empty folders, with pause, resume, retry, overall progress and verified receipts; taken names are kept, skipped or (on request) replaced with the old file in the trash, and **Put back** restores deleted items. The owner can also let the Mac reach **all shared storage** (photos, videos, downloads, documents, recordings, the SD card) without choosing each folder: only after choosing it in My Devices, turning on Android's All files access, and approving each session on the phone. `Android/data`, `Android/obb` and other apps' private data stay out of reach. Unattended recovery still uses only the folders chosen in Android's picker. A restricted build without All files access is included. Syncthing stays optional and separate. Updates R0.10 in place. Debug evaluation only, qualified on a host. R0.10 material below is historical.
+
+> **R0.10** · [Previous owner evaluation](preserved-evidence-r010/README.md) · [R0.10 guide](docs/PHYSICAL_ACCEPTANCE_R010.md)
+
+## Rescue Companion · R0.10 owner evaluation (historical)
 
 [Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R010.md) · [What was tested](preserved-evidence-r010/QUALIFICATION.md) · [Security](preserved-evidence-r010/SECURITY.md) · [Syncthing embedding](preserved-evidence-r010/SYNCTHING_EMBEDDING.md) · [Gallery](preserved-evidence-r010/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
 
