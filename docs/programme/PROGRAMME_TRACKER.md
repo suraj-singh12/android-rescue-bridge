@@ -4,6 +4,18 @@
 
 ## Live milestones
 
+### 28 December 2026 · R0.8 internet reliability and faster availability, host-qualified, owner acceptance open
+
+Implementation `6b876ed8`, `98946a87` and review fixes `e30c8b2f` on `feature/r08-internet-reliability`, stacked on [draft PR #86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86) at `6d429ebd`, which is stacked on #85 and #84. Target `experimental/rescue-remote`. Draft PR: DRAFT_PR_R08. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+
+Diagnosed the R0.7 failures from ICE statistics (destination-dependent IPv4 mappings; no UDP). Added dual-stack ICE with IPv6 ranking, Mac-only router port mapping (PCP, NAT-PMP, UPnP) with ICE-TCP, and an opt-in encrypted small-file fallback through ntfy attachments that needs the phone owner's consent. Faster availability: about 5-minute checks while charging and optional UnifiedPush instant wake through the free ntfy app (Firebase rejected: account). Resilience: stale requests ignored after re-consent, forget and stop notices outlive the cache (R7-1), low-battery rule, 429 and 5xx retries. Upgrades R0.7 in place (same package and key). ₹0. Simulation only: exact R0.7 cells 4/8 IPv4-only (unchanged), 7/8 with IPv6, symmetric phones connect with Mac port mapping, UDP-blocked phone over TCP on loopback, fallback recovers small files in 4/4 failing cells and through the real ntfy server. Resilience 7/7. Go 77 pass, race clean, 68 Android checks, lint 0, both policies, kit rehearsal 9/9. No emulator, phone, Mac, router, IPv6 or independent-internet result.
+
+[Evidence](../../android-rescue-remote/companion-r03/preserved-evidence-r08/README.md) · [Qualification](../../android-rescue-remote/companion-r03/preserved-evidence-r08/QUALIFICATION.md) · [Connectivity](../../android-rescue-remote/companion-r03/preserved-evidence-r08/CONNECTIVITY.md) · [Security](../../android-rescue-remote/companion-r03/preserved-evidence-r08/SECURITY.md) · [Owner guide](../../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R08.md)
+
+Risks: double symmetric NAT, or UDP blocking without IPv6 or a mapped TCP port, still has no direct path; only small files arrive by the slow fallback. A phone and Mac behind one public IP share ntfy.sh's rate budget. A leaked wake endpoint allows wake spam (one check-in per 30 s). R0.7 risks carry forward.
+
+**Next gate · owner.** From the delivered kit run `bash accept-r08.sh smoke`, then `independent` in both directions, `wake`, `reboot`, `unavailable` and one `extended` run; `fallback` only where `independent` failed. Accept when: no phone touch after consent, notification with Stop seen, Stop ends the copy, restart plus one unlock resumes, instant wake starts a copy within about a minute, and each network outcome is recorded. **Engineering:** R8-1 field measurements of carriers and routers; R8-2 NAT64; R8-3 second mailbox operator. G2–G4 stay closed.
+
 ### 27 December 2026 · R0.7 ongoing recovery, host-qualified, owner acceptance open
 
 Implementation `40595158` on `feature/r07-persistent-recovery`, stacked on [draft PR #85](https://github.com/suraj-singh12/android-rescue-bridge/pull/85) at `45e015c9`, which is stacked on [PR #84](https://github.com/suraj-singh12/android-rescue-bridge/pull/84). Target `experimental/rescue-remote`. Draft PR: [#86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
@@ -135,4 +147,5 @@ Separate from Local and not integrated with it. The record and next safe action 
 | R0.4 | Independent security review: 13 defects fixed, 1 procedure correction, 5 open or accepted items. Go 1.26.12. One-script physical acceptance. | branch `experimental/rescue-remote`, local commit on `06f1faa`; physical acceptance (G1) **pending**; relay deployment disabled (G2 open) |
 | R0.6 | 2026-12-27 · Direct assisted rescue and owner-started My Devices windows. | Host-qualified; physical acceptance pending. |
 | R0.7 | 2026-12-27 · Ongoing personal recovery through a sealed public mailbox. | Host-qualified; physical, Mac and independent-internet acceptance pending. |
+| R0.8 | 2026-12-28 · IPv6, Mac port mapping, ICE-TCP, opt-in small-file fallback, fast checks while charging, optional instant wake. | Host-qualified; physical, Mac, router and independent-internet acceptance pending. |
 | R0.5 | 2026-12-26 · [Companion owner experience](../../android-rescue-remote/companion-r03/docs/HANDOFF_R05.md), based on experimental `2bb79e04`. | UI implemented and host tested. See linked handoff for relay reruns. Visual and G1 physical acceptance pending with owner. Relay deployment disabled. |

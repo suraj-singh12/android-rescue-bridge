@@ -1,5 +1,14 @@
 # Android Rescue Bridge · architecture
 
+## Companion R0.8 architecture map
+
+- Mac asks → optional instant wake (encrypted, no instruction) through the phone's ntfy app → phone checks in now; otherwise about 5 minutes while charging or 15 minutes on battery
+- Connection → tries every path at once: IPv6, a mapped port on the Mac's router, IPv4 hole punching, TCP → pinned QUIC on whichever works
+- None works and both sides allowed it → small files as encrypted pieces through ntfy.sh, about 16 MB every 3 hours; large files wait
+- Mailbox sees addresses, times and sizes. It holds encrypted pieces only for the fallback and cannot read them.
+
+[Connectivity](../android-rescue-remote/companion-r03/preserved-evidence-r08/CONNECTIVITY.md) · [Technical details](../android-rescue-remote/companion-r03/docs/ARCHITECTURE.md)
+
 ## Companion R0.7 architecture map
 
 - Phone → persisted check-in about every 15 minutes → sealed public mailbox (ntfy.sh) → request from the paired Mac?

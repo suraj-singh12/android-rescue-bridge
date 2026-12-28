@@ -1,5 +1,17 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.8 workflow map
+
+- My Devices on the phone (R0.7 pairing and consent are kept)
+  - Optional → Faster response → Instant wake (needs the free ntfy app)
+  - Optional → Slow fallback for small files → Allow slow fallback
+  - While charging → checks about every 5 minutes, nothing to do
+- My Devices on the Mac (`Rescue-R08.command` → Open My Devices)
+  - Quick Rescue or Browse → instant wake if on → direct copy over IPv6, a mapped router port, IPv4 or TCP
+  - No direct path and fallback ticked on both sides → small files slowly through the encrypted mailbox
+  - Forget this phone → notice reposted for 30 days
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R08.md) → smoke → independent → wake → fallback if needed → restart → unavailable → extended → export
+
 ## Companion R0.7 workflow map
 
 - My Devices on the phone

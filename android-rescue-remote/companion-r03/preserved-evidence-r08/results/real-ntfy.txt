@@ -1,0 +1,26 @@
+    rendezvous_test.go:353: stream delivery 15.724959ms
+--- PASS: TestRealNtfy (0.32s)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous	0.321s
+## group 1: three recoveries
+    r07_test.go:491: real ntfy trial 1 ok=true connect=136ms total=214ms
+    r07_test.go:491: real ntfy trial 2 ok=true connect=135ms total=206ms
+    r07_test.go:491: real ntfy trial 3 ok=true connect=133ms total=211ms
+--- PASS: TestR07RealNtfyServer (0.72s)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/e2e	0.724s
+Ratelimit: "requests";r=26;t=5
+Ratelimit: "messages";r=234;t=56138
+server 5xx: 2
+## group 2: 24 idle check-ins
+    r07_test.go:557: idle check-ins=24 mean=1.038001ms http_requests=25 up≈8351B down=17592B presence_posts=1 per_day_messages≈4
+--- PASS: TestR07CheckInCost (0.03s)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/e2e	0.029s
+Ratelimit: "requests";r=34;t=5
+Ratelimit: "messages";r=248;t=56135
+server 5xx: 0
+## group 3: mailbox fallback, UDP-blocked phone
+    r08_test.go:266: ok=true total=160196ms reason=
+--- PASS: TestR08RealNtfyFallback (160.23s)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/e2e	160.233s
+Ratelimit: "requests";r=25;t=5
+Ratelimit: "messages";r=215;t=55973
+server 5xx: 0

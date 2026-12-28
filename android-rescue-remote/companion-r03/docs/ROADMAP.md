@@ -1,5 +1,17 @@
 # Roadmap after the R0.4 security review
 
+## R0.8 priority order · 28 December 2026
+
+1. Owner runs `accept-r08.sh smoke`, then `independent` in both directions, `wake`, `reboot`, `unavailable` and one `extended` run; `fallback` only where `independent` failed. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, instant wake under a minute while dozing, results recorded per network type.
+2. R8-1: measure real carriers and home routers: IPv6 availability, NAT type, port-mapping support, ntfy.sh reachability. Replace simulated success rates with field counts.
+3. R8-2: NAT64/DNS64 handling for IPv6-only carriers reaching IPv4-only Macs.
+4. R8-3: second mailbox operator used together with ntfy.sh (was R7-2; still open), which also splits the per-IP rate budget.
+5. R8-4: battery measurement on a phone for fast checks, wakes and the fallback.
+6. R7-5 (unchanged): single-file throughput under loss; a Mac-side prompt for each new job.
+7. Keep public file relays closed (G2–G4) and the experiment debug-only.
+
+Done in R0.8: R7-1 (forget and stop notices outlive the cache), R7-3 (Mac port mapping, plus IPv6 and ICE-TCP), R7-4 (UnifiedPush instant wake; Firebase rejected). R7-2 partly: retries and rate-limit handling, no second operator yet.
+
 ## R0.7 priority order · 27 December 2026
 
 1. Owner runs `accept-r07.sh smoke`, then `reboot`, `unavailable`, `independent` and one `extended` run. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, independent-network attempts recorded in both directions.

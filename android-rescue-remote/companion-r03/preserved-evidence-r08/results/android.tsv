@@ -1,0 +1,15 @@
+suite	tests	failed
+EntryJsonTest	5	0
+PathValidatorTest	6	0
+SafFileSourceTest	7	0
+ScopeNamesTest	2	0
+AvailabilityTest	4	0
+CompanionSessionServiceTest	10	0
+LanRelayUrlTest	2	0
+PersistentTest	9	0
+SessionConfigTest	6	0
+ApprovalActivityTest	6	0
+GalleryTest	1	0
+MainActivityTest	6	0
+OngoingPanelTest	4	0
+TOTAL	68	0

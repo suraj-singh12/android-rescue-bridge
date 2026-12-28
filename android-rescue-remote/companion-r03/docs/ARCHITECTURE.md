@@ -1,5 +1,21 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.8 · internet reliability and faster availability (debug only)
+
+```text
+Phone (Companion .r07, v8)                     ntfy.sh (sealed mailbox)               Mac (arr-desktop)
+ check-in every ~15 min, ~5 min while charging ─▶ presence · request · signal ◀──────  Runner: request, then
+ UnifiedPush MESSAGE "w" (token checked) ─┐       wake registration (sealed)          RFC 8291 wake to the
+   └▶ visible check or expedited job      │       fb_* messages + encrypted           phone's push endpoint
+ ntfy app (optional distributor) ◀────────┘       attachments (opt-in fallback)      Mapper: PCP/NAT-PMP/UPnP
+ ICE: udp4 + udp6 host/srflx, active TCP ─────── direct ICE + pinned QUIC ─────────▶  mapped + IPv6 + passive TCP
+```
+
+* Go: `internal/portmap` (PCP, NAT-PMP, UPnP IGD, gateway discovery), `internal/wakepush` (RFC 8291 encryption and send), `remote.Mapper`, `remote` fallback runner and tombstones, `rendezvous` attachments (`SealFile`, `OpenFile`, `FileLabel`, budgets), `personal.Fallback` (phone side, budget-enforced), stale-request and low-battery rules in `personal.CheckIn`, dual-stack `netsim` profiles and `icequic.TrimOffer` ranking.
+* Android: `session.UnifiedPush` (connector and receiver), `RaiseService`, `PersistentScheduler` jobs 7003 (fast, charging) and 7004 (expedited wake), `PersistentService.ACTION_CHECK`, consent field `fallback`, Faster response and Slow fallback sections in `OngoingPanel`. New components exist only in `src/debug/AndroidManifest.xml`.
+* Mac: `acceptance/r08/accept-r08.sh` adds `fallback`, `wake` and `export` phases; data stays in `~/Android Rescue R07`.
+* Order of attempts in a window: direct ICE over every candidate type (mapped, IPv6, IPv4, TCP); if none forms and both sides allowed it, the mailbox fallback for small files. The direct path is always preferred ([rehearsal](../preserved-evidence-r08/results/rehearsal.txt)).
+
 ## R0.7 · ongoing personal recovery (debug only)
 
 ```text

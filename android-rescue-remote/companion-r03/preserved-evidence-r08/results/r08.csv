@@ -1,0 +1,51 @@
+suite,a,b,ok,connect_ms,total_ms,mib_s,path,reason,connects
+r08-r07-same,port-restricted/port-restricted,cpu_ms=185 heap_mib=10.1,true,2115,3365,3.20,p2p:srflx/srflx,,1
+r08-r07-same,cgnat-eim/port-restricted,cpu_ms=177 heap_mib=12.9,true,2113,3363,3.20,p2p:srflx/srflx,,1
+r08-r07-same,full-cone/symmetric,cpu_ms=177 heap_mib=13.6,true,2114,3363,3.20,p2p:host/srflx,,1
+r08-r07-same,symmetric/port-restricted,cpu_ms=291 heap_mib=13.7,false,0,75000,0.00,,paused on this computer,0
+r08-r07-same,cgnat-symmetric/port-restricted,cpu_ms=314 heap_mib=8.4,false,0,75000,0.00,,paused on this computer,0
+r08-r07-same,double-nat-sym/double-nat,cpu_ms=303 heap_mib=4.6,false,0,75000,0.00,,paused on this computer,0
+r08-r07-same,udp-blocked/port-restricted,cpu_ms=284 heap_mib=4.5,false,0,75000,0.00,,paused on this computer,0
+r08-r07-same,open/symmetric,cpu_ms=157 heap_mib=10.3,true,1611,2858,3.21,p2p:host/host,,1
+r08-dual-stack,port-restricted+v6-fw/port-restricted+v6-fw,cpu_ms=131 heap_mib=13.2,true,1612,2858,3.21,p2p:host/host/ipv6,,1
+r08-dual-stack,cgnat-eim+v6-fw/port-restricted+v6-fw,cpu_ms=135 heap_mib=13.6,true,1613,2860,3.21,p2p:host/host/ipv6,,1
+r08-dual-stack,full-cone+v6-fw/symmetric+v6-fw,cpu_ms=142 heap_mib=12.8,true,1814,3061,3.21,p2p:host/host/ipv6,,1
+r08-dual-stack,symmetric+v6-fw/port-restricted+v6-fw,cpu_ms=135 heap_mib=12.3,true,1613,2858,3.21,p2p:host/host/ipv6,,1
+r08-dual-stack,cgnat-symmetric+v6-fw/port-restricted+v6-fw,cpu_ms=133 heap_mib=13.4,true,1614,2861,3.21,p2p:host/host/ipv6,,1
+r08-dual-stack,double-nat-sym+v6-fw/double-nat+v6-fw,cpu_ms=136 heap_mib=12.4,true,1613,2862,3.20,p2p:host/host/ipv6,,1
+r08-dual-stack,udp-blocked+v6-udp-no/port-restricted+v6-fw,cpu_ms=290 heap_mib=11.1,false,0,75000,0.00,,paused on this computer,0
+r08-dual-stack,open+v6-fw/symmetric+v6-fw,cpu_ms=142 heap_mib=13.3,true,1613,2860,3.21,p2p:host/host/ipv6,,1
+r08-mac-portmap,port-restricted/port-restricted+portmap,cpu_ms=183 heap_mib=13.2,true,2565,3811,3.21,p2p:srflx/prflx,,1
+r08-mac-portmap,cgnat-eim/port-restricted+portmap,cpu_ms=189 heap_mib=13.2,true,2566,3818,3.19,p2p:srflx/prflx,,1
+r08-mac-portmap,symmetric/port-restricted+portmap,cpu_ms=177 heap_mib=14.5,true,2566,3812,3.21,p2p:srflx/prflx,,1
+r08-mac-portmap,cgnat-symmetric/port-restricted+portmap,cpu_ms=188 heap_mib=13.4,true,2568,3817,3.20,p2p:srflx/prflx,,1
+r08-mac-portmap,double-nat-sym/double-nat+portmap,cpu_ms=314 heap_mib=12.4,false,0,75000,0.00,,paused on this computer,0
+r08-mac-portmap,udp-blocked/port-restricted+portmap,cpu_ms=300 heap_mib=14.5,false,0,75000,0.00,,paused on this computer,0
+r08-extra,no-ipv4+v6-fw/port-restricted+v6-fw,cpu_ms=141 heap_mib=11.0,true,1562,2811,3.20,p2p:host/host/ipv6,,1
+r08-extra,no-ipv4+v6-fw/port-restricted,cpu_ms=297 heap_mib=13.0,false,0,75000,0.00,,paused on this computer,0
+r08-extra,cgnat-symmetric+v6-fw/double-nat,cpu_ms=304 heap_mib=9.5,false,0,75000,0.00,,paused on this computer,0
+r08-extra,cgnat-symmetric+v6-open/double-nat+v6-open,cpu_ms=141 heap_mib=11.0,true,1615,2861,3.21,p2p:host/host/ipv6,,1
+resilience,large-64MiB-clean,cpu_ms=1748 heap_mib=9.1,true,1415,2088,95.10,p2p:srflx/srflx,,1
+resilience,many-400-small,cpu_ms=396 heap_mib=4.9,true,1410,1710,5.46,p2p:srflx/srflx,,1
+resilience,loss-2pct-16MiB,cpu_ms=1740 heap_mib=5.1,true,1654,91876,0.18,p2p:srflx/srflx,,1
+resilience,slow-4Mbit-8MiB,cpu_ms=1147 heap_mib=7.3,true,1897,19671,0.45,p2p:srflx/srflx,,1
+resilience,phone-blackout-20s,cpu_ms=4202 heap_mib=8.0,true,1533,61942,0.79,p2p:srflx/srflx,,2
+resilience,phone-network-change,cpu_ms=4103 heap_mib=7.8,true,1532,23643,2.17,p2p:srflx/srflx,,2
+resilience,mailbox-outage-while-waiting,cpu_ms=109 heap_mib=7.9,true,8409,8582,11.56,p2p:srflx/srflx,,1
+r08-tcp,udp-blocked-phone,mac-passive-tcp,true,1107,1157,160.00,p2p:host/prflx/tcp,,1
+r08-fallback,udp-blocked/port-restricted,allowed=true cpu_ms=235 heap_mib=15.4,true,0,49985,0.08,mailbox,,0
+r08-fallback,double-nat-sym/double-nat,allowed=true cpu_ms=251 heap_mib=21.2,true,0,49988,0.08,mailbox,,0
+r08-fallback,symmetric/port-restricted,allowed=true cpu_ms=247 heap_mib=24.0,true,0,49986,0.08,mailbox,,0
+r08-fallback,cgnat-symmetric/port-restricted,allowed=true cpu_ms=229 heap_mib=36.1,true,0,49983,0.08,mailbox,,0
+r08-fallback,udp-blocked/port-restricted,allowed=false cpu_ms=792 heap_mib=31.9,false,0,240000,0.00,mailbox,the phone's owner has not allowed the mailbox fallback,0
+r08-latency,scheduled,interval_s=6,true,,5057,,,,0
+r08-latency,push-wake,interval_s=6,true,,7,,,,1
+real-ntfy,1,,true,139,209,178.57,p2p:host/host,,1
+real-ntfy,2,,true,137,208,176.06,p2p:host/host,,1
+real-ntfy,3,,true,137,210,171.23,p2p:host/host,,1
+r08-real-ntfy-fallback,udp-blocked/port-restricted,,false,0,0,0.00,mailbox,no request,0
+real-ntfy,1,,true,136,214,160.26,p2p:host/host,,1
+real-ntfy,2,,true,135,206,176.06,p2p:host/host,,1
+real-ntfy,3,,true,133,211,160.26,p2p:host/host,,1
+checkin-cost,24,1.038001ms,true,25,8351,17592,,,1
+r08-real-ntfy-fallback,udp-blocked/port-restricted,,true,0,160196,0.03,mailbox,,0

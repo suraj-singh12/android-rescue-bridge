@@ -1,4 +1,12 @@
-# Rescue Companion · R0.7 owner evaluation
+# Rescue Companion · R0.8 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R08.md) · [What was tested](preserved-evidence-r08/QUALIFICATION.md) · [Internet reliability](preserved-evidence-r08/CONNECTIVITY.md) · [Security](preserved-evidence-r08/SECURITY.md) · [Gallery](preserved-evidence-r08/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
+
+R0.8 updates R0.7 in place and keeps its pairing. More network pairs connect directly: over IPv6 when both networks have it, through a port mapped on the Mac's home router, or over TCP. The phone answers in about 5 minutes while charging, or within seconds with the optional free ntfy app for instant wake. On networks that still cannot connect, the owner may allow a slow encrypted fallback for small files. No account, server or payment. Debug evaluation only, qualified on a host; nothing ran on a phone, a Mac or the public internet. R0.7 material below is historical.
+
+> **R0.7** · [Previous owner evaluation](preserved-evidence-r07/README.md) · [R0.7 guide](docs/PHYSICAL_ACCEPTANCE_R07.md)
+
+## Rescue Companion · R0.7 owner evaluation (historical)
 
 [Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R07.md) · [What was tested](preserved-evidence-r07/QUALIFICATION.md) · [Internet connectivity](preserved-evidence-r07/CONNECTIVITY.md) · [Security](preserved-evidence-r07/SECURITY.md) · [Gallery](preserved-evidence-r07/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
 
