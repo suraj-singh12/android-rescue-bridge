@@ -1,5 +1,16 @@
 # Roadmap after the R0.4 security review
 
+## R0.9 priority order · 28 December 2026
+
+1. Owner runs `bash accept-r09.sh smoke` (about 10 minutes), then `saved`; optionally `offmac`, `providers` + `syncthing`, and the R0.8 phases still open. Gate: saved copy from the real phone, every synthetic file recovered with the phone off, recovery code alone works, page labels saved copies as not current.
+2. R9-1: field results for Syncthing-Fork on the test phone (battery, run conditions, relay speed on carriers) and for one owner storage through rclone.
+3. R9-2: collect restic's dependency licence texts and decide signing before any wider distribution.
+4. R9-3: a Mac-side schedule that runs without the browser page open (launchd user agent), with visible status.
+5. R9-4: owner-initiated deletion of a single saved copy and a "release protected copy" action.
+6. R8-1 to R8-4 and R7-5 carry forward unchanged. G2–G4 stay closed.
+
+Done in R0.9: saved copies (dead-phone recovery), off-Mac copy, recovery code, retention with unusual-change hold, optional Syncthing, private-network offer ranking.
+
 ## R0.8 priority order · 28 December 2026
 
 1. Owner runs `accept-r08.sh smoke`, then `independent` in both directions, `wake`, `reboot`, `unavailable` and one `extended` run; `fallback` only where `independent` failed. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, instant wake under a minute while dozing, results recorded per network type.

@@ -1,5 +1,25 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.9 · saved copies and optional continuous copies (debug only)
+
+```text
+Phone (Companion .r07 or .r09)          Mac (arr-desktop)                                   Off-Mac (owner's choice)
+ R0.8 check-in, scheduled copies ──▶ verified copies in <phone>/Backup (never replaced)
+                                     │ hard-link tree + manifest (phone SHA-256)
+                                     ▼
+                                     restic repository "Saved copies" (encrypted, dated,  ── restic copy ─▶ folder / rest: (append-only) /
+                                     deduplicated), test restore, retention + hold                         sftp: / rclone:remote
+ "done" notice: SavedCopy ◀───────── counts and times only
+ Syncthing-Fork (owner app) ──────▶  optional Syncthing: receive-only <phone>/Synced/<label>, versions ─▶ snapshotted like above
+                                     Recover from saved copies: Source.Versions · Manifest · Restore → Recovered from saved copies/<date>
+```
+
+* Go: `internal/vault` (restic driver: init with an anonymous key, keys and recovery codes, backup, snapshots, ls, dump, restore with `--verify`, check, forget, copy, error classes; Keychain and file secrets), `internal/saved` (manifest from a job or synced folders, change comparison and unusual flag, `Save`, `VerifySample`, `Source`/`Repo` with resumable verified restores, `Manager` pipeline, retention, off-Mac and recovery-code rotation), `internal/stsync` (Syncthing process with privacy settings written before first start, REST client: device, pending folders, receive-only accept with staggered versioning, status, connections, QR), `deskapp/saved.go` and `deskapp/sync.go` (page API), `rendezvous.SavedCopy` in the `done` body, `personal.State.Saved`, `transport.TrimOffer` overlay ranking.
+* Mac CLI: `--mode saved-on | saved | saved-offmac | saved-verify | restore` (restore also works on a new computer with `--repo` and `--recovery-code-file`); `--restic`, `--vault-keychain`, `--syncthing`. `backup` records a saved copy when saved copies are on.
+* Android: `PersistentStore.savedCopy()` and one line in "Keep a copy on my Mac". No new permission, component or dependency.
+* Kit: `acceptance/r09/accept-r09.sh` (smoke, saved, offmac, providers, syncthing, cloud, install, R0.8 phases, rehearse-saved), `vault9.swift`, pinned restic in the kit; Syncthing and rclone downloaded on request with pinned SHA-256.
+* Job kinds share one journal: `recover` and `backup` (phone, `remote.Runner`) and `restore` (saved copies, `saved.Repo.Restore`). Same receipts, SHA-256 checks, no-clobber publication, pause, resume, cancel and job list.
+
 ## R0.8 · internet reliability and faster availability (debug only)
 
 ```text

@@ -1,5 +1,14 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.9 workflow map
+
+- My Devices on the phone and Mac (R0.7/R0.8 pairing kept; R0.9 app optional, installed beside R0.8)
+- Automatic copy → verified copies on the Mac → **saved copy** (restic, encrypted, dated) → optional off-Mac copy (USB, NAS, existing storage)
+- Optional continuous copies: Syncthing-Fork on the phone → Syncthing on the Mac (receive-only, versions) → saved copies
+- Recover: **Rescue now** (live phone) or **Recover from saved copies** (any date, phone not needed); new computer: restic + recovery code
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R09.md) → smoke → saved → offmac → (providers → syncthing) → R0.8 phases still open → export
+- [Engines compared](../android-rescue-remote/companion-r03/preserved-evidence-r09/ENGINES.md) · [Mind map](../android-rescue-remote/companion-r03/preserved-evidence-r09/MINDMAP.md)
+
 ## Companion R0.8 workflow map
 
 - My Devices on the phone (R0.7 pairing and consent are kept)

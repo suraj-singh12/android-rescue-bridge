@@ -1,4 +1,12 @@
-# Rescue Companion · R0.8 owner evaluation
+# Rescue Companion · R0.9 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R09.md) · [Engines compared](preserved-evidence-r09/ENGINES.md) · [What was tested](preserved-evidence-r09/QUALIFICATION.md) · [Security](preserved-evidence-r09/SECURITY.md) · [Gallery](preserved-evidence-r09/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
+
+R0.9 adds saved copies: each automatic copy becomes a dated, encrypted saved copy on the Mac (restic), so files can be recovered when the phone is lost, broken or switched off, and with a written recovery code on any computer. Optionally a second encrypted copy goes to a USB drive, a NAS or storage the owner already has, and folders can stay continuously up to date through the owner's Syncthing-Fork app. The R0.8 pairing keeps working; the R0.9 phone app installs beside R0.8. No account, server or payment. Debug evaluation only, qualified on a host. R0.8 material below is historical.
+
+> **R0.8** · [Previous owner evaluation](preserved-evidence-r08/README.md) · [R0.8 guide](docs/PHYSICAL_ACCEPTANCE_R08.md)
+
+## Rescue Companion · R0.8 owner evaluation (historical)
 
 [Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R08.md) · [What was tested](preserved-evidence-r08/QUALIFICATION.md) · [Internet reliability](preserved-evidence-r08/CONNECTIVITY.md) · [Security](preserved-evidence-r08/SECURITY.md) · [Gallery](preserved-evidence-r08/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
 

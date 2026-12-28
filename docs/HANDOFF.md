@@ -1,5 +1,15 @@
 # Android Rescue Bridge handoff
 
+## Resume R0.9 · 28 December 2026
+
+Implementation `e74b549c` on `feature/r09-recovery-engines`, stacked on [draft PR #87](https://github.com/suraj-singh12/android-rescue-bridge/pull/87) at `df84794f`, which is stacked on #86, #85 and #84. Target `experimental/rescue-remote`. Draft PR: pending. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+
+Before editing, compare GitHub refs and the [increment since #87](https://github.com/suraj-singh12/android-rescue-bridge/compare/df84794fb6e7c916c88fa70040898581e283ca22...feature/r09-recovery-engines). Read D-64–D-72, the R0.9 security review and the engine comparison. Saved copies live on the Mac: never delete or replace job copies, never let a phone change remove an earlier saved copy, never store or log the recovery code, never upload anywhere the owner did not type, never auto-accept Syncthing folders. The R0.9 Mac kit stays compatible with R0.8 phones (optional `done` body). Run the `TestR09*`, `internal/vault`, `internal/saved` and `internal/stsync` tests with the real programs and `acceptance/r09/rehearse-host-r09.sh` after changing saved copies, restores or Syncthing; the R0.8 rules still apply to the mailbox and transport. Rebuild private deliveries with `acceptance/r09/package-r09.sh` ([provenance](../android-rescue-remote/companion-r03/preserved-evidence-r09/PROVENANCE.md)). Ask the owner for the privately delivered R0.9 debug keystore before building R0.10, so it can update R0.9 in place.
+
+[Evidence](../android-rescue-remote/companion-r03/preserved-evidence-r09/README.md) · [Engines](../android-rescue-remote/companion-r03/preserved-evidence-r09/ENGINES.md) · [Qualification](../android-rescue-remote/companion-r03/preserved-evidence-r09/QUALIFICATION.md) · [Security](../android-rescue-remote/companion-r03/preserved-evidence-r09/SECURITY.md) · [Owner guide](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R09.md)
+
+**Next gate · owner.** From the delivered kit run `bash accept-r09.sh smoke` (about 10 minutes), then `saved`; optionally `offmac`, `providers` and `syncthing`, and the open R0.8 phases. Accept when: the real phone's automatic copy becomes a verified saved copy, every synthetic file is recovered with the phone switched off, the recovery code alone restores them, and the page labels saved copies as not current. **Engineering:** R9-1 field results for Syncthing-Fork and one owner storage; R9-2 dependency licence texts before wider distribution; R9-3 a Mac schedule without the open page; R8-1–R8-4 carry forward. G2–G4 stay closed.
+
 ## Resume R0.8 · 28 December 2026
 
 Implementation `6b876ed8`, `98946a87` and review fixes `e30c8b2f` on `feature/r08-internet-reliability`, stacked on [draft PR #86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86) at `6d429ebd`, which is stacked on #85 and #84. Target `experimental/rescue-remote`. Draft PR: [#87](https://github.com/suraj-singh12/android-rescue-bridge/pull/87). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
