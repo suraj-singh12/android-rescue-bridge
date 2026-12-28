@@ -117,6 +117,10 @@ func TrimOffer(cands []string, max int) []string {
 			return 8
 		case ip.To4() == nil && ip.IsGlobalUnicast() && !isULA(ip):
 			return 1
+		case isOverlay(ip):
+			// R0.9: a private network the owner already runs (Tailscale or
+			// Headscale) reaches across any NAT; keep it in short offers.
+			return 1
 		case ip.To4() != nil:
 			return 2
 		}
@@ -147,3 +151,10 @@ func TrimOffer(cands []string, max int) []string {
 }
 
 func isULA(ip net.IP) bool { return len(ip) == net.IPv6len && ip[0]&0xfe == 0xfc }
+
+// overlayNet is the IPv6 prefix Tailscale assigns, also Headscale's
+// default (prefixes.v6). Its IPv4 range, 100.64.0.0/10, is shared with
+// carrier NAT and therefore not ranked.
+var overlayNet = &net.IPNet{IP: net.ParseIP("fd7a:115c:a1e0::"), Mask: net.CIDRMask(48, 128)}
+
+func isOverlay(ip net.IP) bool { return ip.To4() == nil && overlayNet.Contains(ip) }

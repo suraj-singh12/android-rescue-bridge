@@ -36,6 +36,9 @@ func Filters() []string {
 	return []string{"all", "photos", "videos", "documents", "audio", "selected", "browse"}
 }
 
+// Matches reports whether a file name belongs to a Quick Rescue filter.
+func Matches(filter, name string) bool { return matches(filter, path.Base(name)) }
+
 func matches(filter, name string) bool {
 	if filter == "" || filter == "all" || filter == "browse" {
 		return true
@@ -64,7 +67,16 @@ type Spec struct {
 	// Fallback allows the slow encrypted mailbox path for small files when
 	// no direct connection is possible (R0.8, the phone must also allow it).
 	Fallback bool `json:"fallback,omitempty"`
+	// R0.9 restores from saved copies (Kind "restore"): the snapshot and
+	// where it is kept ("mac" or "offmac"). The phone is not involved.
+	Snapshot string `json:"snapshot,omitempty"`
+	Source   string `json:"source,omitempty"`
+	SavedAt  int64  `json:"saved_at,omitempty"` // snapshot time, unix ms
 }
+
+// KindRestore restores files from saved copies on the computer (R0.9).
+// It never reaches the phone, so it is not a rendezvous job kind.
+const KindRestore = "restore"
 
 // Item states.
 const (
@@ -203,8 +215,11 @@ func NewJournal(s Spec) (*Journal, error) {
 	if s.ID == "" {
 		s.ID = rendezvous.NewID()
 	}
-	if s.Kind != rendezvous.KindRecover && s.Kind != rendezvous.KindBackup {
+	if s.Kind != rendezvous.KindRecover && s.Kind != rendezvous.KindBackup && s.Kind != KindRestore {
 		return nil, errors.New("unknown job kind")
+	}
+	if s.Kind == KindRestore && s.Snapshot == "" {
+		return nil, errors.New("choose a saved copy")
 	}
 	ok := false
 	for _, f := range Filters() {
@@ -261,6 +276,19 @@ type Runner struct {
 	TCP bool
 	// Dial overrides the transport (tests); nil uses ICE via the mailbox.
 	Dial func(ctx context.Context, job string) (net.Conn, desktop.PathInfo, error)
+	// DoneBody returns the body of the "done" message for a completed job
+	// (R0.9: a rendezvous.SavedCopy for preventive copies); nil sends none.
+	DoneBody func(j *Journal) any
+}
+
+// SavedCopyOf summarises a completed preventive copy for the phone.
+func SavedCopyOf(j *Journal, versions, offMac bool) *rendezvous.SavedCopy {
+	if j.Spec.Kind != rendezvous.KindBackup {
+		return nil
+	}
+	t := j.Totals()
+	return &rendezvous.SavedCopy{At: time.Now().UnixMilli(), Files: t.Done + t.Skipped, Bytes: t.BytesDone + t.BytesSkipped,
+		Complete: t.Failed == 0 && t.Pending == 0, Versions: versions, OffMac: offMac}
 }
 
 func (r *Runner) logf(f string, a ...any) {
@@ -283,6 +311,18 @@ func (j *Journal) setPhase(p, reason string) {
 		j.Finished = time.Now().UnixMilli()
 	}
 	j.mu.Unlock()
+}
+
+// SetPhase sets the phase and reason. R0.9 saved-copy restores run
+// outside the Runner and use it with Mutate.
+func (j *Journal) SetPhase(p, reason string) { j.setPhase(p, reason) }
+
+// Mutate runs f while holding the journal lock. f must not call other
+// locking Journal methods.
+func (j *Journal) Mutate(f func(j *Journal)) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	f(j)
 }
 
 // Terminal reports whether the job will not continue by itself.
@@ -448,7 +488,11 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 					return err
 				}
 				if complete {
-					_ = r.Tracker.Channel().Send(ctx, rendezvous.TDone, j.Spec.ID, nil, 7*24*time.Hour)
+					var body any
+					if r.DoneBody != nil {
+						body = r.DoneBody(j)
+					}
+					_ = r.Tracker.Channel().Send(ctx, rendezvous.TDone, j.Spec.ID, body, 7*24*time.Hour)
 					j.setPhase(PhaseComplete, "")
 					r.update(j)
 					return nil
@@ -982,6 +1026,9 @@ func (r *Runner) checkSpace(j *Journal) error {
 	}
 	return nil
 }
+
+// DirSize sums the regular files under root.
+func DirSize(root string) int64 { return dirSize(root) }
 
 func dirSize(root string) int64 {
 	var n int64

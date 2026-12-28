@@ -49,6 +49,7 @@
                 android:filterTouchesWhenObscured="true" android:text="@string/backup_wifi" style="@style/Body" />
             <CheckBox android:id="@+id/backup_charging" android:minHeight="48dp"
                 android:filterTouchesWhenObscured="true" android:text="@string/backup_charging" style="@style/Body" />
+            <TextView android:id="@+id/backup_saved" android:layout_marginTop="4dp" style="@style/Caption" />
         </LinearLayout>
         <LinearLayout android:id="@+id/faster_group" android:orientation="vertical"
             android:layout_width="match_parent" android:layout_height="wrap_content">

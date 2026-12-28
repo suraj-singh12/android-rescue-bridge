@@ -40,6 +40,18 @@ type Backup struct {
 	ChargingOnly bool `json:"charging_only"`
 }
 
+// SavedCopy is carried in the body of a backup job's "done" message
+// (R0.9): what the computer now keeps for the phone's owner to see.
+// Counts and times only, never file names. Older phones ignore it.
+type SavedCopy struct {
+	At       int64 `json:"at"` // unix ms: every file verified on the computer
+	Files    int   `json:"files"`
+	Bytes    int64 `json:"bytes"`
+	Complete bool  `json:"complete"`
+	Versions bool  `json:"versions,omitempty"` // earlier versions kept, encrypted
+	OffMac   bool  `json:"off_mac,omitempty"`  // an encrypted copy is also kept off the computer
+}
+
 // Job kinds.
 const (
 	KindRecover = "recover"

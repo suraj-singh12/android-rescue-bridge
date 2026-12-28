@@ -253,9 +253,21 @@ final class OngoingPanel {
                 a.findViewById(R.id.backup_charging).setEnabled(k.backup);
                 ((CheckBox) a.findViewById(R.id.fallback_allow)).setChecked(k.fallback);
             } catch (Exception ignored) { /* consent unreadable: shown as error elsewhere */ }
+            label(R.id.backup_saved).setText(saved(ps.savedCopy()));
         }
         renderWake();
         label(R.id.activity).setText(history());
+    }
+
+    /** R0.9: what the Mac keeps, from its last "done" notice. Never file names. */
+    String saved(PersistentStore.SavedCopy sc) {
+        if (sc == null) return a.getString(R.string.backup_saved_none);
+        List<String> lines = new ArrayList<>();
+        lines.add(a.getResources().getQuantityString(R.plurals.backup_saved, sc.files, ago(sc.at), sc.files, Formatter.formatShortFileSize(a, sc.bytes)));
+        if (!sc.complete) lines.add(a.getString(R.string.backup_saved_partial));
+        if (sc.versions) lines.add(a.getString(R.string.backup_saved_versions));
+        if (sc.offMac) lines.add(a.getString(R.string.backup_saved_offmac));
+        return String.join("\n", lines);
     }
 
     private void renderWake() {

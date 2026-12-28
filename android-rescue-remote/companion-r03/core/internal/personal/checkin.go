@@ -100,6 +100,8 @@ type State struct {
 	LastState    string         `json:"last_state"`
 	LastContact  int64          `json:"last_contact"` // last successful mailbox exchange, unix ms
 	WakeSent     string         `json:"wake_sent,omitempty"` // hash of the registration last sent
+	// Saved is the newest saved copy the trusted computer reported (R0.9).
+	Saved *rendezvous.SavedCopy `json:"saved,omitempty"`
 }
 
 // Input is one check-in.
@@ -233,6 +235,11 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 			if j, ok := res.State.Jobs[m.Job]; ok && j.Status == JobPending {
 				j.Status = JobDone
 				res.State.Jobs[m.Job] = j
+			}
+			var sc rendezvous.SavedCopy
+			if len(m.Body) > 0 && m.Decode(&sc) == nil && sc.At > 0 && sc.At <= now.Add(rendezvous.ClockSkew).UnixMilli() &&
+				sc.Files >= 0 && sc.Bytes >= 0 && (res.State.Saved == nil || sc.At > res.State.Saved.At) {
+				res.State.Saved = &sc
 			}
 		}
 	}

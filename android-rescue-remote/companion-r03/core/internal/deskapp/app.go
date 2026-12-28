@@ -30,6 +30,7 @@ import (
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/saved"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
 )
 
@@ -48,6 +49,11 @@ type App struct {
 	NoPortMap bool
 	// Mapper overrides the router client (simulations).
 	Mapper remote.PortMapper
+	// Saved keeps encrypted, dated saved copies (R0.9); nil when restic
+	// is not available, which leaves R0.8 behaviour unchanged.
+	Saved *saved.Manager
+	// Sync is the optional Syncthing integration (R0.9); nil when off.
+	Sync *syncState
 
 	token string
 	ctx   context.Context
@@ -117,7 +123,13 @@ func (a *App) Start(ctx context.Context, port int) (string, error) {
 	for _, d := range ds {
 		a.track(d)
 	}
+	if a.Saved != nil {
+		if err := a.Saved.Load(); err != nil {
+			a.logf("saved copies: %v", err)
+		}
+	}
 	a.loadJobs()
+	a.syncInit()
 	a.tombs = &remote.Tombstones{Path: filepath.Join(a.stateDir(), "tombstones.json")}
 	go a.tombs.Repost(ctx, 6*time.Hour, a.Logf)
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -135,12 +147,15 @@ func (a *App) stateDir() string { return filepath.Join(a.Root, ".state") }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9 ._-]+`)
 
-func (a *App) deviceDir(d remote.Device) string {
+func (a *App) deviceDir(d remote.Device) string { return filepath.Join(a.Root, DeviceFolderName(d)) }
+
+// DeviceFolderName is the folder under the data root for one phone.
+func DeviceFolderName(d remote.Device) string {
 	n := strings.TrimSpace(unsafeName.ReplaceAllString(d.Name, ""))
 	if n == "" || n == "." || n == ".." {
 		n = "Phone"
 	}
-	return filepath.Join(a.Root, n+" "+d.ID[:4])
+	return n + " " + d.ID[:4]
 }
 
 func (a *App) track(d remote.Device) {
@@ -175,7 +190,7 @@ func (a *App) saveSettings() {
 // loadJobs restores journals so interrupted jobs can resume after a restart.
 func (a *App) loadJobs() {
 	for id, d := range a.devs {
-		for _, sub := range []string{"Recovered", "Backup"} {
+		for _, sub := range []string{"Recovered", "Backup", savedSub} {
 			dir := filepath.Join(a.deviceDir(d.dev), sub)
 			ents, _ := os.ReadDir(filepath.Join(dir, ".arr-jobs"))
 			for _, e := range ents {
@@ -198,6 +213,10 @@ func (a *App) loadJobs() {
 }
 
 func (a *App) startJob(r *run) {
+	if r.j.Spec.Kind == remote.KindRestore {
+		a.startRestore(r)
+		return
+	}
 	a.mu.Lock()
 	d := a.devs[r.device]
 	if d == nil || r.running {
@@ -217,6 +236,7 @@ func (a *App) startJob(r *run) {
 		mapper = &remote.Mapper{Client: c, Logf: a.Logf}
 	}
 	runner := &remote.Runner{Tracker: d.tracker, Direct: a.Direct, Logf: a.Logf, Mapper: mapper, TCP: !a.NoPortMap,
+		DoneBody: a.doneBody,
 		Choose: func(ctx context.Context, j *remote.Journal) ([]desktop.Item, error) {
 			select {
 			case items := <-r.choose:
@@ -237,7 +257,8 @@ func (a *App) startJob(r *run) {
 		}
 		a.mu.Lock()
 		r.running = false
-		if r.j.Spec.Kind == rendezvous.KindBackup {
+		backup := r.j.Spec.Kind == rendezvous.KindBackup
+		if backup {
 			if p, _ := r.j.PhaseReason(); p == remote.PhaseComplete {
 				s := a.set.Backup[r.device]
 				s.Last = time.Now().Unix()
@@ -246,6 +267,9 @@ func (a *App) startJob(r *run) {
 			}
 		}
 		a.mu.Unlock()
+		if backup {
+			a.afterBackup(r)
+		}
 	}()
 }
 
@@ -263,6 +287,10 @@ func (a *App) NewJobOpt(device, kind, filter string, items []desktop.Item, fallb
 		limit = int64(s.LimitGB) << 30
 	}
 	a.mu.Unlock()
+	if limit > 0 && a.Saved != nil {
+		// The limit covers the local copies and the saved copies together.
+		limit = max(limit-a.Saved.LocalBytes(), 1)
+	}
 	if d == nil {
 		return nil, errors.New("unknown phone")
 	}
@@ -336,6 +364,8 @@ func (a *App) handler(host string) http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/forget", a.forget)
 	mux.HandleFunc("POST /api/devices/{id}/backup", a.backupSettings)
 	mux.HandleFunc("POST /api/stopcode", a.stopCode)
+	a.savedRoutes(mux)
+	a.syncRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -399,6 +429,8 @@ type JobView struct {
 	Fallback bool          `json:"fallback"`
 	Mailbox  int           `json:"mailbox_files"` // files received through the fallback
 	Wakes    int           `json:"wakes"`
+	SavedAt  int64         `json:"saved_at,omitempty"` // restore jobs: date of the saved copy
+	Source   string        `json:"source,omitempty"`
 }
 
 type deviceView struct {
@@ -407,6 +439,8 @@ type deviceView struct {
 	Backup backupSetting `json:"backup"`
 	Source string        `json:"source"`
 	Folder string        `json:"folder"`
+	Saved  *saved.Status `json:"saved,omitempty"`
+	Synced *syncView     `json:"synced,omitempty"`
 }
 
 func (a *App) state(w http.ResponseWriter, r *http.Request) {
@@ -416,6 +450,11 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 		st := d.tracker.Status()
 		v := deviceView{Status: st, Instant: st.Wake != nil, Backup: a.set.Backup[id], Source: d.dev.Source, Folder: a.deviceDir(d.dev)}
 		v.Wake = nil // capability URL: never sent to the page
+		if a.Saved != nil {
+			ss := a.Saved.Status(id)
+			v.Saved = &ss
+		}
+		v.Synced = a.syncViewFor(id)
 		ds = append(ds, v)
 	}
 	var js []JobView
@@ -423,14 +462,16 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 		p, reason := rr.j.PhaseReason()
 		js = append(js, JobView{ID: rr.j.Spec.ID, Device: rr.device, Kind: rr.j.Spec.Kind, Filter: rr.j.Spec.Filter, Phase: p,
 			Reason: reason, Running: rr.running, Totals: rr.j.Totals(), Started: rr.j.Started, Finished: rr.j.Finished,
-			Dest: rr.j.Spec.Dest, Windows: rr.j.Windows, Fallback: rr.j.Spec.Fallback, Mailbox: rr.j.ViaMailbox(), Wakes: rr.j.Wakes})
+			Dest: rr.j.Spec.Dest, Windows: rr.j.Windows, Fallback: rr.j.Spec.Fallback, Mailbox: rr.j.ViaMailbox(), Wakes: rr.j.Wakes,
+			SavedAt: rr.j.Spec.SavedAt, Source: rr.j.Spec.Source})
 	}
 	ps := a.pair
 	kind := a.Store.Kind()
 	a.mu.Unlock()
 	sort.Slice(ds, func(i, j int) bool { return ds[i].Name < ds[j].Name })
 	sort.Slice(js, func(i, j int) bool { return js[i].Started > js[j].Started })
-	writeJSON(w, map[string]any{"devices": ds, "jobs": js, "pairing": ps, "store": kind, "filters": remote.Filters()})
+	writeJSON(w, map[string]any{"devices": ds, "jobs": js, "pairing": ps, "store": kind, "filters": remote.Filters(),
+		"saved": a.savedView(), "sync": a.syncGlobal()})
 }
 
 func (a *App) startPair(w http.ResponseWriter, r *http.Request) {
@@ -584,7 +625,7 @@ func (a *App) jobAction(w http.ResponseWriter, r *http.Request) {
 		}
 		rr.j.Cancel()
 		_ = rr.j.Save()
-		if d != nil {
+		if d != nil && rr.j.Spec.Kind != remote.KindRestore {
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 			_ = d.tracker.Channel().Send(ctx, rendezvous.TDone, rr.j.Spec.ID, nil, 7*24*time.Hour)
 			cancel()
@@ -626,6 +667,19 @@ func (a *App) forget(w http.ResponseWriter, r *http.Request) {
 	d.cancel()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if a.Sync != nil {
+		a.Sync.mu.Lock()
+		l := a.Sync.links[id]
+		delete(a.Sync.links, id)
+		a.Sync.saveLocked()
+		a.Sync.mu.Unlock()
+		if c := a.syncClient(); c != nil && l != nil {
+			for fid := range l.Folders {
+				_ = c.RemoveFolder(ctx, fid)
+			}
+			_ = c.RemoveDevice(ctx, l.Phone)
+		}
+	}
 	err := remote.ForgetWith(ctx, a.Store, id, a.tombs)
 	if err != nil && !strings.Contains(err.Error(), "mailbox") {
 		writeJSON(w, map[string]string{"ok": "removed", "note": "Removed here. The phone could not be told; remove this computer on the phone too."})

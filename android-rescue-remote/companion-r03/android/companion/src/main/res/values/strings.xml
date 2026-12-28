@@ -181,6 +181,14 @@ Companion sends small encrypted messages through %4$s. It sees network addresses
     <string name="backup_allow">Allow scheduled copies</string>
     <string name="backup_wifi">Only on Wi‑Fi</string>
     <string name="backup_charging">Only while charging</string>
+    <string name="backup_saved_none">Your Mac has not reported a saved copy yet.</string>
+    <plurals name="backup_saved">
+        <item quantity="one">Last copy checked on your Mac %1$s · %2$d file · %3$s</item>
+        <item quantity="other">Last copy checked on your Mac %1$s · %2$d files · %3$s</item>
+    </plurals>
+    <string name="backup_saved_partial">Some files were still waiting to be copied.</string>
+    <string name="backup_saved_versions">Your Mac also keeps earlier versions, encrypted, so files deleted or changed here can still be recovered.</string>
+    <string name="backup_saved_offmac">An encrypted copy is also kept away from your Mac.</string>
     <string name="activity">Activity</string>
     <string name="activity_empty">No activity yet</string>
     <string name="h_enabled">Ongoing recovery turned on</string>

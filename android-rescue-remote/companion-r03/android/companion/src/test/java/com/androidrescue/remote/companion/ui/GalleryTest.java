@@ -231,6 +231,14 @@ public class GalleryTest {
         a.findViewById(R.id.devices).performClick();
         capture(a, "29-ongoing-on", R.id.ongoing_pause, R.id.ongoing);
         capture(a, "30-ongoing-activity", R.id.ongoing_off, R.id.backup_group);
+        // R0.9: the Mac reported a verified copy with encrypted versions.
+        ps.setBackup(true, true, false);
+        ps.setState("{\"cursor\":1,\"jobs\":{},\"saved\":{\"at\":" + (System.currentTimeMillis() - 40 * 60000)
+                + ",\"files\":1342,\"bytes\":5368709120,\"complete\":true,\"versions\":true,\"off_mac\":true}}");
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "38-saved-copy", R.id.backup_saved, R.id.backup_group);
+        ps.setState("{\"cursor\":1,\"jobs\":{}}");
+        ps.setBackup(false, true, true);
         // R0.8: faster response and slow fallback, before and after opting in.
         capture(a, "36-faster-off", R.id.fallback_allow, R.id.faster_group);
         ps.setFallback(true);

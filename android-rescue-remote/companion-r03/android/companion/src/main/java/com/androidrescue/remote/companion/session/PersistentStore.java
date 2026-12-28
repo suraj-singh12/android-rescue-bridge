@@ -234,6 +234,33 @@ public final class PersistentStore {
         log("resumed", "");
     }
 
+    /** R0.9: the newest saved copy the trusted Mac reported (counts and times only). */
+    public static final class SavedCopy {
+        public final long at;
+        public final int files;
+        public final long bytes;
+        public final boolean complete, versions, offMac;
+
+        SavedCopy(long at, int files, long bytes, boolean complete, boolean versions, boolean offMac) {
+            this.at = at; this.files = files; this.bytes = bytes;
+            this.complete = complete; this.versions = versions; this.offMac = offMac;
+        }
+    }
+
+    /** Parses the saved-copy notice from the core's check-in state, or null. */
+    public static SavedCopy savedCopy(String stateJson) {
+        try {
+            JSONObject o = new JSONObject(stateJson).optJSONObject("saved");
+            if (o == null || o.optLong("at") <= 0) return null;
+            return new SavedCopy(o.getLong("at"), Math.max(0, o.optInt("files")), Math.max(0, o.optLong("bytes")),
+                    o.optBoolean("complete"), o.optBoolean("versions"), o.optBoolean("off_mac"));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public SavedCopy savedCopy() { return savedCopy(stateJson()); }
+
     public long lastCheckIn() { return prefs().getLong("last_checkin", 0); }
 
     public long lastContact() { return prefs().getLong("last_contact", 0); }

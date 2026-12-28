@@ -19,6 +19,10 @@ type ManifestEntry struct {
 
 func manifestPath(dest string) string { return filepath.Join(dest, ".arr-backup", "manifest.json") }
 
+// ReadManifest returns the last verified preventive copy of every file
+// under dest (R0.9 builds saved-copy snapshots from it).
+func ReadManifest(dest string) (map[string]ManifestEntry, error) { return readManifest(dest) }
+
 func readManifest(dest string) (map[string]ManifestEntry, error) {
 	b, err := os.ReadFile(manifestPath(dest))
 	if err != nil {
@@ -61,6 +65,9 @@ func writeManifest(j *Journal) error {
 	rb, _ := json.MarshalIndent(map[string]any{"job": id, "finished": now, "items": receipt}, "", " ")
 	return os.WriteFile(filepath.Join(dir, "receipts", id+".json"), rb, 0o600)
 }
+
+// FreeBytes reports the space available to this user at path.
+func FreeBytes(path string) (int64, error) { return freeBytes(path) }
 
 func freeBytes(path string) (int64, error) {
 	var st syscall.Statfs_t

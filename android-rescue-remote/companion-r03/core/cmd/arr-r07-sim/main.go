@@ -18,9 +18,11 @@ import (
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/r07sim"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/saved"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/secure"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/synth"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/vault"
 )
 
 func main() {
@@ -29,10 +31,16 @@ func main() {
 	interval := flag.Duration("interval", 5*time.Second, "simulated check-in interval")
 	port := flag.Int("port", 0, "app port")
 	offline := flag.Bool("second-offline", true, "add a second phone that never checks in")
+	restic := flag.String("restic", "", "R0.9: restic program; enables saved copies in the simulated app")
+	stBin := flag.String("syncthing", "", "R0.9: Syncthing program for the optional continuous-copy panel")
+	deadFile := flag.String("dead-file", "", "R0.9: while this file exists the simulated phone is unreachable (dead phone)")
 	flag.Parse()
 	if *work == "" {
 		d, _ := os.MkdirTemp("", "arr-r07-sim-")
 		*work = d
+	}
+	if abs, err := filepath.Abs(*work); err == nil {
+		*work = abs
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -49,7 +57,7 @@ func main() {
 	store := &remote.FileStore{Path: filepath.Join(*work, "devices.json")}
 	p := &r07sim.Phone{Name: "Pixel test phone", Scopes: scopes, Servers: []string{server}, Interval: *interval, Direct: loop, Logf: logf, Fallback: true,
 		Presence: rendezvous.Presence{Battery: 64, Charging: true, Network: "wifi", Unmetered: true, CheckinS: int(interval.Seconds()), Folders: 2,
-			Version: "0.8.0-sim", Fast: true, Fallback: true}}
+			Version: "0.9.0-sim", Fast: true, Fallback: true}}
 	if err := store.Add(p.Enrol()); err != nil {
 		panic(err)
 	}
@@ -60,6 +68,15 @@ func main() {
 		}
 	}
 	go p.Run(ctx)
+	if *deadFile != "" {
+		go func() {
+			for ctx.Err() == nil {
+				_, err := os.Stat(*deadFile)
+				p.SetOffline(err == nil)
+				time.Sleep(500 * time.Millisecond)
+			}
+		}()
+	}
 	app := &deskapp.App{Store: store, Root: filepath.Join(*work, "Android Rescue R07"), Direct: loop, Logf: logf, NoPortMap: true,
 		Pair: func(ctx context.Context, invite, name string, onSAS func(string)) (remote.Device, error) {
 			onSAS("482 913")
@@ -67,6 +84,14 @@ func main() {
 			q := &r07sim.Phone{Name: name, Servers: []string{server}}
 			return q.Enrol(), nil
 		}}
+	if *restic != "" {
+		state := filepath.Join(*work, "Android Rescue R07", ".state")
+		app.Saved = &saved.Manager{Restic: *restic, Secrets: &vault.FileSecrets{Dir: state}, StateDir: state, Logf: logf}
+	}
+	if *stBin != "" {
+		// Simulation: Syncthing on loopback only, no public discovery or relays.
+		app.Sync = deskapp.NewSyncLoopback(*stBin, filepath.Join(*work, "Android Rescue R07", ".state"), "tcp://127.0.0.1:22000")
+	}
 	url, err := app.Start(ctx, *port)
 	if err != nil {
 		panic(err)

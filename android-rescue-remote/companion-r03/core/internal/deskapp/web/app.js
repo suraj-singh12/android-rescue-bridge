@@ -1,5 +1,5 @@
 "use strict";
-// R0.7 desktop evaluation app. Plain DOM, no external code. All text is
+// R0.7–R0.9 desktop evaluation app. Plain DOM, no external code. All text is
 // inserted with textContent; phone-provided names are never parsed as HTML.
 const $ = (s, el = document) => el.querySelector(s);
 const STATES = {
@@ -12,7 +12,9 @@ const PHASES = {
   removed: "Phone removed this computer", paused: "Paused", cancelled: "Cancelled", failed: "Could not continue",
 };
 const FILTERS = { photos: "Photos", videos: "Videos", documents: "Documents", audio: "Audio", all: "Everything", selected: "Selected files", browse: "Browse" };
-let state = { devices: [], jobs: [] };
+let state = { devices: [], jobs: [], saved: {}, sync: {} };
+const when = (ms) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const KIND = { recover: null, backup: "Keep a copy", restore: "From saved copy" };
 const open = new Set();
 
 async function api(path, body) {
@@ -43,6 +45,9 @@ function renderDevices() {
       $(".quick", card).onclick = () => newJob(d.id, $(".filter", card).value, $(".fb", card).checked);
       $(".browse", card).onclick = () => newJob(d.id, "browse", $(".fb", card).checked);
       $(".forget", card).onclick = () => forget(d.id, d.name);
+      $(".from-saved", card).onclick = () => openBrowse(d.id, d.name);
+      $(".sync-link", card).onclick = () => syncLink(d.id, $(".sync-id", card).value);
+      $(".sync-unlink", card).onclick = () => syncUnlink(d.id);
       const saveBackup = () => api(`/api/devices/${d.id}/backup`, {
         enabled: $(".bk-on", card).checked, every_hours: +$(".bk-every", card).value, limit_gb: +$(".bk-limit", card).value,
       }).catch((e) => alert(e.message));
@@ -74,8 +79,183 @@ function renderDevices() {
     $(".folder", card).textContent = `Saved under ${d.folder}`;
     const usable = !["removed", "off"].includes(d.state);
     $(".quick", card).disabled = $(".browse", card).disabled = !usable;
+    renderSavedBlock(card, d);
+    renderSync(card, d);
   }
   for (const card of [...box.children]) if (!state.devices.some((d) => d.id === card.dataset.id)) card.remove();
+}
+
+function renderSavedBlock(card, d) {
+  const block = $(".saved-block", card);
+  const sv = d.saved;
+  const on = state.saved && state.saved.enabled;
+  block.hidden = !state.saved || !state.saved.available;
+  const line = $(".saved-line", card), warn = $(".saved-warn", card);
+  const parts = [];
+  if (!on) parts.push("Saved copies are off. Turn them on below to recover files even if the phone stops working.");
+  else if ((!sv || !sv.last) && !(d.backup && d.backup.enabled)) parts.push("No saved copy yet. Turn on “Keep a copy on this Mac automatically” under Keep a copy and settings.");
+  else if (!sv || !sv.last) parts.push("No saved copy yet. The next automatic copy creates one.");
+  else {
+    parts.push(`Last saved copy ${when(sv.last)} · ${sv.files} files · ${size(sv.bytes)}`);
+    if (sv.last_verified) parts.push(`test recovery passed ${ago(sv.last_verified)}`);
+    if (state.saved.offmac) parts.push(sv.offmac_last ? `also kept away from this Mac ${ago(sv.offmac_last)}` : "not yet copied away from this Mac");
+  }
+  if (sv && sv.busy) parts.push(sv.busy + " …");
+  line.textContent = parts.join(" · ");
+  const w = [];
+  if (sv && sv.partial) w.push(`The last copy was interrupted: ${sv.pending} files are not saved yet and will be copied next time.`);
+  if (sv && sv.failed) w.push(`${sv.failed} file${sv.failed > 1 ? "s" : ""} could not be copied (the phone did not allow it or the file changed while copying).`);
+  if (sv && sv.unusual) w.push("Many files changed or disappeared on the phone at once. The saved copy from before is kept until you decide, and automatic clean-up is paused.");
+  if (sv && sv.error) w.push(sv.error);
+  if (sv && sv.offmac_error) w.push("Copy away from this Mac: " + sv.offmac_error);
+  warn.hidden = w.length === 0;
+  warn.textContent = w.join(" ");
+  warn.className = "saved-warn facts" + (sv && (sv.error || sv.offmac_error) ? " error" : "");
+  $(".from-saved", card).hidden = !(on && sv && sv.last);
+}
+
+function renderSync(card, d) {
+  const box = $(".sync", card);
+  const g = state.sync || {};
+  box.hidden = !g.available;
+  if (!g.available) return;
+  const v = d.synced;
+  $(".sync-mac", card).textContent = g.mac_id ? `This Mac's Syncthing ID: ${g.mac_id}` : "Syncthing starts on this Mac when you link a phone.";
+  const qr = $(".sync-qr", card);
+  if (g.mac_id && qr.hidden) { qr.src = "/api/sync/qr"; qr.hidden = false; }
+  $(".sync-link-row", card).hidden = !!(v && v.linked);
+  $(".sync-unlink", card).hidden = !(v && v.linked);
+  const st = $(".sync-status", card);
+  if (!v || !v.linked) { st.textContent = g.error ? g.error : ""; $(".sync-offers", card).replaceChildren(); return; }
+  const parts = [v.connected ? (v.slow ? "Connected (slower route)" : "Connected") : "Phone not connected now"];
+  for (const f of v.folders || []) {
+    parts.push(`${f.label}: ${f.state === "copying" ? `copying, ${f.need_files} files (${size(f.need_bytes)}) to go` : f.state === "up to date" ? `up to date, ${f.files} files` : f.state === "waiting" ? `${f.files} files as of the last sync` : "needs attention"}`);
+  }
+  st.textContent = parts.join(" · ");
+  const offers = $(".sync-offers", card);
+  offers.replaceChildren();
+  for (const o of v.offered || []) {
+    const row = document.createElement("div");
+    row.className = "row small";
+    const t = document.createElement("span");
+    t.textContent = `The phone offers “${o.label}”.`;
+    const b = document.createElement("button");
+    b.className = "soft";
+    b.textContent = "Keep copies of this folder";
+    b.onclick = () => api(`/api/devices/${d.id}/sync/accept`, { folder: o.id }).then(refresh).catch((e) => alert(e.message));
+    row.append(t, b);
+    offers.append(row);
+  }
+}
+
+async function syncLink(id, phone) {
+  try { await api(`/api/devices/${id}/sync/link`, { phone }); } catch (e) { alert(e.message); }
+  refresh();
+}
+async function syncUnlink(id) {
+  if (!confirm("Stop continuous copies from this phone's Syncthing? Files already copied and saved copies stay on this Mac.")) return;
+  try { const r = await api(`/api/devices/${id}/sync/unlink`, {}); if (r.note) alert(r.note); } catch (e) { alert(e.message); }
+  refresh();
+}
+
+function renderSavedPanel() {
+  const sv = state.saved || {};
+  $("#saved-missing").hidden = !!sv.available;
+  $("#saved-enable").disabled = !sv.available;
+  $("#saved-off").hidden = !!sv.enabled;
+  $("#saved-on").hidden = !sv.enabled;
+  if (!sv.enabled) return;
+  const f = [`Kept encrypted in ${sv.folder}`, `using ${size(sv.used_bytes || 0)}`];
+  f.push(sv.secrets === "keychain" ? "key in the macOS Keychain" : "key in an evaluation file (test use only)");
+  if (sv.code_set) f.push(`recovery code made ${when(sv.code_set)}`);
+  if (sv.offmac) f.push(`also copied to ${sv.offmac}`);
+  if (sv.last_check) f.push(sv.check_error ? `last check found a problem: ${sv.check_error}` : `last full check ${ago(sv.last_check)}`);
+  $("#saved-facts").textContent = f.join(" · ");
+  if (document.activeElement !== $("#saved-policy")) $("#saved-policy").value = sv.policy || "1y";
+  $("#offmac-stop").hidden = !sv.offmac;
+}
+
+function showCode(code) {
+  $("#code-value").textContent = code;
+  $("#code-box").hidden = false;
+  $("#code-done").focus();
+}
+
+let browsing = null;
+async function openBrowse(id, name) {
+  browsing = { id, name, files: [], version: null };
+  $("#browse").hidden = false;
+  $("#browse-h").textContent = `Recover from saved copies · ${name}`;
+  $("#files").hidden = true;
+  say($("#files-status"), "");
+  const box = $("#versions");
+  box.replaceChildren();
+  say(box, "Reading saved copies …");
+  $("#browse").scrollIntoView({ behavior: "smooth" });
+  try {
+    const r = await api(`/api/devices/${id}/saved`);
+    box.replaceChildren();
+    if (!r.versions.length) { say(box, "No saved copies for this phone yet."); return; }
+    for (const v of r.versions) {
+      const row = document.createElement("div");
+      row.className = "row small version";
+      const t = document.createElement("span");
+      t.textContent = `${when(v.time)} · ${v.files} files · ${size(v.bytes)} · ${v.source === "offmac" ? "away from this Mac" : "on this Mac"}${v.partial ? " · partial" : ""}${v.unusual ? " · after an unusual change" : ""}`;
+      const b = document.createElement("button");
+      b.className = "soft";
+      b.textContent = "Show files";
+      b.onclick = () => showFiles(v);
+      row.append(t, b);
+      box.append(row);
+    }
+  } catch (e) { say(box, e.message, "error"); }
+}
+
+async function showFiles(v) {
+  browsing.version = v;
+  $("#files").hidden = false;
+  say($("#files-status"), "");
+  $("#files-head").textContent = "Reading …";
+  try {
+    const r = await api(`/api/devices/${browsing.id}/saved/${v.source}/${v.id}`);
+    browsing.files = r.files;
+    const gone = r.files.filter((f) => f.gone).length;
+    $("#files-head").textContent = `Saved copy of ${when(r.taken)}: ${r.files.length} files${r.complete ? "" : `, partial (${r.pending} not saved)`}` +
+      (gone ? ` · ${gone} of them were not on the phone at the newest copy (deleted or renamed)` : "");
+    $("#browse-warn").textContent = `This is the phone as it was on ${when(r.taken)}, not what is on the phone now.`;
+    drawFiles();
+  } catch (e) { $("#files-head").textContent = e.message; }
+}
+
+const EXT = { photos: /\.(jpe?g|png|heic|heif|webp|gif|dng|raw)$/i, videos: /\.(mp4|mov|3gp|mkv|webm|avi|m4v)$/i,
+  documents: /\.(pdf|docx?|xlsx?|pptx?|txt|odt|ods|rtf|csv|md|epub)$/i, audio: /\.(mp3|m4a|aac|wav|ogg|opus|flac|amr)$/i };
+function drawFiles() {
+  const flt = $("#files-filter").value;
+  const tree = $("#files-tree");
+  tree.replaceChildren();
+  const shown = browsing.files.filter((f) => flt === "all" || (flt === "gone" ? f.gone : EXT[flt] && EXT[flt].test(f.path))).slice(0, 2000);
+  for (const f of shown) {
+    const l = document.createElement("label");
+    const c = document.createElement("input");
+    c.type = "checkbox"; c.value = `${f.scope}/${f.path}`; c.checked = $("#files-all").checked;
+    const n = document.createElement("span");
+    n.textContent = `${f.scope}/${f.path}${f.gone ? " · not on the phone now" : ""}${f.stale ? " · older version" : ""}`;
+    const sz = document.createElement("span");
+    sz.className = "size"; sz.textContent = size(f.size);
+    l.append(c, n, sz);
+    tree.append(l);
+  }
+  if (!shown.length) say(tree, "No files match.");
+}
+
+async function restoreSelected() {
+  const keys = [...$("#files-tree").querySelectorAll("input:checked")].map((c) => c.value);
+  if (!keys.length) { say($("#files-status"), "Choose at least one file.", "error"); return; }
+  try {
+    await api(`/api/devices/${browsing.id}/restore`, { source: browsing.version.source, snapshot: browsing.version.id, keys });
+    say($("#files-status"), `Recovering ${keys.length} files. Progress is shown below.`);
+  } catch (e) { say($("#files-status"), e.message, "error"); }
+  refresh();
 }
 
 function jobText(j) {
@@ -99,7 +279,7 @@ async function renderJobs() {
     const head = document.createElement("div");
     head.className = "job-head";
     const title = document.createElement("h3");
-    title.textContent = `${j.kind === "backup" ? "Keep a copy" : FILTERS[j.filter] || j.filter} · ${dev ? dev.name : "Removed phone"}`;
+    title.textContent = `${KIND[j.kind] || FILTERS[j.filter] || j.filter} · ${dev ? dev.name : "Removed phone"}`;
     const pill = document.createElement("span");
     pill.className = `pill ${["stopped", "removed", "failed"].includes(j.phase) ? "removed" : ["paused", "waiting"].includes(j.phase) ? "paused" : ""}`;
     pill.textContent = PHASES[j.phase] || j.phase;
@@ -119,6 +299,23 @@ async function renderJobs() {
       : j.phase === "fallback" ? "About 16 MB every 3 hours within ntfy.sh's free limits. Larger files wait for a direct connection." : "";
     info.textContent = [jobText(j), j.reason, hint].filter(Boolean).join(" · ");
     el.append(info);
+    if (j.kind === "restore") {
+      const n = document.createElement("p");
+      n.className = "hint";
+      n.textContent = `From the saved copy of ${when(j.saved_at)}${j.source === "offmac" ? ", kept away from this Mac" : ""}. These are not the phone's current files.`;
+      el.append(n);
+    }
+    if (j.kind === "recover" && j.phase === "waiting" && dev && dev.saved && dev.saved.last && state.saved.enabled) {
+      const n = document.createElement("div");
+      n.className = "row small";
+      const t = document.createElement("span");
+      t.textContent = `The phone has not answered yet. A saved copy from ${when(dev.saved.last)} is available now.`;
+      const b = document.createElement("button");
+      b.className = "soft"; b.textContent = "Recover from the saved copy instead";
+      b.onclick = () => openBrowse(dev.id, dev.name);
+      n.append(t, b);
+      el.append(n);
+    }
     const dest = document.createElement("p");
     dest.className = "path";
     dest.textContent = j.dest;
@@ -130,7 +327,7 @@ async function renderJobs() {
     if (j.running && !terminal) btn("Pause", "soft", () => act(j.id, "pause"));
     if (!j.running && !terminal) btn("Resume", "primary", () => act(j.id, "resume"));
     if (!terminal) btn("Cancel", "link", () => act(j.id, "cancel"));
-    if (t.failed || (terminal && t.pending)) btn("Retry failed files", "soft", () => act(j.id, "retry"));
+    if (t.failed || (terminal && t.pending)) btn(j.kind === "restore" ? "Try these files from the phone" : "Retry failed files", "soft", () => act(j.id, "retry"));
     el.append(row);
     if (j.phase === "choosing") await chooser(el, j);
     box.append(el);
@@ -202,6 +399,7 @@ async function refresh() {
     return;
   }
   $("#store-note").hidden = state.store !== "insecure-file";
+  renderSavedPanel();
   renderDevices();
   renderPair(state.pairing);
   const focusInTree = document.activeElement && document.activeElement.closest(".tree");
@@ -215,6 +413,34 @@ $("#pair-go").onclick = async () => {
   catch (e) { say($("#pair-status"), e.message, "error"); }
   refresh();
 };
+$("#saved-enable").onclick = async () => {
+  try { const r = await api("/api/saved/enable", { policy: $("#saved-policy-new").value }); showCode(r.code); }
+  catch (e) { say($("#saved-status"), e.message, "error"); }
+  refresh();
+};
+$("#saved-policy").onchange = () => api("/api/saved/policy", { policy: $("#saved-policy").value }).catch((e) => alert(e.message));
+$("#saved-code").onclick = async () => {
+  if (!confirm("Make a new recovery code? The current code stops working.")) return;
+  try { const r = await api("/api/saved/code", {}); showCode(r.code); } catch (e) { say($("#saved-status"), e.message, "error"); }
+};
+$("#offmac-go").onclick = async () => {
+  say($("#saved-status"), "Preparing the location …");
+  try { const r = await api("/api/saved/offmac", { repo: $("#offmac").value }); say($("#saved-status"), "Saved copies will also be kept there from the next copy on. Your recovery code has changed:"); showCode(r.code); $("#offmac").value = ""; }
+  catch (e) { say($("#saved-status"), e.message, "error"); }
+  refresh();
+};
+$("#offmac-stop").onclick = async () => {
+  try { const r = await api("/api/saved/offmac/remove", {}); say($("#saved-status"), r.note); } catch (e) { alert(e.message); }
+  refresh();
+};
+$("#saved-verify").onclick = async () => {
+  try { await api("/api/saved/verify", {}); say($("#saved-status"), "Checking saved copies in the background. The result appears above when done."); } catch (e) { alert(e.message); }
+};
+$("#code-done").onclick = () => { $("#code-value").textContent = ""; $("#code-box").hidden = true; say($("#saved-status"), ""); };
+$("#browse-close").onclick = () => { $("#browse").hidden = true; browsing = null; };
+$("#files-filter").onchange = drawFiles;
+$("#files-all").onchange = drawFiles;
+$("#files-go").onclick = restoreSelected;
 $("#code-go").onclick = async () => {
   try { await api("/api/stopcode", { code: $("#code").value }); say($("#code-status"), "Stop sent. The phone ends ongoing recovery at its next check, usually within 15 minutes when it is online."); $("#code").value = ""; }
   catch (e) { say($("#code-status"), e.message, "error"); }

@@ -85,12 +85,16 @@ func runR07(mode, helper, invitePath, out string) bool {
 			}
 		}
 	}
-	if !r07Modes[mode] {
+	if !r07Modes[mode] && !r09Modes[mode] {
 		return false
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	stage = mode
+	if r09Modes[mode] {
+		runR09(ctx, mode, helper, out, func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) })
+		return true
+	}
 	if mode == "stop-code" {
 		fmt.Fprint(os.Stderr, "Emergency stop code: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
@@ -116,6 +120,7 @@ func runR07(mode, helper, invitePath, out string) bool {
 	switch mode {
 	case "app":
 		app := &deskapp.App{Store: st, Root: dataRoot(), Direct: direct(), Logf: logf, NoPortMap: *noPortMap || os.Getenv("ARR_REHEARSAL_LOOPBACK") == "1"}
+		appExtras(app, logf)
 		url, err := app.Start(ctx, *appPort)
 		must(err)
 		fmt.Fprintln(os.Stderr, "Android Rescue · My Devices is running on this Mac only.")
@@ -193,7 +198,17 @@ func runR07(mode, helper, invitePath, out string) bool {
 		if !*noPortMap && !rehearsal {
 			mapper = &remote.Mapper{Client: &portmap.Client{Logf: logf}, Logf: logf}
 		}
-		r := &remote.Runner{Tracker: t, Direct: direct(), Logf: logf, Mapper: mapper, TCP: !*noPortMap && !rehearsal, OnUpdate: func(j *remote.Journal) {
+		sm := savedManager(logf)
+		r := &remote.Runner{Tracker: t, Direct: direct(), Logf: logf, Mapper: mapper, TCP: !*noPortMap && !rehearsal, DoneBody: func(j *remote.Journal) any {
+			var versions, off bool
+			if sm != nil {
+				versions, off = sm.Config().Enabled, sm.Config().OffMac != ""
+			}
+			if sc := remote.SavedCopyOf(j, versions, off); sc != nil {
+				return sc
+			}
+			return nil
+		}, OnUpdate: func(j *remote.Journal) {
 			p, reason := j.PhaseReason()
 			tot := j.Totals()
 			line := fmt.Sprintf("%s %s %d/%d", p, reason, tot.Done, tot.Files-tot.Skipped)
@@ -205,9 +220,18 @@ func runR07(mode, helper, invitePath, out string) bool {
 		stage = "transfer"
 		err = r.Run(wctx, j)
 		p, reason := j.PhaseReason()
+		var savedInfo any
+		if mode == "backup" && sm != nil && sm.Config().Enabled {
+			// R0.9: record the saved copy (also after an interruption).
+			stage = "saved"
+			serr := sm.AfterBackup(ctx, j, d.Name, filepath.Dir(dest), 0)
+			st := sm.Status(d.ID)
+			savedInfo = map[string]any{"ok": serr == nil, "error": errText(serr), "files": st.Files, "partial": st.Partial,
+				"verified": st.LastVerified > 0, "offmac": st.OffMacLast > 0, "offmac_error": st.OffMacErr}
+		}
 		emit(map[string]any{"event": "result", "ok": err == nil && p == remote.PhaseComplete, "stage": p, "reason": reason,
 			"totals": j.Totals(), "windows": j.Windows, "connects": j.Connects, "paths": j.Paths, "job": j.Spec.ID,
-			"mailbox_files": j.ViaMailbox(), "wakes": j.Wakes, "portmaps": mapper.Granted(), "last_error": j.LastError})
+			"mailbox_files": j.ViaMailbox(), "wakes": j.Wakes, "portmaps": mapper.Granted(), "last_error": j.LastError, "saved": savedInfo})
 		if err != nil || p != remote.PhaseComplete {
 			os.Exit(2)
 		}
