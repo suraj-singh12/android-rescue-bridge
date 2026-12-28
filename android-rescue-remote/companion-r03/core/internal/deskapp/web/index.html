@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android Rescue · My Devices</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.11 evaluation preview</p></div></div>
+  <span class="badge">Synthetic data only</span>
+</header>
+<main>
+  <p id="store-note" class="note warn" hidden>This preview stores pairings in a local evaluation file, not the macOS Keychain. Use it only with test phones.</p>
+  <section aria-labelledby="devices-h">
+    <div class="section-head"><h2 id="devices-h">My Devices</h2><button id="pair-open" class="soft">Add a phone</button></div>
+    <div id="devices"></div>
+    <p id="no-devices" class="empty" hidden>No phone yet. On the phone open Companion → My Devices → Add trusted computer, then choose <b>Add a phone</b> here.</p>
+  </section>
+
+  <section id="live" class="panel" hidden aria-labelledby="live-h">
+    <div class="section-head"><h2 id="live-h">Files on the phone</h2><button id="live-close" class="link">End session</button></div>
+    <div class="perm-row"><span id="live-perm" class="pill"></span><span id="live-status" class="facts" aria-live="polite"></span></div>
+    <div id="live-space" class="space"></div>
+    <nav id="live-crumbs" class="crumbs" aria-label="Current folder"></nav>
+    <div class="row small toolbar">
+      <input id="live-q" type="search" placeholder="Filter or search names" aria-label="Filter or search names" autocomplete="off" spellcheck="false">
+      <button id="live-search" class="soft">Search subfolders</button>
+      <select id="live-type" aria-label="Show"><option value="all">All files</option><option value="photos">Photos</option><option value="videos">Videos</option><option value="documents">Documents</option><option value="audio">Audio</option></select>
+      <label class="check"><input type="checkbox" id="live-all"> Select all</label>
+    </div>
+    <div class="row small actions-bar">
+      <button id="live-dl" class="primary">Download selected</button>
+      <span id="live-manage" class="row tight" hidden>
+        <button id="live-up" class="soft">Upload files</button><input id="live-file" type="file" multiple hidden>
+        <button id="live-up-dir" class="soft">Upload folder</button><input id="live-dir" type="file" webkitdirectory multiple hidden>
+        <button id="live-mkdir" class="soft">New folder</button>
+        <button id="live-rename" class="soft">Rename</button>
+        <button id="live-copy" class="soft">Copy</button>
+        <button id="live-cut" class="soft">Move</button>
+        <button id="live-paste" class="soft" hidden>Paste here</button>
+        <button id="live-trash" class="danger">Move to trash</button>
+        <button id="live-restore" class="soft" hidden>Put back</button>
+      </span>
+      <button id="live-ask" class="soft" hidden>Ask to manage files</button>
+    </div>
+    <p id="live-msg" aria-live="polite"></p>
+    <div id="live-list" class="tree files"></div>
+    <div id="live-preview" class="preview" hidden>
+      <div class="section-head"><p id="live-preview-name" class="path"></p><button id="live-preview-close" class="link">Close preview</button></div>
+      <img id="live-preview-img" alt="Preview" hidden><pre id="live-preview-text" hidden></pre><p id="live-preview-msg" class="facts"></p>
+    </div>
+    <p id="live-drop" class="hint" hidden>Tip: drag folders from Finder onto the list to upload them with their empty folders.</p>
+    <h3 class="sub-h">Transfers</h3>
+    <div id="live-groups"></div>
+    <div id="live-transfers"><p class="empty">No transfers yet.</p></div>
+    <p id="live-receipts" class="hint"></p>
+  </section>
+
+  <section id="pair" class="panel" hidden aria-labelledby="pair-h">
+    <h2 id="pair-h">Add a phone</h2>
+    <ol class="steps">
+      <li>On the phone choose the folders your Mac may read and tap <b>Start pairing</b>.</li>
+      <li>Send the invitation to yourself privately and paste it below.</li>
+      <li>Compare the code here with the phone. Tap <b>Trust Mac</b> on the phone only if every digit matches.</li>
+    </ol>
+    <label for="invite">Invitation from the phone</label>
+    <textarea id="invite" rows="3" spellcheck="false" autocomplete="off" placeholder="ARRP-…"></textarea>
+    <label for="pname">Name for this phone</label>
+    <input id="pname" maxlength="40" value="My phone">
+    <div class="row"><button id="pair-go" class="primary">Pair</button><button id="pair-close" class="link">Close</button></div>
+    <div id="pair-status" aria-live="polite"></div>
+  </section>
+
+  <section id="browse" class="panel" hidden aria-labelledby="browse-h">
+    <div class="section-head"><h2 id="browse-h">Recover from saved copies</h2><button id="browse-close" class="link">Close</button></div>
+    <p class="note warn" id="browse-warn">Saved copies show the phone as it was on the date you choose, not what is on the phone now.</p>
+    <div id="versions"></div>
+    <div id="files" hidden>
+      <p id="files-head" class="facts"></p>
+      <div class="row small"><label class="check"><input type="checkbox" id="files-all"> Select all</label>
+        <select id="files-filter" aria-label="Show"><option value="all">All files</option><option value="photos">Photos</option><option value="videos">Videos</option><option value="documents">Documents</option><option value="audio">Audio</option><option value="gone">Not on the phone at the newest copy</option></select></div>
+      <div id="files-tree" class="tree"></div>
+      <div class="row"><button id="files-go" class="primary">Recover selected</button><span id="files-status" aria-live="polite"></span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="jobs-h">
+    <h2 id="jobs-h">Recoveries and copies</h2>
+    <div id="jobs"></div>
+    <p id="no-jobs" class="empty">Nothing yet. Choose Quick Rescue or Open files on a phone above.</p>
+  </section>
+
+  <section class="panel quiet" aria-labelledby="saved-h">
+    <h2 id="saved-h">Saved copies <span class="optional">optional</span></h2>
+    <p class="hint">Saved copies let you recover files even when the phone is lost, broken or switched off. Each automatic copy is kept as a dated, encrypted saved copy. Deleting or changing a file on the phone never removes it from earlier saved copies.</p>
+    <div id="saved-off">
+      <p class="facts" id="saved-missing" hidden>Saved copies need the restic program included in the kit. Start Android Rescue from the kit to use them.</p>
+      <div class="row small"><label>Keep earlier copies for <select id="saved-policy-new"><option value="3m">3 months</option><option value="1y" selected>1 year</option><option value="2y">2 years</option><option value="forever">Always</option></select></label></div>
+      <div class="row"><button id="saved-enable" class="primary">Turn on saved copies</button></div>
+    </div>
+    <div id="saved-on" hidden>
+      <p class="facts" id="saved-facts"></p>
+      <div class="row small"><label>Keep earlier copies for <select id="saved-policy"><option value="3m">3 months</option><option value="1y">1 year</option><option value="2y">2 years</option><option value="forever">Always</option></select></label></div>
+      <label for="offmac">Also keep an encrypted copy away from this Mac (optional)</label>
+      <p class="hint">A folder on a USB drive or your home NAS, or storage you already set up with rclone (for example <span class="path">rclone:onedrive:AndroidRescue</span>). Android Rescue never creates accounts or uploads anywhere you did not choose.</p>
+      <div class="row"><input id="offmac" size="44" placeholder="/Volumes/USB/Android Rescue" autocomplete="off" spellcheck="false"><button id="offmac-go" class="soft">Use this location</button><button id="offmac-stop" class="link" hidden>Stop copying there</button></div>
+      <div class="row"><button id="saved-verify" class="soft">Check saved copies now</button><button id="saved-code" class="link">Make a new recovery code</button></div>
+    </div>
+    <div id="code-box" class="note warn" hidden role="alert">
+      <p><b>Your recovery code</b> (shown only now):</p>
+      <p class="code" id="code-value"></p>
+      <p>Write it down and keep it away from this Mac. With this code and the free restic program, the saved copies open on any computer, even if this Mac is lost. Android Rescue does not keep it.</p>
+      <button id="code-done" class="primary">I have written it down</button>
+    </div>
+    <div id="saved-status" aria-live="polite"></div>
+  </section>
+
+  <section class="panel quiet" aria-labelledby="stop-h">
+    <h2 id="stop-h">Emergency stop</h2>
+    <p>Lost the Mac you trusted? Enter the emergency stop code the phone showed when you turned on ongoing recovery. The phone ends ongoing recovery at its next check.</p>
+    <div class="row"><input id="code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" aria-label="Emergency stop code"><button id="code-go" class="danger">Send stop</button></div>
+    <div id="code-status" aria-live="polite"></div>
+  </section>
+</main>
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h3 id="ask-title"></h3>
+    <p id="ask-text"></p>
+    <input id="ask-input" autocomplete="off" spellcheck="false" aria-labelledby="ask-title">
+    <label class="check" id="ask-check-row"><input type="checkbox" id="ask-check"> <span id="ask-check-text"></span></label>
+    <div id="ask-choices"></div>
+    <div class="row"><button value="ok" id="ask-ok" class="primary">OK</button><button value="cancel" class="link">Cancel</button></div>
+  </form>
+</dialog>
+<template id="device-t">
+  <article class="device">
+    <div class="device-head">
+      <div><h3 class="name"></h3><p class="seen"></p></div>
+      <span class="pill"></span>
+    </div>
+    <p class="explain"></p>
+    <p class="facts"></p>
+    <div class="actions">
+      <select class="filter" aria-label="What to recover">
+        <option value="photos">Photos</option><option value="videos">Videos</option>
+        <option value="documents">Documents</option><option value="audio">Audio</option>
+        <option value="all">Everything authorised</option>
+      </select>
+      <button class="primary quick">Quick Rescue</button>
+      <button class="soft live-open">Open files</button>
+      <button class="soft manage-open">Manage files…</button>
+    </div>
+    <label class="check small-gap"><input type="checkbox" class="fb"> If no direct connection is possible, copy small files slowly through the encrypted mailbox (the phone must allow it too)</label>
+    <div class="saved-block">
+      <p class="saved-line facts"></p>
+      <p class="saved-warn facts" hidden></p>
+      <div class="row"><button class="soft from-saved">Recover from saved copies</button></div>
+    </div>
+    <details class="more">
+      <summary>Keep a copy and settings</summary>
+      <label class="check"><input type="checkbox" class="bk-on"> Keep a copy on this Mac automatically</label>
+      <div class="row small"><label>Every <input type="number" class="bk-every" min="6" max="168" value="24"> hours</label>
+      <label>Limit <input type="number" class="bk-limit" min="0" max="4096" value="0"> GB (0 = no limit)</label></div>
+      <p class="hint">The phone copies only when its owner allowed scheduled copies, and only on Wi‑Fi or while charging if they chose that. Existing copies are never replaced.</p>
+      <p class="hint folder"></p>
+      <div class="sync">
+        <p class="small-gap"><b>Continuous copies with Syncthing (optional)</b></p>
+        <p class="hint sync-explain">Install the free Syncthing-Fork app on the phone, add this Mac there, and share folders as “Send only”. This Mac keeps every version it receives. It works on more networks than direct copies, but copies only while both are on.</p>
+        <p class="hint sync-mac"></p>
+        <img class="sync-qr" alt="QR code of this Mac's Syncthing ID" width="160" height="160" hidden>
+        <div class="row small sync-link-row"><input class="sync-id" size="44" placeholder="Phone's Syncthing device ID" autocomplete="off" spellcheck="false" aria-label="Phone's Syncthing device ID"><button class="soft sync-link">Link</button></div>
+        <p class="facts sync-status"></p>
+        <div class="sync-offers"></div>
+        <button class="link sync-unlink" hidden>Stop continuous copies</button>
+      </div>
+      <button class="link forget">Forget this phone</button>
+    </details>
+  </article>
+</template>
+<script src="app.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

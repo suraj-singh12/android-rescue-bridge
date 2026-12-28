@@ -1,0 +1,25 @@
+package: name='com.androidrescue.remote.companion.r09' versionCode='10' versionName='0.10.0-proto-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'31'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+Signer #1 certificate SHA-1 digest: 92a8068b899f55d034c6f3d8164e5d9e5505468a
+Signer #1 certificate MD5 digest: f01648ed4d93a7fa54832d03f0608c29
+Signer #1 public key SHA-256 digest: a780eb9eef51661e4e08e207ce335b7727fdd021ae45ca9161e5025bbc663855
+Signer #1 public key SHA-1 digest: 7c6365f57301429aa43922212c0c7ca26ef2637e
+Signer #1 public key MD5 digest: 5309e757fa462d0726dd25585e24f636
+zipalign -c -P 16 4: OK
+size_bytes 24311187
+sha256 da2b19766793a652cc941bec2b5a99633b2422bad9e1470b858fe7be20ead2d1
+r09_apk_size_bytes 23498211
+r09_signer Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1

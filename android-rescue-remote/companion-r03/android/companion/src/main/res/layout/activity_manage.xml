@@ -1,0 +1,80 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:orientation="vertical"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:layout_width="match_parent">
+    <com.androidrescue.remote.companion.ui.ReadingColumn
+        android:orientation="vertical"
+        android:layout_height="match_parent"
+        android:paddingHorizontal="20dp"
+        android:layout_width="match_parent">
+        <ScrollView
+            android:id="@+id/scroll"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:layout_width="match_parent">
+            <LinearLayout
+                android:orientation="vertical"
+                android:paddingTop="14dp"
+                android:paddingBottom="16dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <ImageView
+                    android:id="@+id/manage_art"
+                    android:src="@drawable/computer"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:importantForAccessibility="no"
+                    android:layout_gravity="center"
+                    android:padding="18dp"
+                    android:background="@drawable/mint"
+                    android:layout_marginTop="24dp" />
+                <TextView android:id="@+id/manage_title" android:gravity="center" android:text="@string/manage_title"
+                    android:accessibilityHeading="true" android:layout_marginTop="14dp" style="@style/Title" />
+                <TextView android:id="@+id/manage_who" android:gravity="center" android:layout_marginTop="12dp" style="@style/Label" />
+                <TextView android:id="@+id/manage_detail" android:text="@string/manage_detail" android:layout_marginTop="18dp" style="@style/Body" />
+                <LinearLayout android:id="@+id/manage_where_group" android:orientation="vertical" android:visibility="gone"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <TextView android:text="@string/manage_where" android:layout_marginTop="18dp" style="@style/Label" />
+                    <RadioGroup android:id="@+id/manage_where" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <RadioButton android:id="@+id/manage_where_folders" android:minHeight="48dp" android:text="@string/manage_where_folders"
+                            android:checked="true" android:filterTouchesWhenObscured="true" style="@style/Body" />
+                        <RadioButton android:id="@+id/manage_where_all" android:minHeight="48dp" android:text="@string/manage_where_all"
+                            android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    </RadioGroup>
+                    <CheckBox android:id="@+id/manage_changes" android:minHeight="48dp" android:text="@string/manage_changes"
+                        android:checked="true" android:visibility="gone" android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    <TextView android:id="@+id/manage_all_summary" android:text="@string/manage_all_summary" android:visibility="gone"
+                        android:layout_marginTop="4dp" style="@style/Caption" />
+                </LinearLayout>
+                <TextView android:id="@+id/manage_folders_label" android:text="@string/manage_folders_label" android:layout_marginTop="18dp" style="@style/Label" />
+                <TextView android:id="@+id/manage_folders" android:layout_marginTop="4dp" style="@style/Body" />
+                <TextView android:id="@+id/manage_none" android:text="@string/manage_none" android:layout_marginTop="4dp"
+                    android:visibility="gone" style="@style/Body" />
+                <TextView android:text="@string/manage_for" android:layout_marginTop="18dp" style="@style/Label" />
+                <RadioGroup android:id="@+id/manage_minutes" android:orientation="vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <RadioButton android:id="@+id/manage_15" android:minHeight="48dp" android:text="@string/manage_15"
+                        android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    <RadioButton android:id="@+id/manage_30" android:minHeight="48dp" android:text="@string/manage_30"
+                        android:checked="true" android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    <RadioButton android:id="@+id/manage_60" android:minHeight="48dp" android:text="@string/manage_60"
+                        android:filterTouchesWhenObscured="true" style="@style/Body" />
+                </RadioGroup>
+                <TextView android:text="@string/manage_safety" android:layout_marginTop="14dp" style="@style/Caption" />
+            </LinearLayout>
+        </ScrollView>
+        <Button android:id="@+id/manage_allow" android:text="@string/manage_allow"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:filterTouchesWhenObscured="true" style="@style/Action" />
+        <Button android:id="@+id/manage_choose" android:text="@string/manage_choose"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="gone" android:filterTouchesWhenObscured="true" style="@style/Action" />
+        <Button android:id="@+id/manage_decline" android:text="@string/manage_decline"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp" android:filterTouchesWhenObscured="true" style="@style/Action.Link" />
+    </com.androidrescue.remote.companion.ui.ReadingColumn>
+</LinearLayout>

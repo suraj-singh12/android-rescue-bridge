@@ -1,0 +1,85 @@
+PASS accept-r011.sh syntax
+PASS Rescue-R011.command syntax
+PASS menu lists quick, extended phases and rehearse
+PASS folders.py syntax
+PASS unknown phase prints the menu
+# Android Rescue R0.11 · rehearse · 2026-12-28 11:54
+
+Kit 4d7963e136e4
+
+| Check | Result | Detail |
+|---|---|---|
+| sim: live session connects | PASS | read-only |
+| sim: live session is read-only | PASS |  |
+| sim: download and verify | PASS | 2 files, SHA-256 checked |
+| sim: changes refused in a read-only session | PASS |  |
+| sim: owner allows changes | PASS | simulated tap |
+| sim: upload twice keeps both, verified | PASS | up.bin, up (1).bin |
+| sim: delete goes to the phone's trash | PASS |  |
+| sim: folder not opened for changes is refused | PASS |  |
+| sim: owner declines | PASS | the phone's owner declined the request |
+| sim: phone paired | PASS | Pixel |
+| sim: owner allowed changes | PASS |  |
+| sim: phone supports folder features | PASS | list_offset,replace_copy,restore |
+| sim: upload a folder tree | PASS | 304 files, 41 folders, done in 0.8 s |
+| sim: download it back, every byte and empty folder | PASS | done, 307 of 307 entries match |
+| sim: upload again with skip: nothing replaced | PASS | 304 skipped |
+| sim: copy the folder on the phone | PASS | done |
+| sim: move the copy into another folder | PASS | done |
+| sim: moving a folder into itself is refused | PASS | a folder cannot go inside itself |
+| sim: delete the moved copy to the trash | PASS | .Android Rescue trash/2026-12-28 11.54.36/ARR-R011 tree 115431 (1) |
+| sim: put it back from the trash | PASS | ARR-R011 tree 115431/many/ARR-R011 tree 115431 (1) |
+| stage | INFO |   |
+| facts | INFO | {"seconds_to_approval": 2, "storage": "folders", "upload_s": 0.8, "download_s": 1.0, "test_folder": "DCIM/ARR-R011 tree 115431", "files": 304} |
+| sim: turn on saved copies | PASS | recovery code shown once |
+| sim: automatic saved copy and test recovery | PASS | 17 s |
+| sim: recover with the phone gone | PASS | 15 files verified in 3 s |
+| sim: new computer with only the recovery code | PASS | 15 files verified |
+PASS sim: live session connects
+PASS sim: live session is read-only
+PASS sim: download and verify
+PASS sim: changes refused in a read-only session
+PASS sim: owner allows changes
+PASS sim: upload twice keeps both, verified
+PASS sim: delete goes to the phone's trash
+PASS sim: folder not opened for changes is refused
+PASS sim: owner declines
+PASS sim: upload a folder tree
+PASS sim: download it back, every byte and empty folder
+PASS sim: upload again with skip: nothing replaced
+PASS sim: copy the folder on the phone
+PASS sim: move the copy into another folder
+PASS sim: moving a folder into itself is refused
+PASS sim: delete the moved copy to the trash
+PASS sim: put it back from the trash
+PASS sim: recover with the phone gone
+PASS sim: new computer with only the recovery code
+PASS reviewed zip written
+PASS doctor records this Mac and the Keychain helper step
+PASS cli: live-test, every check passes
+PASS cli: manage-test, every check passes
+PASS cli: declined request reported
+  ok   read-only session · folders shared: 2; open for changes: 0
+  ok   storage usage · 2 of 2 folders report free and total space
+  ok   browse all shared folders · 16 files in 4 folders, 1 ms (0 ms per folder)
+  ok   multi-file download, SHA-256 verified · 15 of 15 files, 22.0 MB in 0.1 s (171.5 MB/s) 
+  ok   links leading outside a folder refused · 1
+  ok   phone refuses every change · 7 of 7 change operations refused (read_only)
+  ok   nothing created · 
+  ok   owner allowed changes · 1 folder(s) until 12:25
+  ok   create folder · ARR-R010-20261228-115518 
+  ok   upload large file, verified on the phone · 32 MiB in 0.2 s (183.0 MB/s) 
+  ok   upload small file · 
+  ok   same name keeps both · saved as "note (1).txt" 
+  ok   replace moves the old file to the trash · old file: ".Android Rescue trash/2026-12-28 11.55.19/large.bin" 
+  ok   download back matches the upload · 
+  ok   folder names never clash · second create: exists
+  ok   rename · 
+  ok   copy · 
+  ok   move · 
+  ok   delete goes to the trash · ".Android Rescue trash/2026-12-28 11.55.19 (1)/renamed.txt" 
+  ok   unsafe names refused · 6 of 6
+  ok   folder root protected · protected
+  ok   many small uploads · 50 of 50 in 0.1 s
+  ok   listing shows the results · 52 entries
+pass=29 fail=0

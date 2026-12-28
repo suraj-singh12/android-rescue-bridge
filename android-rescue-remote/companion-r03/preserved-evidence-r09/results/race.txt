@@ -1,0 +1,17 @@
+go test -race -short ./... (Go 1.26.12, linux/amd64)
+ok arr-desktop
+ok desktop
+ok e2e
+ok harness
+ok netsim
+ok personal
+ok phone
+ok portmap
+ok rendezvous
+ok saved
+ok stsync
+ok transport
+ok vault
+ok wakepush
+ok mobile
+packages ok: 15, failed: 0, DATA RACE reports: 0

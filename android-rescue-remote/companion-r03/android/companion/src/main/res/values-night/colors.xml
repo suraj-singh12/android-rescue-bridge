@@ -1,0 +1,14 @@
+<resources>
+    <color name="canvas">#101A16</color>
+    <color name="ink">#EDF7F1</color>
+    <color name="muted">#B2C8BD</color>
+    <color name="brand">#92E1BA</color>
+    <color name="inverse">#063324</color>
+    <color name="mint">#203D31</color>
+    <color name="line">#344F43</color>
+    <color name="surface">#182821</color>
+    <color name="danger">#FFACA5</color>
+    <color name="alert">#482624</color>
+    <color name="disabled">#ABC0B6</color>
+    <color name="quiet">#2C4037</color>
+</resources>

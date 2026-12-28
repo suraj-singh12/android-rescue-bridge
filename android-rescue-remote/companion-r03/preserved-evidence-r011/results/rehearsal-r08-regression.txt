@@ -1,0 +1,10 @@
+PASS devices lists the phone online
+PASS quick rescue photos verified (6 s)
+PASS recovered photo hashes match
+PASS second backup copies nothing unchanged
+PASS backup receipts written
+PASS repeat recovery never overwrites (new names)
+PASS fallback-enabled recovery still prefers the direct path
+PASS forget removes the pairing here
+PASS forget notices kept for reposting (30 days)
+pass=9 fail=0

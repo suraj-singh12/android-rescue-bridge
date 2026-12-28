@@ -1,0 +1,5 @@
+syncthing,relay-only,limit_mib_s=4,48MiB,11063,4.34
+r09,dead-phone-restore,342,85.9,5608,1385,1386
+r09,partial-backup,328,342,14
+r09,corruption,3,339,2,341
+r09,rclone-webdav-new-mac,342,1761

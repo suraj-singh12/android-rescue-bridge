@@ -26,8 +26,8 @@ android {
         applicationId "com.androidrescue.remote.companion"
         minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
         targetSdk 36
-        versionCode 4
-        versionName "0.4.0-proto"
+        versionCode 11
+        versionName "0.11.0-proto"
         // gomobile AAR ships arm64-v8a and x86_64 only.
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -56,8 +56,36 @@ android {
             signingConfig signingConfigs.release
         }
         debug {
-            applicationIdSuffix ".debug"
+            // R0.7: the R0.6 debug signing key was not archived, so that
+            // build used its own package (D-51). R0.9: the R0.7/R0.8 session
+            // debug key was not archived either, so R0.9 installs as ".r09"
+            // beside R0.8 instead of failing to update it (D-71). R0.10 keeps
+            // ".r09" and the R0.9 key so it updates R0.9 in place (D-79).
+            applicationIdSuffix ".r09"
             versionNameSuffix "-debug"
+            // R0.11 experimental file management may offer All files access
+            // (D-81); only this variant declares MANAGE_EXTERNAL_STORAGE.
+            buildConfigField "boolean", "ALL_FILES", "true"
+        }
+        // R0.11: the same debug app without All files access (selected
+        // folders only). Same package and key, so either one can be
+        // installed over the other; its manifest policy forbids storage
+        // permissions exactly as before.
+        restricted {
+            initWith debug
+            versionNameSuffix "-restricted"
+            buildConfigField "boolean", "ALL_FILES", "false"
+            matchingFallbacks = ["debug"]
+        }
+        release {
+            buildConfigField "boolean", "ALL_FILES", "false"
+        }
+    }
+
+    sourceSets {
+        restricted {
+            manifest.srcFile "src/restricted/AndroidManifest.xml"
+            res.srcDirs = ["src/debug/res"]
         }
     }
 
@@ -102,7 +130,7 @@ android {
 }
 
 dependencies {
-    // gomobile-generated core (stub now; real core later via scripts/build-core-aar.sh).
+    // gomobile-generated core (see scripts/build-core-aar.sh).
     implementation files("libs/arrcore.aar")
 
     testImplementation "junit:junit:4.13.2"
@@ -119,17 +147,23 @@ abstract class ManifestPolicyCheck extends DefaultTask {
     @OutputFile
     abstract RegularFileProperty getReport()
 
+    @Input
+    abstract Property<String> getVariantName()
+
     @TaskAction
     void check() {
         def ns = "http://schemas.android.com/apk/res/android"
         def xml = new groovy.xml.XmlParser(false, true).parse(getMergedManifest().get().asFile)
         def attr = { node, String name -> node.attributes().find { k, v -> k.toString() == "android:" + name || k.toString().endsWith("}" + name) }?.value }
         def perms = xml["uses-permission"].collect { attr(it, "name") } as Set
+        // R0.7: debug builds may hold RECEIVE_BOOT_COMPLETED only because
+        // JobInfo.setPersisted requires it. No receiver may use it.
+        // R0.11: "restricted" is the debug app without All files access.
+        def experimentalAllFiles = getVariantName().get() == "debug"
+        def debug = experimentalAllFiles || getVariantName().get() == "restricted"
         def forbidden = [
-            "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.READ_EXTERNAL_STORAGE",
             "android.permission.WRITE_EXTERNAL_STORAGE",
-            "android.permission.MANAGE_EXTERNAL_STORAGE",
             "android.permission.MANAGE_DOCUMENTS",
             "android.permission.READ_MEDIA_IMAGES",
             "android.permission.READ_MEDIA_VIDEO",
@@ -151,6 +185,10 @@ abstract class ManifestPolicyCheck extends DefaultTask {
             "android.permission.POST_NOTIFICATIONS",
         ]
         def errors = []
+        if (!debug) forbidden << "android.permission.RECEIVE_BOOT_COMPLETED"
+        // R0.11 (D-81): only the experimental debug variant may hold All files
+        // access, and it must then also hold the approval screen that limits it.
+        if (!experimentalAllFiles) forbidden << "android.permission.MANAGE_EXTERNAL_STORAGE"
         forbidden.each { if (perms.contains(it)) errors << "forbidden permission: " + it }
         required.each { if (!perms.contains(it)) errors << "missing permission: " + it }
         def app = xml.application[0]
@@ -158,15 +196,53 @@ abstract class ManifestPolicyCheck extends DefaultTask {
         if (attr(app, "usesCleartextTraffic") != "false") errors << "application usesCleartextTraffic must be false"
         if (attr(app, "dataExtractionRules") == null) errors << "application dataExtractionRules missing"
         if (attr(app, "networkSecurityConfig") == null) errors << "application networkSecurityConfig missing"
-        app.receiver.each { r -> errors << "no broadcast receivers allowed: " + attr(r, "name") }
+        // R0.8: debug may hold exactly one receiver, the UnifiedPush connector,
+        // with exactly its four actions, and one exported raise service.
+        def upActions = ["org.unifiedpush.android.connector.NEW_ENDPOINT", "org.unifiedpush.android.connector.MESSAGE",
+                         "org.unifiedpush.android.connector.UNREGISTERED", "org.unifiedpush.android.connector.REGISTRATION_FAILED"] as Set
+        def actionsOf = { node -> node["intent-filter"].collectMany { f -> f.action.collect { attr(it, "name") } } as Set }
+        app.receiver.each { r ->
+            def n = attr(r, "name") ?: ""
+            if (!debug || !n.endsWith('UnifiedPush$Receiver')) errors << "no broadcast receivers allowed: " + n
+            else if (actionsOf(r) != upActions) errors << "UnifiedPush receiver must declare exactly the connector actions"
+        }
         app.service.each { s ->
-            if (attr(s, "exported") != "false") errors << "service must be exported=false: " + attr(s, "name")
-            if (attr(s, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE") errors << "accessibility service: " + attr(s, "name")
-            if (s["intent-filter"]) errors << "service must not have intent filters: " + attr(s, "name")
+            def n = attr(s, "name") ?: ""
+            if (debug && n.endsWith("RaiseService")) {
+                if (actionsOf(s) != ["org.unifiedpush.android.connector.RAISE_TO_FOREGROUND"] as Set) errors << "RaiseService must only accept RAISE_TO_FOREGROUND"
+                return
+            }
+            if (attr(s, "exported") != "false") errors << "service must be exported=false: " + n
+            if (attr(s, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE") errors << "accessibility service: " + n
+            if (s["intent-filter"]) errors << "service must not have intent filters: " + n
         }
         def fgs = app.service.find { attr(it, "name")?.endsWith("CompanionSessionService") }
         if (fgs == null) errors << "CompanionSessionService missing"
         else if (attr(fgs, "foregroundServiceType") != "dataSync") errors << "CompanionSessionService foregroundServiceType must be dataSync"
+        def experimental = ["CheckInJobService", "PersistentService", "RaiseService"]
+        app.service.each { s ->
+            def n = attr(s, "name") ?: ""
+            def known = n.endsWith("CompanionSessionService") || experimental.any { n.endsWith(it) }
+            if (!known) errors << "unexpected service: " + n
+            if (!debug && experimental.any { n.endsWith(it) }) errors << "experimental service in release: " + n
+            if (n.endsWith("CheckInJobService") && attr(s, "permission") != "android.permission.BIND_JOB_SERVICE")
+                errors << "CheckInJobService must require BIND_JOB_SERVICE"
+            if (n.endsWith("PersistentService") && attr(s, "foregroundServiceType") != "dataSync")
+                errors << "PersistentService foregroundServiceType must be dataSync"
+        }
+        // R0.10: the change-approval screen is debug-only and never exported.
+        app.activity.each { act ->
+            def n = attr(act, "name") ?: ""
+            if (n.endsWith("ManageActivity")) {
+                if (!debug) errors << "ManageActivity in release"
+                if (attr(act, "exported") != "false") errors << "ManageActivity must be exported=false"
+                if (act["intent-filter"]) errors << "ManageActivity must not have intent filters"
+            }
+        }
+        if (perms.contains("android.permission.MANAGE_EXTERNAL_STORAGE") && app.activity.find { attr(it, "name")?.endsWith("ManageActivity") } == null)
+            errors << "MANAGE_EXTERNAL_STORAGE without the owner's approval screen"
+        if (debug && perms.contains("android.permission.RECEIVE_BOOT_COMPLETED") && app.service.find { attr(it, "name")?.endsWith("CheckInJobService") } == null)
+            errors << "RECEIVE_BOOT_COMPLETED without the persisted check-in job"
         xml.depthFirst().findAll { it instanceof groovy.util.Node && it.name().toString() == "action" }.each { a ->
             def n = attr(a, "name")
             if (n in ["android.intent.action.BOOT_COMPLETED", "android.intent.action.LOCKED_BOOT_COMPLETED",
@@ -174,7 +250,7 @@ abstract class ManifestPolicyCheck extends DefaultTask {
                 errors << "forbidden intent action: " + n
             }
         }
-        def lines = ["merged manifest: " + getMergedManifest().get().asFile, "permissions: " + perms.sort().join(", ")]
+        def lines = ["variant: " + getVariantName().get(), "merged manifest: " + getMergedManifest().get().asFile, "permissions: " + perms.sort().join(", ")]
         lines += errors.isEmpty() ? ["RESULT: PASS"] : errors.collect { "ERROR: " + it } + ["RESULT: FAIL"]
         getReport().get().asFile.text = lines.join("\n") + "\n"
         lines.each { logger.lifecycle(it) }
@@ -187,6 +263,7 @@ androidComponents {
         def cap = variant.name.substring(0, 1).toUpperCase() + variant.name.substring(1)
         def t = tasks.register("check${cap}ManifestPolicy", ManifestPolicyCheck) {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST.INSTANCE))
+            variantName.set(variant.name)
             report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
         }
         tasks.named("check").configure { dependsOn t }

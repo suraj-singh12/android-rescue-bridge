@@ -1,0 +1,8 @@
+ok  	cmd/arr-desktop	1.011s
+ok  	internal/desktop	1.010s
+ok  	internal/e2e	13.599s
+ok  	internal/harness	29.469s
+ok  	internal/phone	1.551s
+ok  	internal/rendezvous	1.738s
+ok  	internal/transport	3.999s
+ok  	mobile	15.929s

@@ -1,5 +1,11 @@
 # Threat model — Android Rescue Companion (R0.3, updated in R0.4)
 
+## R0.6 amendment
+
+The [persistent access review](../preserved-evidence-r06/SECURITY.md) extends the baseline below. Add theft of a paired machine, local helper abuse, stale grants, crash consistency, clipboard exposure and personal-route linkability. The trust boundary includes the unlocked OS account on each end. Retain explicit code comparison for assistance and trust establishment, no implicit elevation from assistance, no background wake, and the same narrow read protocol in every window. Validate removal and screen lock on real devices before wider use.
+
+## Historical assumptions
+
 This updates the R0.2 model (`connectivity-r02/docs/THREAT_MODEL.md`); its threats T1–T16 still apply. The changes are a new direct transport (QUIC over ICE), an Android app, relay admission tokens and quota governance, parallel lanes and network-change signaling.
 
 ## Assets and actors

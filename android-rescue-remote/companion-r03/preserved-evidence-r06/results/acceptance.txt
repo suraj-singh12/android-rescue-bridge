@@ -1,0 +1,4 @@
+PASS mock ADB reuse, checkpoint isolation, blocked prerequisites, empty report and redaction
+PASS reserved routes blocked and occupied port refused without stopping incumbent
+PASS local forced relay after 16 s human wait, verified recursive copy, code excluded from reports
+PASS port reusable after shutdown and transient files cleaned

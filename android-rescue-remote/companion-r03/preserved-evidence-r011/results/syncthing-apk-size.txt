@@ -1,0 +1,8 @@
+Companion R0.11 debug APK (base for the measurement, before the final rebuild): 24,311,187 bytes
+libsyncthingnative.so from Syncthing-Fork v2.2.0.2 libsyncthingnative.zip (SHA-256 ea30a7d6d0589b390384ffc60cace9398107ed09b2541e644db25d513e76cdd0):
+  arm64-v8a 40,929,576 bytes (14,285,184 with gzip -9); x86_64 43,265,968 bytes
+APK with the engine added (zip entries appended to a copy; not installable, size only):
+  stored like libgojni.so (page-aligned, uncompressed), arm64 only:      65,240,909 bytes (+40.9 MB)
+  stored, arm64 + x86_64 (the ABIs Companion ships):                     108,507,017 bytes (+84.2 MB)
+  deflated, arm64 only (needs extractNativeLibs, slower install):        38,579,631 bytes (+14.3 MB)
+  deflated, arm64 + x86_64:                                              53,828,029 bytes (+29.5 MB)
