@@ -1,5 +1,29 @@
 # Android Rescue Companion — R0.3 architecture
 
+## R0.12 · integrated synchronisation (debug only)
+
+```text
+Phone (Companion .r09 v12, debug)                                Mac (deskapp + kit's syncthing)
+ My Devices → Keep selected files synchronised (consent)          tracker → syncObserve
+   SyncStore: folders (ids, labels, paths) · Wi-Fi · charging       sync_offer (sealed, signed) → syncOffer:
+   check-in → personal.SyncInput → sync_offer when changed           AddDevice(phone) · AcceptFolder receive-only,
+   sync_link ← Mac's engine ID; request kind "sync" → serve            staggered versions 1 y · ignore other phones' ids
+ PersistentService (visible, Stop) → PersistentServer.createSync      sync_link → phone; request kind "sync" (setup,
+   mobile.SyncEngine → libsyncthingnative.so (unmodified v2.2.0)        6 h schedule, Synchronise now, recovery hint)
+     Unix-socket control, API key, STMONITORED=1, pid file        syncPoll (2 s): progress, speed, time left,
+     send-only folders, Mac only device, ignore rules                 LastSync, TDone, Saved.AfterSync on complete
+     events: state · sync (need, total, rate, eta, relayed)       engines: discovery + Syncthing relays (real use)
+     ends: done (3 complete checks) · idle 5 min · Stop · off        loopback TCP or private strelaysrv (tests)
+           · All files access withdrawn · 60 min · Android
+```
+
+- **Protocol** (`internal/rendezvous`, `internal/personal`, D-92): `TSyncOffer`/`TSyncLink` and job kind `sync`; offers are resent only when the owner's choice changes (hash in `State.SyncSent`); `State.SyncMac`/`SyncAt` hold the newest answer; `syncAllowed` gates sync requests.
+- **Engine control** (`internal/stsync/embed.go`, `stsync.go`, D-95): `Identity` (keys without starting), `ShareSendOnly`, `SetIgnores`, `Completion`, `Link`, Unix-socket transport, random GUI password at generation, `Env` for Android (`HOME`, `TMPDIR`).
+- **Phone window** (`core/mobile/sync.go`, D-91, D-93): `NewSyncEngine(config, listener)` validates (absolute existing folders, ≤ 120 min, Mac ID, loopback options only offline), `Start` configures exactly this window, `follow` reports once a second and ends the window; `SyncIdentity`, `SyncOfferJSON` and `SyncCleanFolders` for the app. Java: `session/SyncStore`, `PersistentServer.createSync`, `PersistentService.startSync`, `Notifications.syncText`, `ui/OngoingPanel` (section, folder chooser, consent).
+- **Mac** (`internal/deskapp/sync.go`, D-92, D-98): one engine for all phones, started when a phone has synchronised folders; files under `<phone>/Synced/<label>`; `Stop receiving from this phone` sends an empty `sync_link`; removing the phone forgets its device and folders and keeps files. The page shows *Synchronised files* with state, speed, time left and folders; engine details only under Advanced.
+- **Packaging** (`android/companion/build.gradle`, D-90, D-100): `build/syncthing-native/<abi>/libsyncthingnative.so` from `scripts/build-syncthing.sh`, checked by `verifySyncthingEngine`; ABI splits; debug extracts native code.
+- **Simulation** (`internal/r07sim/sync.go`, `cmd/arr-r07-sim --sync-engine`): the simulated phone runs the same `mobile.SyncEngine` with a real Syncthing.
+
 ## R0.11 · storage access and whole-folder operations (debug only)
 
 ```text

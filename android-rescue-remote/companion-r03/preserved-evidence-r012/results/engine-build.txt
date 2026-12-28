@@ -1,0 +1,24 @@
+Syncthing engine for Companion R0.12 (android/scripts/build-syncthing.sh)
+source: syncthing-source-v2.2.0.tar.gz 52c5d17cb293e491485f284f4148cb9d0379c68c087179d350ee7bbb993b5540
+        listed in Syncthing's signed sha256sum.txt.asc of the v2.2.0 release; upstream commit 4c7658921531133bfcb7f73679bf4263555d5332
+toolchain: go1.26.12 linux/amd64, NDK 27.2.12479018 (aarch64/x86_64-linux-android31-clang), CGO_ENABLED=1, -mod=vendor, tags noupgrade, -trimpath
+ldflags: -w -buildid= (upstream) + -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384; build stamp 1796723494 (official v2.2.0 builds)
+
+two clean builds:
+269df83f0af1d50bda754ae81e39d690091eff3ddb501f5fdea9c2fe4e102198  rb-a/arm64-v8a/libsyncthingnative.so
+e88ba58d0145e3d22a82ba7a17a15e685f5c48710dc6a32f698ecf4d879b8bf2  rb-a/x86_64/libsyncthingnative.so
+269df83f0af1d50bda754ae81e39d690091eff3ddb501f5fdea9c2fe4e102198  rb-b/arm64-v8a/libsyncthingnative.so
+e88ba58d0145e3d22a82ba7a17a15e685f5c48710dc6a32f698ecf4d879b8bf2  rb-b/x86_64/libsyncthingnative.so
+
+packaged (android/companion/build/syncthing-native, checked by verifySyncthingEngine):
+269df83f0af1d50bda754ae81e39d690091eff3ddb501f5fdea9c2fe4e102198  arm64-v8a/libsyncthingnative.so
+e88ba58d0145e3d22a82ba7a17a15e685f5c48710dc6a32f698ecf4d879b8bf2  x86_64/libsyncthingnative.so
+41737592 arm64-v8a/libsyncthingnative.so
+44025392 x86_64/libsyncthingnative.so
+
+ELF LOAD alignment:
+arm64-v8a 0x4000 
+x86_64 0x4000 
+
+Mac engine: official syncthing-macos-arm64-v2.2.0.zip 03b1a6e64ee32d953d3f4739e6e5134eb8ad6595045a55c1961427e47f3b73c4, program syncthing ff0f569eeb6e82a2db779d43db168b55ba3fe9af56e40147426b7519ce0f6f73
+Not used: Syncthing-Fork's prebuilt libsyncthingnative.zip v2.2.0.2 (ea30a7d6…76cdd0; 4 KiB LOAD alignment)

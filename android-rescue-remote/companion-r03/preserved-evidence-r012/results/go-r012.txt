@@ -1,0 +1,16 @@
+--- SKIP: TestR012BenchIntegratedSync (0.00s)
+    sync_test.go:250: set up and synchronised in 4.104s (2 folders)
+--- PASS: TestR012SyncSetupDirectDeletionAndOff (13.80s)
+    sync_test.go:403: relay: 80.7 MiB sent, 8.28 MiB/s, 7 s left
+    sync_test.go:446: resume through relay: 96.0 MiB left of 117.0 MiB after Stop; second window sent 44.5 MiB in 6.03s (first window had sent 80.7 MiB)
+--- PASS: TestR012SyncRelayInterruptResume (22.29s)
+PASS
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/deskapp	36.107s
+--- PASS: TestSyncEngineRefusesUnsafeConfig (0.00s)
+--- PASS: TestSyncOfferJSON (0.00s)
+    sync_test.go:177: engine ready in 318ms, stopped in 727ms
+--- PASS: TestSyncEngineLifecycle (3.57s)
+--- PASS: TestSyncGatingOnPhone (0.18s)
+--- PASS: TestSyncCleanFoldersRemovesOnlyOurIgnoreFile (0.00s)
+PASS
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/mobile	3.755s

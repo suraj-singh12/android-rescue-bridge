@@ -1,4 +1,12 @@
-# Rescue Companion · R0.11 owner evaluation
+# Rescue Companion · R0.12 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R012.md) · [What was tested](preserved-evidence-r012/QUALIFICATION.md) · [R0.11 and R0.12 compared](preserved-evidence-r012/PERFORMANCE.md) · [Security](preserved-evidence-r012/SECURITY.md) · [Integration readiness](docs/INTEGRATION_READINESS_R012.md) · [Licences and source](preserved-evidence-r012/NOTICES.md) · [Gallery](preserved-evidence-r012/gallery/desktop/README.md)
+
+R0.12 builds synchronisation into Companion. Turn on **Keep selected files synchronised** on the phone, choose folders, and the Mac sets itself up over the existing pairing: no second app, no device ID, no Syncthing page. Companion runs its built-in Syncthing engine only inside a visible notification with Stop, when the Mac asks (about every 6 hours) or when you tap **Synchronise now**, and stops it when the Mac has everything. The phone only sends; the Mac keeps earlier versions of files you change or delete, and saved copies. When no direct path exists, files travel through Syncthing's own relays, of any size, end-to-end encrypted. Both sides show what is left, the speed and the time left. If live recovery cannot reach the phone, the Mac points to the synchronised folders; the slow mailbox stays only for a few small files. ABI-specific APKs (arm64 20.7 MB, universal 42.7 MB). Host evidence only; owner acceptance pending.
+
+> **R0.11** · [Previous owner evaluation](preserved-evidence-r011/README.md) · [R0.11 guide](docs/PHYSICAL_ACCEPTANCE_R011.md)
+
+## Rescue Companion · R0.11 owner evaluation (historical)
 
 [Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R011.md) · [What was tested](preserved-evidence-r011/QUALIFICATION.md) · [Security](preserved-evidence-r011/SECURITY.md) · [Integration readiness](docs/INTEGRATION_READINESS_R011.md) · [Syncthing decision](preserved-evidence-r011/SYNCTHING_INTEGRATION.md) · [Gallery](preserved-evidence-r011/gallery/desktop/README.md) · [Handoff](../../docs/HANDOFF.md)
 

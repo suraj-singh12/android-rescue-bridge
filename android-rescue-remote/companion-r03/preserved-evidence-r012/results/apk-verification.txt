@@ -1,0 +1,69 @@
+== companion-universal-debug.apk 42652938 bytes sha256 2e504ae54ef9da91ddc897fc6c54026e3b5b2c4b01fa9244cf83bf43278d60f3
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a' 'x86_64'
+extractNativeLibs(0x010104ea)=true
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  11818160 Defl:N 4762988 lib/arm64-v8a/libgojni.so
+  41737592 Defl:N 15595727 lib/arm64-v8a/libsyncthingnative.so
+  12765520 Defl:N 5216034 lib/x86_64/libgojni.so
+  44025392 Defl:N 16739979 lib/x86_64/libsyncthingnative.so
+== companion-arm64-v8a-debug.apk 20696668 bytes sha256 c77024fd1bd2abf1d734224730b379685b5f5f65f4a444b6d87641cde99d5932
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a'
+extractNativeLibs(0x010104ea)=true
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  11818160 Defl:N 4762988 lib/arm64-v8a/libgojni.so
+  41737592 Defl:N 15595727 lib/arm64-v8a/libsyncthingnative.so
+== companion-x86_64-debug.apk 22293954 bytes sha256 a0ff1e153dea52442b14035005fa4a7cb7fbbf6f9323f377d2f17f3bc8b2eb9d
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'x86_64'
+extractNativeLibs(0x010104ea)=true
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  12765520 Defl:N 5216034 lib/x86_64/libgojni.so
+  44025392 Defl:N 16739979 lib/x86_64/libsyncthingnative.so
+== companion-universal-restricted.apk 24944263 bytes sha256 1aa601ad1fd18e5351be643194e23ffd034a91a997408e1052566b7a1305c6b2
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-restricted' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a' 'x86_64'
+extractNativeLibs(0x010104ea)=false
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  11818160 Stored 11818160 lib/arm64-v8a/libgojni.so
+  12765520 Stored 12765520 lib/x86_64/libgojni.so
+== companion-arm64-v8a-restricted.apk 12167587 bytes sha256 475634b82c9f4639e47bb7fa879de1a04f9a4a8bfa79062569f7ca650635d462
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-restricted' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a'
+extractNativeLibs(0x010104ea)=false
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  11818160 Stored 11818160 lib/arm64-v8a/libgojni.so
+== companion-x86_64-restricted.apk 13114944 bytes sha256 2da6a1a0dbe7b87c99f3660bc1484e8516f65f074cac3be32438baa1aa280418
+package: name='com.androidrescue.remote.companion.r09' versionCode='12' versionName='0.12.0-proto-restricted' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+native-code: 'x86_64'
+extractNativeLibs(0x010104ea)=false
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+  12765520 Stored 12765520 lib/x86_64/libgojni.so
+== engine LOAD alignment
+arm64-v8a 0x4000 
+x86_64 0x4000 

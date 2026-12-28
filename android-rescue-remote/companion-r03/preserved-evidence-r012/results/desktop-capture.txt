@@ -1,0 +1,8 @@
+s01-synchronised-up-to-date
+s02-advanced-details
+s03-recovery-waiting-offers-synchronised-copies
+s05-narrow-dark
+a11y_unnamed_controls=0
+manual_link_controls=0
+s04-receiving-through-relay
+relay_status=Receiving through a relay (slower). It continues by itself. · 174.4 MB left · 2.2 MB/s · about a minute left

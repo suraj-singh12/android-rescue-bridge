@@ -1,0 +1,7 @@
+--- SKIP: TestR09BenchSyncthing (0.00s)
+--- SKIP: TestR011SyncthingOnDemand (0.00s)
+--- PASS: TestNormaliseID (0.00s)
+--- PASS: TestRealSyncthingReceiveOnlyKeepsVersions (5.23s)
+--- PASS: TestRealSyncthingThroughRelayOnly (13.44s)
+--- PASS: TestRealSyncthingUntrustedHelper (11.01s)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/stsync	29.684s

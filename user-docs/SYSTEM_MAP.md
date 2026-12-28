@@ -1,5 +1,15 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.12 workflow map
+
+- Connect my device: pair once (kept from R0.9–R0.11) · Recover files: **Open files** / Quick Rescue (direct, unchanged)
+- Keep selected files synchronised: phone → My Devices → tick → choose recovery folders → Turn on → the Mac sets itself up (nothing to type)
+- A synchronisation: Mac asks (setup, every 6 h, **Synchronise now**) or the phone's **Synchronise now** → notification with what is left, speed, time left, **Stop** → ends by itself when the Mac has everything
+- Direct path, or Syncthing's relays when there is none; the Mac keeps earlier versions; saved copies snapshot complete states
+- Phone not reachable directly → the Mac shows the synchronised folders and **Synchronise now**; the slow mailbox only for a few small files
+- Pause or stop: **Stop** in the notification · untick to turn off · Remove device: **Remove computer** / **Forget this phone** (files on the Mac stay)
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R012.md): `quick` (15–20 min) → `sync-relay` → `sync-1gib` → `sync-off` · [Mind map](../android-rescue-remote/companion-r03/preserved-evidence-r012/MINDMAP.md)
+
 ## Companion R0.11 workflow map
 
 - Storage the Mac can reach when you allow it: **Folders I choose** (default) or **All shared storage** (your choice + Android's All files access); unattended recovery always uses chosen folders only

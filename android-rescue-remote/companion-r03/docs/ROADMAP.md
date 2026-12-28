@@ -1,5 +1,17 @@
 # Roadmap after the R0.4 security review
 
+## R0.12 priority order · 28 December 2026
+
+1. Owner runs `bash accept-r012.sh quick` (15–20 minutes, includes the quick synchronisation test), then `sync`, `sync-relay` (phone on mobile data), `sync-1gib` and `sync-off`. Gate: as in the [guide](PHYSICAL_ACCEPTANCE_R012.md).
+2. Integration review of the stack #84–R0.12 into `experimental/rescue-remote` ([readiness](INTEGRATION_READINESS_R012.md)).
+3. R12-1: measure the engine on real phones: battery per GiB and per idle window, memory on 4 GB devices, startup on cold storage, Android 15+ `dataSync` daily limit with long windows.
+4. R12-2: synchronisation from folders the owner reaches only through SAF (restricted variant): needs a different engine input, not available in upstream Syncthing.
+5. R12-3: show synchronised folders' contents in the Mac page (browse, open in Finder) and pick single files to restore from `.stversions`.
+6. R12-4: collect the licence texts of Syncthing's vendored Go modules and an MPL-2.0 source offer process before any distribution beyond the private kit.
+7. R11-1 to R11-3, R10, R9 and R8 items carry forward. G2–G4 stay closed.
+
+Done in R0.12: Syncthing embedded (built from upstream source, reproducible), automatic setup over the paired channel, visible on-demand windows, send-only phone and versioned receive-only Mac, relays through Syncthing's own infrastructure, progress, speed and time left on both sides, ABI-split APKs, kit with the Mac engine and sync phases.
+
 ## R0.11 priority order · 28 December 2026
 
 1. Owner runs `bash accept-r011.sh quick` (10–15 minutes), then the extended phases (`storage-all`, `revoke`, `interrupted`, `decline`, `background`, `reboot`, `independent`, `saved`). Gate: as in the [guide](PHYSICAL_ACCEPTANCE_R011.md).
