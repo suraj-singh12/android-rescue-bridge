@@ -1,0 +1,13 @@
+case,ok,expected_ok,path,paths_used,sha_ok,bytes,connect_ms,transfer_ms,mib_s,rtt_ms,phone_prompts,reconnects,resumed_from,one_way_delay_ms,rate_bps,loss_pct
+direct-only|port-restricted|port-restricted,True,True,p2p,['p2p'],True,3145728,1038,180,16.58,0.08,1,0,[0],,,
+direct-only|cgnat-symmetric|port-restricted,False,False,,,,,10000,,,,,,,,,
+direct-only|port-restricted|symmetric,False,False,,,,,10000,,,,,,,,,
+direct-only|cgnat-symmetric|symmetric,False,False,,,,,10002,,,,,,,,,
+direct+relay|port-restricted|port-restricted,True,True,p2p,['p2p'],True,3145728,1003,578,5.18,0.08,1,0,[0],,,
+direct+relay|port-restricted|symmetric,True,True,relay,['relay'],True,3145728,1814,165,18.17,30.08,1,0,[0],,,
+direct+relay|cgnat-symmetric|port-restricted,True,True,relay,['relay'],True,3145728,1823,347,8.63,47.57,1,0,[0],,,
+direct+relay|cgnat-symmetric|symmetric,True,True,relay,['relay'],True,3145728,1828,264,11.36,42.09,1,0,[0],,,
+direct-only|udp-blocked|symmetric,False,False,,,,,10027,,,,,,,,,
+direct-only|udp-blocked|port-restricted,False,False,,,,,10099,,,,,,,,,
+direct+relay|udp-blocked|port-restricted,True,True,relay,['relay'],True,3145728,2026,226,13.22,37.24,1,0,[0],,,
+direct+relay|udp-blocked|symmetric,True,True,relay,['relay'],True,3145728,1826,166,18.06,39.43,1,0,[0],,,

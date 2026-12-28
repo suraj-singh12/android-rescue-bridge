@@ -1,5 +1,44 @@
 # Android Rescue Bridge · system map
 
+## Companion R0.8 workflow map
+
+- My Devices on the phone (R0.7 pairing and consent are kept)
+  - Optional → Faster response → Instant wake (needs the free ntfy app)
+  - Optional → Slow fallback for small files → Allow slow fallback
+  - While charging → checks about every 5 minutes, nothing to do
+- My Devices on the Mac (`Rescue-R08.command` → Open My Devices)
+  - Quick Rescue or Browse → instant wake if on → direct copy over IPv6, a mapped router port, IPv4 or TCP
+  - No direct path and fallback ticked on both sides → small files slowly through the encrypted mailbox
+  - Forget this phone → notice reposted for 30 days
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R08.md) → smoke → independent → wake → fallback if needed → restart → unavailable → extended → export
+
+## Companion R0.7 workflow map
+
+- My Devices on the phone
+  - First time → add computer → choose folders → screen lock → send invitation → compare code → Trust Mac
+  - Turn on ongoing recovery → screen lock → consent → save emergency stop code → optional battery Unrestricted
+  - Later → nothing; status, restrictions, pause, turn off, activity and Stop stay in My Devices and the notification
+- My Devices on the Mac (`Rescue-R07.command` → Open My Devices)
+  - Phone online, offline, paused or needs attention → Quick Rescue or Browse → waits for the next check-in → verified copy
+  - Keep a copy → scheduled incremental copies, phone decides Wi-Fi and charging
+  - Lost Mac → emergency stop code from any computer
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R07.md) → smoke → restart → unavailable → independent networks → extended
+
+## Companion R0.6 workflow map
+
+- Rescue this phone
+  - Select folders → paste private request → send reply → compare codes → Allow or Deny
+  - During sharing → progress and countdown → Stop immediately or let access expire
+  - Connection lost → check Mac receipt → use a fresh request for direct recovery
+- My Devices
+  - First time → add computer → select folders → screen lock → compare → Trust Mac
+  - Later → make available for 30 minutes → screen lock → recover on the Mac
+  - Privacy → Stop → review connection history → remove computer → forget on Mac
+- [Owner tests](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md)
+  - Private Wi-Fi → verified setup → relay Stop → screen off → Wi-Fi resume → filtered results
+
+## Local and original Remote bridge
+
 [Owner guide](README.md) · [Project state](../docs/PROJECT_STATE.md)
 
 ```mermaid

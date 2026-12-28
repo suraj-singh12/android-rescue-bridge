@@ -1,4 +1,4 @@
-# Shared functions for the R0.4 physical acceptance run (sourced, not run).
+# Shared functions for the R0.6 physical acceptance run (sourced, not run).
 # Compatible with macOS /bin/bash 3.2. No secrets are printed: the relay key
 # and the invite are written to files readable only by the current user and
 # removed by cleanup().
@@ -7,7 +7,7 @@
 # ARR_LAN_IP, ARR_RELAY_PORT, ARR_SCOPE, ARR_BIG_MIB, ARR_INVITE_SOURCE.
 
 ARR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORK="${ARR_WORK:-$HOME/arr-r04-acceptance}"
+WORK="${ARR_WORK:-$HOME/arr-r06-acceptance}"
 DESKTOP="${ARR_DESKTOP:-$ARR_DIR/arr-desktop-darwin-arm64}"
 # relay-worker/ sits next to this script in the delivery package and one
 # level up in the repository.
@@ -74,7 +74,7 @@ make_test_files() {
     n="$(printf 'IMG_%04d.jpg' "$i")"
     [ -f "$d/$n" ] || head -c $(( (200 + i * 37) * 1024 )) /dev/urandom > "$d/$n"
   done
-  [ -f "$d/notes.txt" ] || printf 'Synthetic test file for Android Rescue Companion R0.4 acceptance.\n' > "$d/notes.txt"
+  [ -f "$d/notes.txt" ] || printf 'Synthetic test file for Android Rescue Companion R0.6 acceptance.\n' > "$d/notes.txt"
   if [ ! -f "$d/$BIG" ] || [ "$(wc -c < "$d/$BIG" | tr -d ' ')" != "$((BIG_MIB * 1048576))" ]; then
     info "creating $BIG (synthetic, $BIG_MIB MiB) ..."
     head -c $((BIG_MIB * 1048576)) /dev/urandom > "$d/$BIG"
@@ -82,37 +82,28 @@ make_test_files() {
 }
 
 relay_install() {
-  [ -d "$RELAY_DIR/node_modules/wrangler" ] && return 0
+  (cd "$RELAY_DIR" && node -e 'process.exit(require("miniflare/package.json").version===require("./package-lock.json").packages["node_modules/miniflare"].version?0:1)' 2>/dev/null) && return 0
   info "installing the local relay's pinned dependencies (npm ci, free, about 1-2 minutes) ..."
   (cd "$RELAY_DIR" && npm ci --no-audit --no-fund >"$WORK/npm-ci.log" 2>&1) || die "npm ci failed, see $WORK/npm-ci.log"
 }
 
-# relay_start: local workerd on RELAY_BIND only (the Mac's Wi-Fi address).
-# RELAY_KEY goes to .dev.vars (0600), never to the command line.
 relay_start() {
-  local key
-  key="$(cat "$WORK/relay.key" 2>/dev/null || head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
-  (umask 077; printf 'RELAY_KEY=%s\n' "$key" > "$RELAY_DIR/.dev.vars"; printf '%s\n' "$key" > "$WORK/relay.key")
-  chmod 600 "$RELAY_DIR/.dev.vars" "$WORK/relay.key"
-  mkdir -p "$WORK/wrangler-home"
-  # Wrangler keeps its config and logs in the work folder; no telemetry.
-  (cd "$RELAY_DIR" && WRANGLER_SEND_METRICS=false DO_NOT_TRACK=1 CI=1 NO_COLOR=1 FORCE_COLOR=0 \
-      XDG_CONFIG_HOME="$WORK/wrangler-home" WRANGLER_LOG_PATH="$WORK/wrangler-home/logs" \
-      exec ./node_modules/.bin/wrangler dev --local --ip "$RELAY_BIND" --port "$PORT" --inspector-port 0 \
-      --name arr-relay-acceptance --var RELAY_ENABLED:1 --var RATE_LIMIT_PER_MIN:600 --var RATE_LIMIT_BURST:100 \
-      --persist-to "$WORK/relay-state" --log-level warn) >"$WORK/relay.log" 2>&1 &
+  [ ! -e "$WORK/relay.key" ] || die "Another run owns this work folder"
+  (umask 077; set -C; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$WORK/relay.key")
+  KEY_OWNED=1
+  rm -f "$WORK/ready"
+  (cd "$RELAY_DIR" && exec node "$ARR_DIR/lan.mjs" "$RELAY_BIND" "$PORT" "$WORK") >"$WORK/relay.log" 2>&1 &
   RELAY_PID=$!
   local t=0
-  until curl --noproxy '*' -fsS "http://$RELAY_BIND:$PORT/healthz" 2>/dev/null | grep -q '"enabled":true'; do
+  until [ "$(cat "$WORK/ready" 2>/dev/null || true)" = "$RELAY_PID" ]; do
+    kill -0 "$RELAY_PID" 2>/dev/null || die "Relay unavailable. Check the port and relay.log"
     sleep 1; t=$((t + 1))
-    kill -0 "$RELAY_PID" 2>/dev/null || die "the local relay exited, see $WORK/relay.log"
-    [ "$t" -lt 90 ] || die "the local relay did not start within 90 s, see $WORK/relay.log"
+    [ "$t" -lt 45 ] || die "Local relay startup timed out"
   done
 }
 
 relay_stop() {
   [ -n "$RELAY_PID" ] || return 0
-  pkill -TERM -P "$RELAY_PID" 2>/dev/null || true
   kill "$RELAY_PID" 2>/dev/null || true
   wait "$RELAY_PID" 2>/dev/null || true
   RELAY_PID=""
@@ -121,7 +112,11 @@ relay_stop() {
 cleanup() {
   [ -n "$WATCHER" ] && kill "$WATCHER" 2>/dev/null || true
   relay_stop
-  rm -f "$RELAY_DIR/.dev.vars" "$WORK/relay.key" "$WORK/invite.txt"
+  if [ "${KEY_OWNED:-}" = 1 ]; then
+    rm -f "$WORK/relay.key" "$WORK/ready"
+    KEY_OWNED=0
+  fi
+  [ "${INVITE_OWNED:-}" != 1 ] || rm -f "$WORK/invite.txt"
 }
 
 # read_invite: from the clipboard (macOS) or ARR_INVITE_SOURCE (rehearsal).
@@ -130,28 +125,36 @@ read_invite() {
   if [ -n "${ARR_INVITE_SOURCE:-}" ]; then s="$(cat "$ARR_INVITE_SOURCE")"; else s="$(pbpaste 2>/dev/null || true)"; fi
   s="$(printf '%s' "$s" | tr -d ' \r\n\t')"
   case "$s" in
-    ARR1-*) ;;
+    ARR1-*|ARRP-*) ;;
     *) return 1 ;;
   esac
-  printf '%s' "${s#ARR1-}" | grep -Eq '^[A-Za-z0-9_-]+$' || return 1
+  printf '%s' "${s#ARR?-}" | grep -Eq '^[A-Za-z0-9_-]+$' || return 1
   # Each session has a new invite; refuse the previous one (only its hash is kept).
   local h; h="$(printf '%s' "$s" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-64)"
   if [ "$h" = "$(cat "$WORK/last-invite.sha" 2>/dev/null)" ]; then INVITE_REUSED=1; return 1; fi
   INVITE_REUSED=0
   printf '%s\n' "$h" > "$WORK/last-invite.sha"
+  INVITE_OWNED=1
   (umask 077; printf '%s\n' "$s" > "$WORK/invite.txt")
 }
 
 # desktop NAME ARGS...: runs the test client from $WORK with a relative --out,
 # so reports contain no home-directory paths. The code banner and logs go
-# to the terminal and to NAME.log; the JSON report to NAME.json.
+# to the terminal. The code line is excluded from NAME.log.
 desktop() {
   local name="$1"; shift
   local rc
   set +e
-  (cd "$WORK" && "$DESKTOP" --invite-file invite.txt --relay-key-file relay.key --out "out-$name" "$@") \
-    2>&1 >"$WORK/$name.json" | tee "$WORK/$name.log"
+  (cd "$WORK" && "$DESKTOP" --relay "$URL" --invite-file invite.txt --relay-key-file relay.key --out "out-$name" "$@") \
+    2>&1 >"$WORK/$name.json" | while IFS= read -r line; do
+      printf '%s\n' "$line" >&2
+      case "$line" in *"CODE FOR THE PHONE OWNER"*) ;; *) printf '%s\n' "$line";; esac
+    done >"$WORK/$name.log"
   rc=${PIPESTATUS[0]}
+  if ! node -e 'JSON.parse(require("fs").readFileSync(process.argv[1]))' "$WORK/$name.json" 2>/dev/null; then
+    printf '{"event":"result","ok":false,"stage":"process","reason":"no_report","exit":%d}\n' "$rc" > "$WORK/$name.json"
+    rc=1
+  fi
   set -e
   return "$rc"
 }
@@ -181,7 +184,7 @@ json_get() {
 # partial_kb OUTDIR: KiB currently held in OUTDIR/.arr-partial (0 if absent).
 partial_kb() {
   local v
-  v="$(du -sk "$1/.arr-partial" 2>/dev/null | cut -f1)"
+  v="$(du -sk "$1/.arr-partial" 2>/dev/null | cut -f1 || true)"
   echo "${v:-0}"
 }
 
@@ -227,7 +230,9 @@ s1_path() { json_get s1 '[...new Set(r.paths_used.map(p=>p.kind+" "+p.detail))].
 
 # A9: a second computer (new key) with the same invite must be refused.
 second_run() { SECOND_RC=0; desktop "$1" --list "$SCOPE:" --reconnect-window 15s || SECOND_RC=$?; }
-second_check() { if [ "$SECOND_RC" != 0 ]; then echo "exit $SECOND_RC: $(tail -1 "$WORK/$1.log")"; return 0; fi; echo "it connected"; return 1; }
+second_check() { local reason; reason="$(json_get "$1" 'r.reason')"
+  case "$1:$reason" in s3-late:expired|s1-second:certificate_refused|s1-second:not_approved) echo "$reason"; return 0;; esac
+  echo "refusal not established ($reason)"; return 1; }
 
 # A7: relay path, large file three times; CALLBACK runs once 20 MiB arrived.
 s2_run() {
@@ -237,6 +242,8 @@ s2_run() {
     --lanes 1 --reconnect-window 20s || S2_RC=$?
   S2_END="$(date +%s)"
   kill "$WATCHER" 2>/dev/null || true
+  wait "$WATCHER" 2>/dev/null || true
+  WATCHER=""
 }
 s2_check() {
   local rev path src bad=0 pub=0 f now
@@ -267,6 +274,8 @@ s3_run() {
   desktop s3 --wait-before "$wait" --get "$SCOPE:IMG_0004.jpg" --get "$SCOPE:$BIG" --get "$SCOPE:$BIG" \
     --lanes 1 --reconnect-window 180s || S3_RC=$?
   kill "$WATCHER" 2>/dev/null || true
+  wait "$WATCHER" 2>/dev/null || true
+  WATCHER=""
 }
 S3_BIG='r.downloads.filter(x=>/big-/.test(x.get)).sort((a,b)=>(a.result.saved_as||"").length-(b.result.saved_as||"").length)'
 # A6 passes when the small file and the first large copy are verified with

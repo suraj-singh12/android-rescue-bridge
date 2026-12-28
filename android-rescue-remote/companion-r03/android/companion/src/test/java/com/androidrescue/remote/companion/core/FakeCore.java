@@ -26,6 +26,30 @@ public final class FakeCore implements CoreBridge {
         return "fake-core";
     }
 
+    /** Scripted check-in results (FIFO); default "none". */
+    public final java.util.ArrayDeque<String> checkInResults = new java.util.ArrayDeque<>();
+    public final List<String> checkInInputs = new ArrayList<>();
+    public final List<String> notices = new ArrayList<>();
+
+    @Override public String checkIn(String inputJson) {
+        checkInInputs.add(inputJson);
+        String r = checkInResults.poll();
+        return r != null ? r : "{\"action\":\"none\",\"state\":{\"cursor\":1,\"jobs\":{},\"last_contact\":"
+                + System.currentTimeMillis() + "},\"posted_presence\":true}";
+    }
+
+    @Override public String recordServed(String stateJson, String job, String cause) { return stateJson; }
+
+    @Override public String newStopCode() { return "ABCD-EFGH-JKLM-NPQR-STUV"; }
+
+    @Override public String stopKeysJson(String code) { return "{\"topic\":\"arr7sfake\",\"key\":\"AAAA\"}"; }
+
+    @Override public String notifyRemoved(String enrolmentJson, String kind) { notices.add(kind); return ""; }
+
+    @Override public String newWakeKeys() {
+        return "{\"p256dh\":\"BFAKEFAKEFAKE\",\"auth\":\"AUTHAUTHAUTHAUTHAUTHAA\"}";
+    }
+
     public static final class FakeSession implements CoreSession {
         public int startCalls;
         public int stopCalls;
@@ -40,6 +64,9 @@ public final class FakeCore implements CoreBridge {
         @Override public void approve(long requestId) { approved.add(requestId); }
         @Override public void deny(long requestId) { denied.add(requestId); }
         @Override public void stop() { stopCalls++; state = "revoked"; }
+        public String cause = "";
+        @Override public void stopWithReason(String reason) { if (cause.isEmpty()) cause = reason; stop(); }
+        @Override public String endCause() { return cause; }
         @Override public void networkChanged() { networkChangedCalls++; }
         @Override public long expiresAtUnixMs() { return expiresAt; }
         @Override public String state() { return state; }

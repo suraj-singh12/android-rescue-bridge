@@ -34,7 +34,10 @@ public final class SessionModel {
 
     public Phase phase = Phase.IDLE;
     /** waiting|connected|transferring (core "state" events). */
+    public boolean enrolling, personal, direct;
     public String coreState = "";
+    public String approvedName = "";
+    public boolean networkLost;
     /** p2p|relay|"" */
     public String path = "";
     public long bytesServed;
@@ -54,8 +57,11 @@ public final class SessionModel {
 
     public void resetForStart(List<String> scopeNames) {
         checkMain();
+        enrolling = personal = direct = false;
         phase = Phase.STARTING;
         coreState = "";
+        approvedName = "";
+        networkLost = false;
         path = "";
         bytesServed = 0;
         lastFile = "";
@@ -98,6 +104,7 @@ public final class SessionModel {
     /** For tests. */
     public void resetForTesting() {
         phase = Phase.IDLE;
+        enrolling = personal = direct = false;
         pending = null;
         controller = null;
         endedReason = "";

@@ -1,3 +1,27 @@
+# Rescue Companion · R0.8 owner evaluation
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R08.md) · [What was tested](preserved-evidence-r08/QUALIFICATION.md) · [Internet reliability](preserved-evidence-r08/CONNECTIVITY.md) · [Security](preserved-evidence-r08/SECURITY.md) · [Gallery](preserved-evidence-r08/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
+
+R0.8 updates R0.7 in place and keeps its pairing. More network pairs connect directly: over IPv6 when both networks have it, through a port mapped on the Mac's home router, or over TCP. The phone answers in about 5 minutes while charging, or within seconds with the optional free ntfy app for instant wake. On networks that still cannot connect, the owner may allow a slow encrypted fallback for small files. No account, server or payment. Debug evaluation only, qualified on a host; nothing ran on a phone, a Mac or the public internet. R0.7 material below is historical.
+
+> **R0.7** · [Previous owner evaluation](preserved-evidence-r07/README.md) · [R0.7 guide](docs/PHYSICAL_ACCEPTANCE_R07.md)
+
+## Rescue Companion · R0.7 owner evaluation (historical)
+
+[Owner testing guide](docs/PHYSICAL_ACCEPTANCE_R07.md) · [What was tested](preserved-evidence-r07/QUALIFICATION.md) · [Internet connectivity](preserved-evidence-r07/CONNECTIVITY.md) · [Security](preserved-evidence-r07/SECURITY.md) · [Gallery](preserved-evidence-r07/README.md#gallery) · [Handoff](../../docs/HANDOFF.md)
+
+Pair your own phone once, turn on ongoing recovery once, then recover from your Mac without touching the phone. The phone checks a free encrypted mailbox about every 15 minutes and copies directly to the Mac when the networks allow it. No account, server or payment. Debug evaluation only; some networks cannot connect directly. R0.6 material below is historical.
+
+> **R0.6** · [Previous owner evaluation](preserved-evidence-r06/README.md) · [R0.6 guide](docs/PHYSICAL_ACCEPTANCE.md)
+
+## Rescue Companion · R0.6 owner evaluation (historical)
+
+[Try the debug kit](docs/PHYSICAL_ACCEPTANCE.md) · [What works](preserved-evidence-r06/QUALIFICATION.md) · [Gallery](preserved-evidence-r06/gallery/README.md) · [Security](preserved-evidence-r06/SECURITY.md) · [Handoff](../../docs/HANDOFF.md)
+
+Use a private message for assisted rescue on compatible direct networks. My Devices remembers one Mac and selected folders. The owner starts each 30-minute availability window on the phone. The Mac needs a reachable local listener for personal recovery. No cloud fallback or wake service. Earlier milestones below are historical.
+
+> **R0.5 owner evaluation** · [Design and maintenance](docs/DESIGN_R05.md) · [Handoff](docs/HANDOFF_R05.md) · [Mac acceptance](preserved-evidence-r05/PHYSICAL_ACCEPTANCE.md). Historical results below describe R0.3 and R0.4.
+
 # Android Rescue Companion — R0.3 prototype (R0.4 security review)
 
 R0.3 is an installable Android Companion prototype, with a desktop test client, a hardened zero-cost relay and the transport qualification. R0.4 added an independent security review with fixes (`docs/SECURITY_REVIEW_R04.md`) and a one-script physical acceptance procedure. It sits at the **physical acceptance gate** and is not integrated with Android Rescue Local, which is unchanged.

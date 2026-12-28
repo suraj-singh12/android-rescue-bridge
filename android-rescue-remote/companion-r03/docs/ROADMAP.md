@@ -1,5 +1,37 @@
 # Roadmap after the R0.4 security review
 
+## R0.8 priority order · 28 December 2026
+
+1. Owner runs `accept-r08.sh smoke`, then `independent` in both directions, `wake`, `reboot`, `unavailable` and one `extended` run; `fallback` only where `independent` failed. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, instant wake under a minute while dozing, results recorded per network type.
+2. R8-1: measure real carriers and home routers: IPv6 availability, NAT type, port-mapping support, ntfy.sh reachability. Replace simulated success rates with field counts.
+3. R8-2: NAT64/DNS64 handling for IPv6-only carriers reaching IPv4-only Macs.
+4. R8-3: second mailbox operator used together with ntfy.sh (was R7-2; still open), which also splits the per-IP rate budget.
+5. R8-4: battery measurement on a phone for fast checks, wakes and the fallback.
+6. R7-5 (unchanged): single-file throughput under loss; a Mac-side prompt for each new job.
+7. Keep public file relays closed (G2–G4) and the experiment debug-only.
+
+Done in R0.8: R7-1 (forget and stop notices outlive the cache), R7-3 (Mac port mapping, plus IPv6 and ICE-TCP), R7-4 (UnifiedPush instant wake; Firebase rejected). R7-2 partly: retries and rate-limit handling, no second operator yet.
+
+## R0.7 priority order · 27 December 2026
+
+1. Owner runs `accept-r07.sh smoke`, then `reboot`, `unavailable`, `independent` and one `extended` run. Gate: zero phone actions after consent, Stop works while locked, restart plus one unlock resumes, independent-network attempts recorded in both directions.
+2. R7-1: repost forget and emergency-stop notices beyond the 12-hour mailbox cache.
+3. R7-2: second mailbox operator (self-hosted ntfy or a Nostr relay that permits app data) used together with ntfy.sh.
+4. R7-3: NAT-PMP/PCP/UPnP port mapping on the Mac to reach phones behind symmetric carrier NAT.
+5. R7-4: optional owner-provided instant wake (Firebase project or UnifiedPush) if 15-minute latency is too slow in practice.
+6. R7-5: tune single-file throughput under loss; consider a Mac-side prompt for each new job.
+7. Keep public file fallback closed (G2–G4) and the experiment debug-only.
+
+
+## R0.6 priority order · 27 December 2026
+
+1. G1 remains open. Use the [targeted owner run](PHYSICAL_ACCEPTANCE.md) for relay Stop, locked screen and Wi-Fi resume. Verify real Mac Keychain and Android read-grant recovery and removal on synthetic data. Review accessibility and power use.
+2. Record independent assisted direct trials with tiny files across Wi-Fi/mobile, separate homes and carriers in each direction. Record network class, successful or blocked path, verified bytes, duration and consent. No IPs or invitation captures. Establish a measured baseline before any expansion.
+3. Resolve G2–G4 and SR-14 before any public fallback. No provider authorisation, account or billing change is part of this work. Review notification, Keystore and hardware binding risks before broader enrolment. Propose versioned preventive local backup independently if warranted.
+4. Leave release, integration into Local and deployment gated. [Decision and evidence](../preserved-evidence-r06/README.md).
+
+## Earlier roadmap
+
 The gates are carried over from R0.2. They are owner decisions. R0.4 (`SECURITY_REVIEW_R04.md`) prepared G1 and re-checked G2; it attempted none of them.
 
 | Gate | Status |

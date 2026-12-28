@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R0.7 experimental ongoing personal recovery. Debug builds only; the
+     release variant never contains these components (enforced by
+     :companion:checkReleaseManifestPolicy). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Required by JobInfo.setPersisted(true) so Android restores the
+         check-in after a reboot. No broadcast receiver is declared. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- R0.8 optional instant wake: find installed UnifiedPush distributors. -->
+    <queries>
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
+    </queries>
+
+    <application>
+        <service
+            android:name=".session.CheckInJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".session.PersistentService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- R0.8 UnifiedPush AND_3 connector. Exported as the protocol
+             requires; deliveries need the random registration token and
+             only trigger the normal authenticated check-in. Any installed
+             distributor must be able to deliver, so no permission can be
+             required (lint ExportedReceiver acknowledged). -->
+        <receiver
+            android:name=".session.UnifiedPush$Receiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- AND_3 raise-to-foreground service: binds only for its one action
+             and does nothing else (lint ExportedService acknowledged). -->
+        <service
+            android:name=".session.RaiseService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.RAISE_TO_FOREGROUND" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
