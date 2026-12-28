@@ -30,6 +30,12 @@ type Phone struct {
 	Logf     func(string, ...any)
 	// Fallback: the simulated owner allowed the mailbox fallback (R0.8).
 	Fallback bool
+	// Owner answers a file-management request (R0.10): the scopes opened
+	// for changes and for how long, or ok=false to decline. Nil declines.
+	// This stands in for the owner's tap on the phone (simulation only).
+	Owner func(job string) (scopes []string, d time.Duration, ok bool)
+	// Asked counts change requests shown to the simulated owner.
+	Asked int
 
 	mu      sync.Mutex
 	enrol   personal.Enrolment
@@ -92,6 +98,31 @@ func (p *Phone) Run(ctx context.Context) {
 			p.mu.Lock()
 			p.state = r.State
 			p.mu.Unlock()
+			if r.Action == personal.ActAsk {
+				p.mu.Lock()
+				p.Asked++
+				p.mu.Unlock()
+				var scopes []string
+				var d time.Duration
+				ok := false
+				if p.Owner != nil {
+					scopes, d, ok = p.Owner(r.Job)
+				}
+				ch, _ := p.enrol.Channel(box)
+				if !ok {
+					_ = ch.Send(ctx, rendezvous.TEnded, r.Job, rendezvous.Ended{Reason: "declined"}, time.Hour)
+					p.mu.Lock()
+					p.state.Served(r.Job, "denied", time.Now())
+					p.mu.Unlock()
+					continue
+				}
+				cause := p.serveChange(ctx, box, r.Job, &phone.Change{Scopes: scopes, Until: time.Now().Add(d)})
+				p.mu.Lock()
+				p.state.Served(r.Job, cause, time.Now())
+				p.Served++
+				p.mu.Unlock()
+				continue
+			}
 			if r.Action == personal.ActServe {
 				cause := p.serve(ctx, box, r.Job)
 				p.mu.Lock()
@@ -110,9 +141,25 @@ func (p *Phone) Run(ctx context.Context) {
 }
 
 func (p *Phone) serve(ctx context.Context, box rendezvous.Mailbox, job string) string {
-	a, err := phone.New(phone.Config{Window: p.window, Scopes: p.Scopes, TTL: 30 * time.Minute,
+	return p.serveChange(ctx, box, job, nil)
+}
+
+// serveChange serves one window; change is the owner's approval for file
+// management (nil: read-only recovery).
+func (p *Phone) serveChange(ctx context.Context, box rendezvous.Mailbox, job string, change *phone.Change) string {
+	src, err := phone.NewDirSource(p.Scopes)
+	if err != nil {
+		return "error"
+	}
+	ttl := 30 * time.Minute
+	if change != nil {
+		change.Writer = src
+		ttl = max(time.Until(change.Until), time.Minute)
+	}
+	a, err := phone.New(phone.Config{Window: p.window, Source: src, TTL: ttl, Change: change,
 		Approver: func(context.Context, phone.ApprovalRequest) bool { return false }})
 	if err != nil {
+		p.logf("sim phone: %v", err)
 		return "error"
 	}
 	defer a.Revoke()

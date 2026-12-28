@@ -1,5 +1,6 @@
 package com.androidrescue.remote.companion.core;
 
+import com.androidrescue.core.mobile.FileManager;
 import com.androidrescue.core.mobile.FileSource;
 import com.androidrescue.core.mobile.Listener;
 import com.androidrescue.core.mobile.Mobile;
@@ -37,6 +38,34 @@ public final class GomobileCoreBridge implements CoreBridge {
     @Override public String notifyRemoved(String enrolmentJson, String kind) { return Mobile.notifyRemoved(enrolmentJson, kind); }
 
     @Override public String newWakeKeys() { return Mobile.newWakeKeys(); }
+
+    @Override
+    public CoreSession newManageSession(String configJson, CoreFileSource fs, CoreFileManager fm, CoreListener listener) throws Exception {
+        Session s = Mobile.newManageSession(configJson, new FsAdapter(fs), new FmAdapter(fm), new ListenerAdapter(listener));
+        if (s == null) throw new IllegalStateException("core returned no session");
+        return new SessionAdapter(s);
+    }
+
+    @Override public String declineRequest(String enrolmentJson, String job) { return Mobile.declineRequest(enrolmentJson, job); }
+
+    static final class FmAdapter implements FileManager {
+        private final CoreFileManager fm;
+
+        FmAdapter(CoreFileManager fm) { this.fm = fm; }
+
+        @Override public long createFd(String scope, String dir, String name) throws Exception { return fm.createFd(scope, dir, name); }
+        @Override public long appendFd(String scope, String path) throws Exception { return fm.appendFd(scope, path); }
+        @Override public void mkdir(String scope, String dir, String name) throws Exception { fm.mkdir(scope, dir, name); }
+        @Override public void rename(String scope, String path, String name) throws Exception { fm.rename(scope, path, name); }
+        @Override public void move(String scope, String path, String dstScope, String dstDir, String name) throws Exception {
+            fm.move(scope, path, dstScope, dstDir, name);
+        }
+        @Override public void copy(String scope, String path, String dstScope, String dstDir, String name) throws Exception {
+            fm.copy(scope, path, dstScope, dstDir, name);
+        }
+        @Override public void remove(String scope, String path) throws Exception { fm.remove(scope, path); }
+        @Override public String spaceJSON(String scope) throws Exception { return fm.spaceJSON(scope); }
+    }
 
     static final class FsAdapter implements FileSource {
         private final CoreFileSource fs;

@@ -60,6 +60,7 @@ type App struct {
 	mu    sync.Mutex
 	devs  map[string]*device
 	jobs  map[string]*run
+	lives map[string]*liveSession // R0.10 live sessions by job
 	pair  pairState
 	set   settings
 	tombs *remote.Tombstones
@@ -111,7 +112,7 @@ func (a *App) Start(ctx context.Context, port int) (string, error) {
 	}
 	a.token = hex.EncodeToString(b)
 	a.ctx = ctx
-	a.devs, a.jobs = map[string]*device{}, map[string]*run{}
+	a.devs, a.jobs, a.lives = map[string]*device{}, map[string]*run{}, map[string]*liveSession{}
 	if err := os.MkdirAll(a.stateDir(), 0o700); err != nil {
 		return "", err
 	}
@@ -237,6 +238,9 @@ func (a *App) startJob(r *run) {
 	}
 	runner := &remote.Runner{Tracker: d.tracker, Direct: a.Direct, Logf: a.Logf, Mapper: mapper, TCP: !a.NoPortMap,
 		DoneBody: a.doneBody,
+		Live: func(ctx context.Context, j *remote.Journal, c *desktop.Client) error {
+			return a.liveFor(ctx, j, c, r.device)
+		},
 		Choose: func(ctx context.Context, j *remote.Journal) ([]desktop.Item, error) {
 			select {
 			case items := <-r.choose:
@@ -364,6 +368,7 @@ func (a *App) handler(host string) http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/forget", a.forget)
 	mux.HandleFunc("POST /api/devices/{id}/backup", a.backupSettings)
 	mux.HandleFunc("POST /api/stopcode", a.stopCode)
+	a.liveRoutes(mux)
 	a.savedRoutes(mux)
 	a.syncRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -371,7 +376,7 @@ func (a *App) handler(host string) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'")
 		if r.Host != host {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
@@ -395,7 +400,9 @@ func (a *App) handler(host string) http.Handler {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			if !(strings.HasPrefix(r.URL.Path, "/api/live/") && strings.HasSuffix(r.URL.Path, "/upload")) {
+				r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // uploads set their own limit
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})

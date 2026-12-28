@@ -18,6 +18,7 @@ import android.widget.TextView;
 import com.androidrescue.remote.companion.BuildConfig;
 import com.androidrescue.remote.companion.R;
 import com.androidrescue.remote.companion.core.Core;
+import com.androidrescue.remote.companion.session.ManageStore;
 import com.androidrescue.remote.companion.session.PersistentController;
 import com.androidrescue.remote.companion.session.PersistentScheduler;
 import com.androidrescue.remote.companion.session.PersistentServer;
@@ -76,6 +77,17 @@ final class OngoingPanel {
             main.postDelayed(refresh, 300);
         });
         a.findViewById(R.id.ongoing_off).setOnClickListener(v -> confirmOff());
+        a.findViewById(R.id.manage_add).setOnClickListener(v -> a.startActivityForResult(ManageActivity.pickIntent(), ManageActivity.PICK));
+        a.findViewById(R.id.manage_remove).setOnClickListener(v -> new android.app.AlertDialog.Builder(a)
+                .setTitle(R.string.manage_remove_title).setMessage(R.string.manage_remove_detail)
+                .setPositiveButton(R.string.manage_remove, (x, w) -> {
+                    PersistentServer s = PersistentServer.current();
+                    if (s != null && s.manage()) PersistentServer.stopCurrent("stopped");
+                    ManageStore m = new ManageStore(a);
+                    for (ManageStore.Folder f : m.folders()) m.remove(f.name);
+                    refresh.run();
+                })
+                .setNegativeButton(android.R.string.cancel, null).show());
         a.findViewById(R.id.battery_settings).setOnClickListener(v -> a.startActivity(
                 new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName()))));
         View.OnClickListener backup = v -> {
@@ -191,6 +203,7 @@ final class OngoingPanel {
         String enrolment = null;
         try { enrolment = ps.enrolmentJson(store.readAvailable(), ps.consent()); } catch (Exception ignored) { /* nothing to notify */ }
         PersistentServer.stopCurrent("revoked");
+        new ManageStore(a).clear();
         UnifiedPush.unregister(a, why);
         ps.disable(why);
         PersistentScheduler.cancel(a);
@@ -211,14 +224,20 @@ final class OngoingPanel {
         show(R.id.ongoing_pause, on && serving == null);
         show(R.id.ongoing_off, on);
         show(R.id.ongoing_stop, serving != null);
+        label(R.id.ongoing_stop).setText(serving != null && serving.manage() ? R.string.manage_stop : R.string.stop_now);
         show(R.id.backup_group, on);
         show(R.id.faster_group, on);
+        show(R.id.manage_group, on);
         label(R.id.ongoing_pause).setText(ps.paused() ? R.string.resume : R.string.pause_day);
         TextView status = label(R.id.ongoing_status), detail = label(R.id.ongoing_detail);
         if (!on) {
             status.setText(R.string.ongoing_off);
             detail.setText(r.mailbox() ? a.getString(R.string.ongoing_explain)
                     : a.getString(R.string.ongoing_explain) + "\n\n" + a.getString(R.string.ongoing_r06));
+        } else if (serving != null && serving.manage()) {
+            status.setText(a.getString(R.string.ongoing_manage,
+                    DateUtils.formatDateTime(a, serving.changeUntil(), DateUtils.FORMAT_SHOW_TIME)));
+            detail.setText(a.getResources().getQuantityString(R.plurals.notif_changes, serving.changes(), serving.changes()));
         } else if (serving != null) {
             status.setText(R.string.ongoing_serving);
             detail.setText(a.getString(R.string.sent, Formatter.formatShortFileSize(a, serving.bytes())));
@@ -254,6 +273,11 @@ final class OngoingPanel {
                 ((CheckBox) a.findViewById(R.id.fallback_allow)).setChecked(k.fallback);
             } catch (Exception ignored) { /* consent unreadable: shown as error elsewhere */ }
             label(R.id.backup_saved).setText(saved(ps.savedCopy()));
+            List<String> mf = new ArrayList<>();
+            for (ManageStore.Folder f : new ManageStore(a).folders()) mf.add(f.name);
+            label(R.id.manage_folder_list).setText(mf.isEmpty() ? a.getString(R.string.manage_folders_none)
+                    : a.getString(R.string.manage_folders_some, String.join(", ", mf)));
+            show(R.id.manage_remove, !mf.isEmpty());
         }
         renderWake();
         label(R.id.activity).setText(history());
@@ -268,6 +292,14 @@ final class OngoingPanel {
         if (sc.versions) lines.add(a.getString(R.string.backup_saved_versions));
         if (sc.offMac) lines.add(a.getString(R.string.backup_saved_offmac));
         return String.join("\n", lines);
+    }
+
+    /** R0.10: a folder picked for changes (from MainActivity's picker result). */
+    void onManageFolder(android.net.Uri tree) {
+        if (!ManageActivity.addFolder(a, new ManageStore(a), tree)) {
+            android.widget.Toast.makeText(a, R.string.manage_no_write, android.widget.Toast.LENGTH_LONG).show();
+        }
+        refresh.run();
     }
 
     private void renderWake() {
@@ -332,6 +364,14 @@ final class OngoingPanel {
             case "woken": return a.getString(R.string.h_woken);
             case "wake": return a.getString(R.string.h_wake, e.detail);
             case "fallback": return a.getString(R.string.h_fallback, e.detail);
+            case "manage_request": return a.getString(R.string.h_manage_request);
+            case "manage_approved": {
+                String[] p = e.detail.split(",", 2);
+                return a.getString(R.string.h_manage_approved, p.length > 1 ? p[1] : "?");
+            }
+            case "manage_declined": return a.getString(R.string.h_manage_declined);
+            case "manage_folder": return a.getString("added".equals(e.detail) ? R.string.h_manage_added : R.string.h_manage_removed);
+            case "changed": return a.getString(R.string.h_changed, e.detail);
             default: return e.kind;
         }
     }

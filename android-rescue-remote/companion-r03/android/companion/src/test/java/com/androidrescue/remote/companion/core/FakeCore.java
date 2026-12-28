@@ -46,6 +46,18 @@ public final class FakeCore implements CoreBridge {
 
     @Override public String notifyRemoved(String enrolmentJson, String kind) { notices.add(kind); return ""; }
 
+    public CoreFileManager lastFm;
+    public final List<String> declined = new ArrayList<>();
+
+    @Override
+    public CoreSession newManageSession(String configJson, CoreFileSource fs, CoreFileManager fm, CoreListener l) throws Exception {
+        CoreSession s = newSession(configJson, fs, l);
+        lastFm = fm;
+        return s;
+    }
+
+    @Override public String declineRequest(String enrolmentJson, String job) { declined.add(job); return ""; }
+
     @Override public String newWakeKeys() {
         return "{\"p256dh\":\"BFAKEFAKEFAKE\",\"auth\":\"AUTHAUTHAUTHAUTHAUTHAA\"}";
     }

@@ -90,6 +90,7 @@ type Job struct {
 	LastEnd  int64    `json:"last_end"` // unix ms of the last serving end
 	EndCause string   `json:"end_cause,omitempty"`
 	Received int64    `json:"received"`
+	Asked    bool     `json:"asked,omitempty"` // R0.10: owner shown the change request
 }
 
 // State is persisted by the app between check-ins (not secret).
@@ -126,6 +127,9 @@ type Input struct {
 const (
 	ActNone   = "none"
 	ActServe  = "serve"
+	// ActAsk: the computer asked for a file-management window; the app
+	// must show the owner a request to approve or decline (R0.10).
+	ActAsk = "ask"
 	ActForget = "forget"         // the computer removed the pairing
 	ActStop   = "emergency_stop" // the owner's emergency stop code was used
 	ActExpire = "expired"        // the consent period ended
@@ -258,6 +262,11 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 		presenceState = "paused"
 	} else if in.Blocked {
 		presenceState = "restricted"
+	} else if id, j, ok := askFor(res.State.Jobs, now); ok {
+		// Changes always need the owner: ask once, never serve unattended.
+		j.Asked = true
+		res.State.Jobs[id] = j
+		res.Action, res.Job, res.Kind, res.JobUntil = ActAsk, id, j.Kind, j.Until
 	} else if id, j, ok := pick(res.State.Jobs, in, now); ok {
 		res.Action, res.Job, res.Kind, res.Scopes, res.JobUntil, res.Fallback = ActServe, id, j.Kind, j.Scopes, j.Until, j.Fallback
 		presenceState = "serving"
@@ -296,6 +305,18 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 }
 
 // pick chooses the oldest pending job allowed now.
+// askFor returns the oldest pending change request not yet shown.
+func askFor(jobs map[string]Job, now time.Time) (string, Job, bool) {
+	best, found := "", false
+	for id, j := range jobs {
+		if j.Kind == rendezvous.KindManage && j.Status == JobPending && !j.Asked && now.UnixMilli() < j.Until &&
+			(!found || j.Received < jobs[best].Received) {
+			best, found = id, true
+		}
+	}
+	return best, jobs[best], found
+}
+
 func pick(jobs map[string]Job, in Input, now time.Time) (string, Job, bool) {
 	ids := make([]string, 0, len(jobs))
 	for id := range jobs {
@@ -304,8 +325,8 @@ func pick(jobs map[string]Job, in Input, now time.Time) (string, Job, bool) {
 	sort.Slice(ids, func(a, b int) bool { return jobs[ids[a]].Received < jobs[ids[b]].Received })
 	for _, id := range ids {
 		j := jobs[id]
-		if j.Status != JobPending {
-			continue
+		if j.Status != JobPending || j.Kind == rendezvous.KindManage {
+			continue // change requests are served only after the owner approves
 		}
 		if j.Kind == rendezvous.KindBackup && !backupAllowed(in) {
 			continue
@@ -354,7 +375,7 @@ func (s *State) Served(job, cause string, now time.Time) {
 	switch cause {
 	case "stopped":
 		j.Status = JobStopped
-	case "done":
+	case "done", "denied":
 		j.Status = JobDone
 	}
 	s.Jobs[job] = j

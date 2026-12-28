@@ -1,5 +1,5 @@
 "use strict";
-// R0.7–R0.9 desktop evaluation app. Plain DOM, no external code. All text is
+// R0.7–R0.10 desktop evaluation app. Plain DOM, no external code. All text is
 // inserted with textContent; phone-provided names are never parsed as HTML.
 const $ = (s, el = document) => el.querySelector(s);
 const STATES = {
@@ -8,13 +8,13 @@ const STATES = {
 };
 const PHASES = {
   waiting: "Waiting for the phone", connecting: "Connecting directly", listing: "Reading folder list",
-  choosing: "Choose files", copying: "Copying and verifying", fallback: "Slow mailbox copy", complete: "Complete", stopped: "Stopped on the phone",
+  choosing: "Choose files", live: "Connected", copying: "Copying and verifying", fallback: "Slow mailbox copy", complete: "Complete", stopped: "Stopped on the phone",
   removed: "Phone removed this computer", paused: "Paused", cancelled: "Cancelled", failed: "Could not continue",
 };
-const FILTERS = { photos: "Photos", videos: "Videos", documents: "Documents", audio: "Audio", all: "Everything", selected: "Selected files", browse: "Browse" };
+const FILTERS = { photos: "Photos", videos: "Videos", documents: "Documents", audio: "Audio", all: "Everything", selected: "Selected files", browse: "Browse", live: "Live files" };
 let state = { devices: [], jobs: [], saved: {}, sync: {} };
 const when = (ms) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const KIND = { recover: null, backup: "Keep a copy", restore: "From saved copy" };
+const KIND = { recover: null, backup: "Keep a copy", restore: "From saved copy", manage: "Manage files" };
 const open = new Set();
 
 async function api(path, body) {
@@ -43,7 +43,8 @@ function renderDevices() {
       card = $("#device-t").content.firstElementChild.cloneNode(true);
       card.dataset.id = d.id;
       $(".quick", card).onclick = () => newJob(d.id, $(".filter", card).value, $(".fb", card).checked);
-      $(".browse", card).onclick = () => newJob(d.id, "browse", $(".fb", card).checked);
+      $(".live-open", card).onclick = () => openLive(d.id, false);
+      $(".manage-open", card).onclick = () => openLive(d.id, true);
       $(".forget", card).onclick = () => forget(d.id, d.name);
       $(".from-saved", card).onclick = () => openBrowse(d.id, d.name);
       $(".sync-link", card).onclick = () => syncLink(d.id, $(".sync-id", card).value);
@@ -78,7 +79,7 @@ function renderDevices() {
     $(".facts", card).textContent = facts.join(" · ");
     $(".folder", card).textContent = `Saved under ${d.folder}`;
     const usable = !["removed", "off"].includes(d.state);
-    $(".quick", card).disabled = $(".browse", card).disabled = !usable;
+    $(".quick", card).disabled = $(".live-open", card).disabled = $(".manage-open", card).disabled = !usable;
     renderSavedBlock(card, d);
     renderSync(card, d);
   }
@@ -295,7 +296,8 @@ async function renderJobs() {
     }
     const info = document.createElement("p");
     info.className = "reason";
-    const hint = j.phase === "waiting" ? (j.wakes ? "The phone was woken. If it does not answer, the request waits up to three days." : "The request waits up to three days. Keep this Mac awake and online.")
+    const hint = j.phase === "waiting" && j.kind === "manage" ? "Waiting for the phone's owner to allow changes. They see a notification on the phone; nothing changes unless they allow it."
+      : j.phase === "waiting" ? (j.wakes ? "The phone was woken. If it does not answer, the request waits up to three days." : "The request waits up to three days. Keep this Mac awake and online.")
       : j.phase === "fallback" ? "About 16 MB every 3 hours within ntfy.sh's free limits. Larger files wait for a direct connection." : "";
     info.textContent = [jobText(j), j.reason, hint].filter(Boolean).join(" · ");
     el.append(info);
@@ -324,8 +326,9 @@ async function renderJobs() {
     row.className = "row";
     const btn = (label, cls, fn) => { const b = document.createElement("button"); b.className = cls; b.textContent = label; b.onclick = fn; row.append(b); };
     const terminal = ["complete", "stopped", "removed", "cancelled", "failed"].includes(j.phase);
-    if (j.running && !terminal) btn("Pause", "soft", () => act(j.id, "pause"));
-    if (!j.running && !terminal) btn("Resume", "primary", () => act(j.id, "resume"));
+    if (j.filter === "live" && !terminal) btn("Open", "primary", () => showLive(j.id, j.device));
+    if (j.running && !terminal && j.filter !== "live") btn("Pause", "soft", () => act(j.id, "pause"));
+    if (!j.running && !terminal) btn("Resume", j.filter === "live" ? "soft" : "primary", () => act(j.id, "resume"));
     if (!terminal) btn("Cancel", "link", () => act(j.id, "cancel"));
     if (t.failed || (terminal && t.pending)) btn(j.kind === "restore" ? "Try these files from the phone" : "Retry failed files", "soft", () => act(j.id, "retry"));
     el.append(row);
@@ -404,6 +407,7 @@ async function refresh() {
   renderPair(state.pairing);
   const focusInTree = document.activeElement && document.activeElement.closest(".tree");
   if (!focusInTree) await renderJobs();
+  if (typeof liveTick === "function") liveTick();
 }
 
 $("#pair-open").onclick = () => { $("#pair").hidden = false; $("#invite").focus(); };

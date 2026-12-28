@@ -56,6 +56,9 @@ type Config struct {
 	// before the client waits for the owner. The helper reads it to the
 	// owner, who must see the same code on the phone before allowing.
 	OnSAS func(sas string)
+	// OnProgress, if set, receives the bytes held so far of the file
+	// being downloaded (R0.10 transfer queue).
+	OnProgress func(scope, rel string, have int64)
 }
 
 type frame struct {
@@ -77,6 +80,9 @@ type Client struct {
 	Path    PathInfo
 	SAS     string
 	Scopes  []string
+	// R0.10: scopes the owner opened for changes, and until when (unix s).
+	Write      []string
+	WriteUntil int64
 
 	mu       sync.Mutex
 	paths    []PathInfo
@@ -233,6 +239,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return errors.New("invalid approval response")
 	}
 	c.Scopes = ok.Scopes
+	c.Write, c.WriteUntil = ok.Write, ok.WriteUntil
 	c.stopPin = make(chan struct{})
 	go c.pinger(pc, c.stopPin)
 	c.mu.Lock()
@@ -582,6 +589,9 @@ func (c *Client) receive(ctx context.Context, root *os.Root, out *os.File, h has
 			}
 			h.Write(f.b)
 			offset += int64(len(f.b))
+			if c.cfg.OnProgress != nil {
+				c.cfg.OnProgress(scope, rel, offset)
+			}
 		case proto.TEnd:
 			var end proto.End
 			if json.Unmarshal(f.b, &end) != nil {

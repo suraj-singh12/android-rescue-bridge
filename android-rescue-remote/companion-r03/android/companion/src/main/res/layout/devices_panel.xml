@@ -63,6 +63,20 @@
             <CheckBox android:id="@+id/fallback_allow" android:minHeight="48dp" android:layout_marginTop="6dp"
                 android:filterTouchesWhenObscured="true" android:text="@string/fallback_allow" style="@style/Label" />
         </LinearLayout>
+        <LinearLayout android:id="@+id/manage_group" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:text="@string/manage_section_title" android:layout_marginTop="22dp" style="@style/Label" />
+            <TextView android:text="@string/manage_section_detail" android:layout_marginTop="4dp" style="@style/Caption" />
+            <TextView android:id="@+id/manage_folder_list" android:layout_marginTop="6dp" style="@style/Body" />
+            <Button android:id="@+id/manage_add" android:text="@string/manage_add"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:filterTouchesWhenObscured="true" style="@style/Action.Soft" />
+            <Button android:id="@+id/manage_remove" android:text="@string/manage_remove"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:filterTouchesWhenObscured="true" style="@style/Action.Link" />
+            <TextView android:text="@string/storage_access_title" android:layout_marginTop="18dp" style="@style/Label" />
+            <TextView android:text="@string/storage_access_detail" android:layout_marginTop="4dp" style="@style/Caption" />
+        </LinearLayout>
         <TextView android:text="@string/activity" android:layout_marginTop="22dp" style="@style/Label" />
         <TextView android:id="@+id/activity" android:layout_marginTop="6dp" style="@style/Caption" />
     </LinearLayout>

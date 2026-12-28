@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.9 evaluation preview</p></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.10 evaluation preview</p></div></div>
   <span class="badge">Synthetic data only</span>
 </header>
 <main>
@@ -17,6 +17,41 @@
     <div class="section-head"><h2 id="devices-h">My Devices</h2><button id="pair-open" class="soft">Add a phone</button></div>
     <div id="devices"></div>
     <p id="no-devices" class="empty" hidden>No phone yet. On the phone open Companion → My Devices → Add trusted computer, then choose <b>Add a phone</b> here.</p>
+  </section>
+
+  <section id="live" class="panel" hidden aria-labelledby="live-h">
+    <div class="section-head"><h2 id="live-h">Files on the phone</h2><button id="live-close" class="link">End session</button></div>
+    <div class="perm-row"><span id="live-perm" class="pill"></span><span id="live-status" class="facts" aria-live="polite"></span></div>
+    <div id="live-space" class="space"></div>
+    <nav id="live-crumbs" class="crumbs" aria-label="Current folder"></nav>
+    <div class="row small toolbar">
+      <input id="live-q" type="search" placeholder="Filter or search names" aria-label="Filter or search names" autocomplete="off" spellcheck="false">
+      <button id="live-search" class="soft">Search subfolders</button>
+      <select id="live-type" aria-label="Show"><option value="all">All files</option><option value="photos">Photos</option><option value="videos">Videos</option><option value="documents">Documents</option><option value="audio">Audio</option></select>
+      <label class="check"><input type="checkbox" id="live-all"> Select all</label>
+    </div>
+    <div class="row small actions-bar">
+      <button id="live-dl" class="primary">Download selected</button>
+      <span id="live-manage" class="row tight" hidden>
+        <button id="live-up" class="soft">Upload files</button><input id="live-file" type="file" multiple hidden>
+        <button id="live-mkdir" class="soft">New folder</button>
+        <button id="live-rename" class="soft">Rename</button>
+        <button id="live-copy" class="soft">Copy</button>
+        <button id="live-cut" class="soft">Move</button>
+        <button id="live-paste" class="soft" hidden>Paste here</button>
+        <button id="live-trash" class="danger">Move to trash</button>
+      </span>
+      <button id="live-ask" class="soft" hidden>Ask to manage files</button>
+    </div>
+    <p id="live-msg" aria-live="polite"></p>
+    <div id="live-list" class="tree files"></div>
+    <div id="live-preview" class="preview" hidden>
+      <div class="section-head"><p id="live-preview-name" class="path"></p><button id="live-preview-close" class="link">Close preview</button></div>
+      <img id="live-preview-img" alt="Preview" hidden><pre id="live-preview-text" hidden></pre><p id="live-preview-msg" class="facts"></p>
+    </div>
+    <h3 class="sub-h">Transfers</h3>
+    <div id="live-transfers"><p class="empty">No transfers yet.</p></div>
+    <p id="live-receipts" class="hint"></p>
   </section>
 
   <section id="pair" class="panel" hidden aria-labelledby="pair-h">
@@ -50,11 +85,11 @@
   <section aria-labelledby="jobs-h">
     <h2 id="jobs-h">Recoveries and copies</h2>
     <div id="jobs"></div>
-    <p id="no-jobs" class="empty">Nothing yet. Choose Quick Rescue or Browse on a phone above.</p>
+    <p id="no-jobs" class="empty">Nothing yet. Choose Quick Rescue or Open files on a phone above.</p>
   </section>
 
-  <section class="panel" aria-labelledby="saved-h">
-    <h2 id="saved-h">Saved copies</h2>
+  <section class="panel quiet" aria-labelledby="saved-h">
+    <h2 id="saved-h">Saved copies <span class="optional">optional</span></h2>
     <p class="hint">Saved copies let you recover files even when the phone is lost, broken or switched off. Each automatic copy is kept as a dated, encrypted saved copy. Deleting or changing a file on the phone never removes it from earlier saved copies.</p>
     <div id="saved-off">
       <p class="facts" id="saved-missing" hidden>Saved copies need the restic program included in the kit. Start Android Rescue from the kit to use them.</p>
@@ -85,6 +120,15 @@
     <div id="code-status" aria-live="polite"></div>
   </section>
 </main>
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h3 id="ask-title"></h3>
+    <p id="ask-text"></p>
+    <input id="ask-input" autocomplete="off" spellcheck="false" aria-labelledby="ask-title">
+    <label class="check" id="ask-check-row"><input type="checkbox" id="ask-check"> <span id="ask-check-text"></span></label>
+    <div class="row"><button value="ok" id="ask-ok" class="primary">OK</button><button value="cancel" class="link">Cancel</button></div>
+  </form>
+</dialog>
 <template id="device-t">
   <article class="device">
     <div class="device-head">
@@ -100,7 +144,8 @@
         <option value="all">Everything authorised</option>
       </select>
       <button class="primary quick">Quick Rescue</button>
-      <button class="soft browse">Browse folders</button>
+      <button class="soft live-open">Open files</button>
+      <button class="soft manage-open">Manage files…</button>
     </div>
     <label class="check small-gap"><input type="checkbox" class="fb"> If no direct connection is possible, copy small files slowly through the encrypted mailbox (the phone must allow it too)</label>
     <div class="saved-block">
@@ -130,5 +175,6 @@
   </article>
 </template>
 <script src="app.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

@@ -91,7 +91,7 @@ func main() {
 	lanes := flag.Int("lanes", 4, "parallel QUIC lanes for multi-file recovery on the direct path (1 on the relay)")
 	relayToken := flag.String("relay-token", "", "pre-minted relay admission token (alternative to --relay-key-file)")
 	waitBefore := flag.Duration("wait-before", 0, "test: after approval stay connected (keepalive pings) this long before listing or downloading, e.g. with the phone screen off")
-	mode := flag.String("mode", "assisted", "assisted | direct | pair | personal | R0.7: app | devices | recover | backup | forget | stop-code")
+	mode := flag.String("mode", "assisted", "assisted | direct | pair | personal | R0.7: app | devices | recover | backup | forget | stop-code | R0.10: live-test | manage-test")
 	helper := flag.String("keychain", "", "private macOS Keychain helper")
 	all := flag.Bool("recover-all", false, "copy the owner-selected folders")
 	flag.Parse()

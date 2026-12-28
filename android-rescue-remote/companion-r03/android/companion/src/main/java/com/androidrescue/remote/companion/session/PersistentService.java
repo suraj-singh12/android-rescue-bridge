@@ -23,6 +23,7 @@ public class PersistentService extends Service {
     static final String ACTION_SERVE = "com.androidrescue.remote.companion.PERSISTENT_SERVE";
     public static final String ACTION_STOP = "com.androidrescue.remote.companion.PERSISTENT_STOP";
     static final String EXTRA_JOB = "job", EXTRA_KIND = "kind", EXTRA_SCOPES = "scopes", EXTRA_FALLBACK = "fallback";
+    static final String EXTRA_UNTIL = "until";
     /** R0.8: check at once after an instant-wake delivery (visible while it runs). */
     static final String ACTION_CHECK = "com.androidrescue.remote.companion.PERSISTENT_CHECK";
 
@@ -31,6 +32,13 @@ public class PersistentService extends Service {
         Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
                 .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, kind).putExtra(EXTRA_FALLBACK, fallback)
                 .putStringArrayListExtra(EXTRA_SCOPES, new ArrayList<>(scopes));
+        return startFg(ctx, i);
+    }
+
+    /** R0.10: the owner approved a file-management window on this phone (foreground start from the activity). */
+    public static boolean startManage(Context ctx, String job, long untilMs) {
+        Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
+                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, "manage").putExtra(EXTRA_UNTIL, untilMs);
         return startFg(ctx, i);
     }
 
@@ -98,11 +106,14 @@ public class PersistentService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        PersistentServer s = PersistentServer.create(this, intent.getStringExtra(EXTRA_JOB), intent.getStringExtra(EXTRA_KIND),
-                intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", intent.getBooleanExtra(EXTRA_FALLBACK, false), () -> {
-                    stopForeground(STOP_FOREGROUND_REMOVE);
-                    stopSelf();
-                });
+        Runnable onEnd = () -> {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        };
+        PersistentServer s = "manage".equals(intent.getStringExtra(EXTRA_KIND))
+                ? PersistentServer.createManage(this, intent.getStringExtra(EXTRA_JOB), intent.getLongExtra(EXTRA_UNTIL, 0), "foreground", onEnd)
+                : PersistentServer.create(this, intent.getStringExtra(EXTRA_JOB), intent.getStringExtra(EXTRA_KIND),
+                        intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", intent.getBooleanExtra(EXTRA_FALLBACK, false), onEnd);
         if (s == null) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();

@@ -14,6 +14,7 @@ import android.os.SystemClock;
 import com.androidrescue.remote.companion.core.Core;
 import com.androidrescue.remote.companion.core.CoreListener;
 import com.androidrescue.remote.companion.core.CoreSession;
+import com.androidrescue.remote.companion.saf.SafFileManager;
 import com.androidrescue.remote.companion.saf.SafFileSource;
 
 import java.util.ArrayList;
@@ -50,6 +51,8 @@ public final class PersistentServer {
     private CoreSession session;
     private Poster poster;
     private volatile long bytes;
+    private volatile int changes;
+    private long changeUntil;
     private volatile boolean connected, ended, viaMailbox;
     private long lastPost;
     private ConnectivityManager.NetworkCallback callback;
@@ -81,6 +84,11 @@ public final class PersistentServer {
     public String job() { return job; }
     public String kind() { return kind; }
     public long bytes() { return bytes; }
+    /** R0.10: changes made in this window (counts only). */
+    public int changes() { return changes; }
+    /** R0.10: when the owner's approval for changes ends (0 = read-only window). */
+    public long changeUntil() { return changeUntil; }
+    public boolean manage() { return "manage".equals(kind); }
     public boolean connected() { return connected || viaMailbox; }
     public boolean viaMailbox() { return viaMailbox; }
     public long until() { return until; }
@@ -94,9 +102,72 @@ public final class PersistentServer {
         return create(ctx, job, kind, requested, host, false, onEnd);
     }
 
+    /**
+     * R0.10: a file-management window the owner approved on this phone a
+     * moment ago, for the folders opened for changes, until untilMs. It
+     * never starts from a check-in by itself.
+     */
+    public static PersistentServer createManage(Context ctx, String job, long untilMs, String host, Runnable onEnd) {
+        PersistentStore ps = new PersistentStore(ctx);
+        PersonalStore.Record r;
+        PersistentStore.Consent c;
+        try {
+            if (!ps.enabled()) return null;
+            r = new PersonalStore(ctx).readAvailable();
+            c = ps.consent();
+        } catch (Exception e) {
+            ps.log("serve_refused", "record");
+            return null;
+        }
+        PersistentController.Conditions cond = PersistentController.conditions(ctx, r);
+        List<ManageStore.Folder> folders = new ManageStore(ctx).folders();
+        long now = System.currentTimeMillis();
+        if (cond.blocked || folders.isEmpty() || untilMs <= now + 60_000) {
+            ps.log("serve_refused", cond.blocked ? String.join(",", cond.restrictions) : "manage");
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        Map<String, Uri> trees = new LinkedHashMap<>();
+        for (ManageStore.Folder f : folders) {
+            names.add(f.name);
+            trees.put(f.name, f.tree);
+        }
+        PersistentServer s = new PersistentServer(ctx, job, "manage", host, names, false, false, onEnd);
+        s.changeUntil = untilMs;
+        try {
+            JSONObject cfg = new JSONObject()
+                    .put("scopes", new JSONArray(names)).put("ttl_seconds", Math.max(60, (untilMs - now) / 1000))
+                    .put("personal_window", r.window).put("mailbox", new JSONArray(c.servers))
+                    .put("job", job).put("host", host).put("idle_serve_seconds", IDLE_SECONDS).put("p2p", true)
+                    .put("manage", new JSONObject().put("scopes", new JSONArray(names)).put("until_ms", untilMs));
+            synchronized (LOCK) {
+                if (current != null) return null;
+                s.session = Core.get().newManageSession(cfg.toString(), new SafFileSource(ctx.getContentResolver(), trees),
+                        new SafFileManager(ctx.getContentResolver(), trees), s.listener());
+                current = s;
+            }
+        } catch (Exception e) {
+            ps.log("serve_refused", "core");
+            return null;
+        }
+        ps.log("manage_approved", names.size() + "," + Math.round((untilMs - now) / 60000.0));
+        return s;
+    }
+
+    /** Storage behind each folder for the computer's display (read-only windows). */
+    static JSONObject space(Context ctx, Map<String, Uri> trees) throws Exception {
+        JSONObject out = new JSONObject();
+        for (Map.Entry<String, Uri> e : trees.entrySet()) {
+            long[] sp = SafFileManager.space(ctx.getContentResolver(), e.getValue());
+            out.put(e.getKey(), new JSONObject().put("free", sp[0]).put("total", sp[1]));
+        }
+        return out;
+    }
+
     /** fallbackRequested: the computer's request allows the mailbox fallback. */
     public static PersistentServer create(Context ctx, String job, String kind, List<String> requested,
                                           String host, boolean fallbackRequested, Runnable onEnd) {
+        if ("manage".equals(kind)) return null; // only createManage, after the owner approves
         PersistentStore ps = new PersistentStore(ctx);
         PersonalStore.Record r;
         PersistentStore.Consent c;
@@ -133,7 +204,8 @@ public final class PersistentServer {
             JSONObject cfg = new JSONObject()
                     .put("scopes", new JSONArray(names)).put("ttl_seconds", WINDOW_SECONDS)
                     .put("personal_window", r.window).put("mailbox", new JSONArray(c.servers))
-                    .put("job", job).put("host", host).put("idle_serve_seconds", IDLE_SECONDS).put("p2p", true);
+                    .put("job", job).put("host", host).put("idle_serve_seconds", IDLE_SECONDS).put("p2p", true)
+                    .put("space", space(ctx, trees));
             if (fallbackRequested && c.fallback) {
                 cfg.put("fallback", true).put("fallback_budget", new JSONObject(ps.fallbackBudget()));
             }
@@ -201,6 +273,10 @@ public final class PersistentServer {
                 if (ev.bytesServed >= 0) bytes = ev.bytesServed;
                 post(false);
                 break;
+            case "change":
+                changes++;
+                post(false);
+                break;
             case "fallback":
                 try {
                     JSONObject b = new JSONObject(json).optJSONObject("budget");
@@ -235,6 +311,7 @@ public final class PersistentServer {
         ps.setState(Core.get().recordServed(ps.stateJson(), job, cause));
         ps.setServing("");
         ps.log("ended", cause + "," + bytes);
+        if (changes > 0) ps.log("changed", String.valueOf(changes));
         ctx.getSystemService(NotificationManager.class).cancel(Notifications.ID_PERSISTENT);
         synchronized (LOCK) {
             if (current == this) current = null;

@@ -23,6 +23,8 @@ public final class Notifications {
     public static final int ID_PERSISTENT = 3;
     public static final int ID_STATUS = 4;
     public static final String CHANNEL_STATUS = "recovery_status";
+    /** R0.10: the trusted computer asks to change files. */
+    public static final int ID_MANAGE_REQUEST = 5;
 
     private Notifications() {}
 
@@ -87,11 +89,13 @@ public final class Notifications {
     /** R0.7 serving window: who may read, progress and Stop. */
     public static Notification buildPersistent(Context ctx, PersistentServer s) {
         String text = ctx.getString(s.viaMailbox() ? R.string.notif_persistent_mailbox
+                : s.manage() ? (s.connected() ? R.string.notif_manage_connected : R.string.notif_persistent_waiting)
                 : s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);
         if (s.bytes() > 0) text += " · " + ctx.getString(R.string.sent, Formatter.formatShortFileSize(ctx, s.bytes()));
-        Notification.Builder b = persistentBase(ctx)
-                .setContentTitle(ctx.getString("backup".equals(s.kind()) ? R.string.notif_backup_title : R.string.notif_persistent_title))
-                .setContentText(text);
+        if (s.changes() > 0) text += " · " + ctx.getResources().getQuantityString(R.plurals.notif_changes, s.changes(), s.changes());
+        int title = s.manage() ? R.string.notif_manage_title
+                : "backup".equals(s.kind()) ? R.string.notif_backup_title : R.string.notif_persistent_title;
+        Notification.Builder b = persistentBase(ctx).setContentTitle(ctx.getString(title)).setContentText(text);
         if (s.until() > 0) b.setWhen(s.until()).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
         return b.build();
     }
@@ -99,6 +103,26 @@ public final class Notifications {
     /** Job-hosted windows post the same notification without a foreground service. */
     public static void notifyPersistent(Context ctx, Notification n) {
         ctx.getSystemService(NotificationManager.class).notify(ID_PERSISTENT, n);
+    }
+
+    /** R0.10: the trusted computer asks to change files; opens the approval screen. */
+    public static void notifyManageRequest(Context ctx, String job) {
+        ensureChannels(ctx);
+        Intent i = new Intent(ctx, com.androidrescue.remote.companion.ui.ManageActivity.class)
+                .putExtra(com.androidrescue.remote.companion.ui.ManageActivity.EXTRA_JOB, job)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent p = PendingIntent.getActivity(ctx, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(ctx, CHANNEL_APPROVAL)
+                .setSmallIcon(R.drawable.ic_stat_share)
+                .setColor(ctx.getColor(R.color.brand))
+                .setContentTitle(ctx.getString(R.string.notif_manage_request_title))
+                .setContentText(ctx.getString(R.string.notif_manage_request_text))
+                .setCategory(Notification.CATEGORY_RECOMMENDATION)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setContentIntent(p)
+                .setAutoCancel(true)
+                .build();
+        ctx.getSystemService(NotificationManager.class).notify(ID_MANAGE_REQUEST, n);
     }
 
     /** Owner-visible notice that ongoing recovery ended or changed. */

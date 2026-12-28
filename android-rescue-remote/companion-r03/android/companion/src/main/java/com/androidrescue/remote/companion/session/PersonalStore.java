@@ -151,9 +151,13 @@ public final class PersonalStore {
     public boolean remove() {
         boolean ok = prefs().edit().clear().commit();
         try { store().deleteEntry(ALIAS); } catch (Exception e) { ok = false; }
-        // This is the sole owner of persisted grants in Companion.
+        // Removing the pairing ends every persisted grant in Companion: the
+        // recovery folders (read) and the R0.10 file-management folders
+        // (read and write), which only work with a pairing anyway.
         for (UriPermission grant : new ArrayList<>(context.getContentResolver().getPersistedUriPermissions())) {
-            try { context.getContentResolver().releasePersistableUriPermission(grant.getUri(), READ); }
+            int modes = (grant.isReadPermission() ? READ : 0)
+                    | (grant.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+            try { context.getContentResolver().releasePersistableUriPermission(grant.getUri(), modes); }
             catch (SecurityException e) { ok = false; }
         }
         return ok;

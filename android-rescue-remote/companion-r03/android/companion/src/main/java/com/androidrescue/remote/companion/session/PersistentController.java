@@ -180,6 +180,12 @@ public final class PersistentController {
             case "expired":
                 endOngoing(ctx, ps, "consent period ended");
                 break;
+            case "ask":
+                // R0.10: changes always need the owner; never served unattended.
+                ps.log("manage_request", "");
+                new ManageStore(ctx).setRequest(out.job, System.currentTimeMillis() + 3 * 86_400_000L);
+                Notifications.notifyManageRequest(ctx, out.job);
+                break;
             case "serve":
                 ps.log("request", out.kind);
                 if (!PersistentService.start(ctx, out.job, out.kind, out.scopes, out.fallback)) out.hostInJob = true;
@@ -191,6 +197,7 @@ public final class PersistentController {
     }
 
     static void endOngoing(Context ctx, PersistentStore ps, String why) {
+        new ManageStore(ctx).clearRequest();
         UnifiedPush.unregister(ctx, why);
         ps.disable(why);
         PersistentScheduler.cancel(ctx);

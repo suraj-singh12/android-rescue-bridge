@@ -37,6 +37,23 @@ type FileSource interface {
 	OpenFd(scope string, path string) (int, error)
 }
 
+// FileManager is implemented in Java over the Storage Access Framework for
+// folders the owner opened for changes (R0.10). It is passed only to
+// NewManageSession, after the owner approved a change session on the
+// phone. Paths follow FileSource; name is one plain component already
+// validated by the core. Descriptors are detached and owned by Go.
+type FileManager interface {
+	CreateFd(scope string, dir string, name string) (int, error)
+	AppendFd(scope string, path string) (int, error)
+	Mkdir(scope string, dir string, name string) error
+	Rename(scope string, path string, name string) error
+	Move(scope string, path string, dstScope string, dstDir string, name string) error
+	Copy(scope string, path string, dstScope string, dstDir string, name string) error
+	Remove(scope string, path string) error
+	// SpaceJSON returns {"free":123,"total":456} for the storage behind scope.
+	SpaceJSON(scope string) (string, error)
+}
+
 // Listener receives events for the UI. It must return quickly.
 type Listener interface {
 	OnApprovalRequest(requestID int, desktopName string, desktopKey string, sas string)
@@ -90,7 +107,17 @@ type config struct {
 	// the budget already used (persisted by the app).
 	Fallback bool      `json:"fallback"`
 	FbBudget *personal.FbBudget `json:"fallback_budget"`
+	// R0.10: storage behind each scope, measured by the app when the
+	// window started (read-only sessions), and the owner's approval for
+	// changes (NewManageSession only).
+	Space  map[string]phone.SpaceInfo `json:"space"`
+	Manage *manageConfig              `json:"manage"`
 	// Unknown keys (e.g. "demo", "relay_token") are ignored.
+}
+
+type manageConfig struct {
+	Scopes  []string `json:"scopes"`
+	UntilMs int64    `json:"until_ms"`
 }
 
 // DefaultSTUN is used when the config names none (free, no account).
@@ -131,6 +158,21 @@ func validRelayURL(s string, allowLAN bool) error {
 
 // NewSession validates the config and creates the session (not yet reachable).
 func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) {
+	return newSession(configJSON, fs, nil, l)
+}
+
+// NewManageSession creates a file-management window for the paired
+// computer after the owner approved it on the phone (R0.10). The config
+// must name the folders opened for changes and when the approval ends
+// ("manage"); changes stop then even if the window lasts longer.
+func NewManageSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*Session, error) {
+	if fm == nil {
+		return nil, errors.New("file manager is required")
+	}
+	return newSession(configJSON, fs, fm, l)
+}
+
+func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*Session, error) {
 	var c config
 	if err := json.Unmarshal([]byte(configJSON), &c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -175,11 +217,24 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 	if len(c.Mailbox) > 0 && c.Window.Pin == nil {
 		relayForInvite = "mbox:" + c.Mailbox[0]
 	}
+	if (c.Manage != nil) != (fm != nil) {
+		return nil, errors.New("file management needs both an approval and a file manager")
+	}
+	if c.Manage != nil && (c.Window == nil || c.Window.Pin == nil || len(c.Mailbox) == 0 || len(c.Manage.Scopes) == 0 ||
+		c.Manage.UntilMs <= time.Now().UnixMilli()) {
+		return nil, errors.New("invalid file-management approval")
+	}
 	src, err := newSAFSource(fs, c.Scopes)
 	if err != nil {
 		return nil, err
 	}
+	src.space, src.fm = c.Space, fm
+	var change *phone.Change
+	if c.Manage != nil {
+		change = &phone.Change{Writer: src, Scopes: c.Manage.Scopes, Until: time.UnixMilli(c.Manage.UntilMs)}
+	}
 	agent, err := phone.New(phone.Config{
+		Change: change,
 		Source: src, Window: c.Window,
 		TTL:             time.Duration(c.TTLSeconds) * time.Second,
 		Relay:           relayForInvite,
@@ -505,6 +560,9 @@ func (s *Session) onAgentEvent(kind string, f map[string]any) {
 		s.state("connected", "")
 	case "transfer":
 		s.event(map[string]any{"type": "state", "state": "transferring", "path": s.path.Load(), "file": f["file"]})
+	case "change":
+		// R0.10: the kind of change only, never names (activity history).
+		s.event(map[string]any{"type": "change", "op": f["op"]})
 	}
 }
 
@@ -538,6 +596,8 @@ func (s *Session) progress() {
 
 type safSource struct {
 	fs     FileSource
+	fm     FileManager // nil outside approved change sessions
+	space  map[string]phone.SpaceInfo
 	scopes []string
 }
 

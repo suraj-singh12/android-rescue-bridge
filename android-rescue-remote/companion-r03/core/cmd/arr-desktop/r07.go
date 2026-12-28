@@ -85,12 +85,16 @@ func runR07(mode, helper, invitePath, out string) bool {
 			}
 		}
 	}
-	if !r07Modes[mode] && !r09Modes[mode] {
+	if !r07Modes[mode] && !r09Modes[mode] && !r010Modes[mode] {
 		return false
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	stage = mode
+	if r010Modes[mode] {
+		runR010(ctx, mode, helper, out, func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) })
+		return true
+	}
 	if r09Modes[mode] {
 		runR09(ctx, mode, helper, out, func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) })
 		return true

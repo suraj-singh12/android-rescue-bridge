@@ -248,4 +248,47 @@ Companion sends small encrypted messages through %4$s. It sees network addresses
         <item quantity="one">%d day</item>
         <item quantity="other">%d days</item>
     </plurals>
+    <!-- R0.10 file management -->
+    <string name="manage_section_title">Changes from my Mac</string>
+    <string name="manage_section_detail">Your Mac can only read files unless you approve a change session on this phone each time. Changes happen only in folders you choose here. Deleted files go to a trash folder you can restore from.</string>
+    <string name="manage_folders_none">No folder chosen. Your Mac can only read.</string>
+    <string name="manage_folders_some">Changes can be approved in: %1$s</string>
+    <string name="manage_add">Choose a folder for changes</string>
+    <string name="manage_remove">Stop allowing changes</string>
+    <string name="manage_remove_title">Stop allowing changes?</string>
+    <string name="manage_remove_detail">Your Mac will no longer be able to ask to change files. Reading for recovery is not affected.</string>
+    <string name="manage_no_write">Android did not give write access to that folder. Choose another one.</string>
+    <string name="manage_root_name">Phone storage</string>
+    <string name="storage_access_title">What your Mac can reach</string>
+    <string name="storage_access_detail">Only folders you picked in Android\'s folder chooser. Other apps\' private data, system files, and folders Android protects (such as Android/data) stay out of reach. Removing a folder or this computer ends access at once.</string>
+    <string name="manage_title">Let your Mac change files?</string>
+    <string name="manage_who">Trusted Mac %1$s</string>
+    <string name="manage_who_default">Your trusted Mac</string>
+    <string name="manage_detail">While this session runs, your Mac can add, rename, move and copy files, and move files to the trash, in the folders below. A notification with Stop stays visible.</string>
+    <string name="manage_folders_label">Folders</string>
+    <string name="manage_none">You have not chosen a folder for changes yet.</string>
+    <string name="manage_for">Allow for</string>
+    <string name="manage_15">15 minutes</string>
+    <string name="manage_30">30 minutes</string>
+    <string name="manage_60">1 hour</string>
+    <string name="manage_safety">Nothing is erased: deleted and replaced files are kept in “.Android Rescue trash” inside the folder.</string>
+    <string name="manage_allow">Allow changes</string>
+    <string name="manage_choose">Choose a folder</string>
+    <string name="manage_decline">Decline</string>
+    <string name="notif_manage_request_title">Your Mac asks to change files</string>
+    <string name="notif_manage_request_text">Tap to review. Nothing changes unless you allow it.</string>
+    <string name="notif_manage_title">Your Mac can change files</string>
+    <string name="notif_manage_connected">Your Mac is connected</string>
+    <plurals name="notif_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+    <string name="manage_stop">Stop changes now</string>
+    <string name="ongoing_manage">Your Mac can change files until %1$s</string>
+    <string name="h_manage_request">Mac asked to change files</string>
+    <string name="h_manage_approved">You allowed changes for %1$s min</string>
+    <string name="h_manage_declined">You declined a change request</string>
+    <string name="h_manage_added">Folder opened for changes</string>
+    <string name="h_manage_removed">Folder closed for changes</string>
+    <string name="h_changed">%1$s changes made</string>
 </resources>

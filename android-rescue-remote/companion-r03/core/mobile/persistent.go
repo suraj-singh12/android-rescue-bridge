@@ -107,3 +107,26 @@ func NewWakeKeys() string {
 	}
 	return mustJSON(map[string]string{"p256dh": p, "auth": a})
 }
+
+// DeclineRequest tells the trusted computer that the owner declined a
+// file-management request (R0.10). Returns "" or an error class.
+func DeclineRequest(enrolmentJSON, job string) string {
+	var e personal.Enrolment
+	if json.Unmarshal([]byte(enrolmentJSON), &e) != nil || e.Validate() != nil || job == "" || len(job) > 32 {
+		return "record"
+	}
+	box, err := rendezvous.OpenServers(e.Servers)
+	if err != nil {
+		return "record"
+	}
+	ch, err := e.Channel(box)
+	if err != nil {
+		return "record"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := ch.Send(ctx, rendezvous.TEnded, job, rendezvous.Ended{Reason: "declined"}, 24*time.Hour); err != nil {
+		return "mailbox"
+	}
+	return ""
+}

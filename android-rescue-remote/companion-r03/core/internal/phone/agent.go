@@ -8,8 +8,11 @@
 //   - only that approved key may reconnect for the rest of the session;
 //   - the session expires at its TTL and can be revoked at any time, which
 //     closes live connections immediately and refuses new ones;
-//   - access is confined to the approved scopes (os.Root), read-only, and
-//     limited to list/get/ping. There is no write, shell, ADB or install path.
+//   - access is confined to the approved scopes (os.Root) and read-only;
+//   - R0.10: changes (put, mkdir, rename, copy, move, trash) exist only in
+//     a session with the paired computer that the owner approved for
+//     changes, only in the scopes and until the time the owner chose
+//     (agent_write.go). There is no shell, ADB, install or permanent delete.
 //
 // On Android the same core would be backed by Storage Access Framework tree
 // URIs instead of os.Root; this simulation uses host directories with
@@ -72,8 +75,11 @@ type Config struct {
 	IdleTimeout     time.Duration
 	MaxListEntries  int
 	Logf            func(format string, args ...any)
-	// Events, if set, receives "connected" and "transfer" notifications (UI).
+	// Events, if set, receives "connected", "transfer" and "change" notifications (UI).
 	Events func(kind string, fields map[string]any)
+	// Change, if set, is the owner's approval for file management in this
+	// session (R0.10). Only for the paired computer (Window with Pin).
+	Change *Change
 }
 
 // State of the session.
@@ -95,6 +101,9 @@ type Stats struct {
 	BytesServed    atomic.Int64
 	ActiveConns    atomic.Int32
 	RefusedInState atomic.Int32
+	Changes        atomic.Int32 // R0.10 completed changes
+	BytesReceived  atomic.Int64 // R0.10 uploaded bytes saved
+	RefusedWrites  atomic.Int32 // R0.10 changes refused (read-only, scope, expired)
 }
 
 type liveConn struct {
@@ -116,6 +125,7 @@ type Agent struct {
 	done     chan struct{}
 
 	approvalMu sync.Mutex
+	writeMu    sync.Mutex // R0.10: one change at a time keeps names collision-free
 	timer      *time.Timer
 	Stats      Stats
 }
@@ -179,6 +189,26 @@ func New(cfg Config) (*Agent, error) {
 		if w.Pin != nil {
 			fp := secure.Fingerprint(w.Pin)
 			a.approved = &fp
+		}
+	}
+	if c := cfg.Change; c != nil {
+		if cfg.Window == nil || cfg.Window.Pin == nil {
+			return nil, errors.New("file management needs the paired computer")
+		}
+		if c.Writer == nil || len(c.Scopes) == 0 {
+			return nil, errors.New("file management needs at least one folder opened for changes")
+		}
+		known := map[string]bool{}
+		for _, n := range cfg.Source.Scopes() {
+			known[n] = true
+		}
+		for _, n := range c.Scopes {
+			if !known[n] {
+				return nil, errors.New("folders opened for changes must be shared folders")
+			}
+		}
+		if limit := time.Now().Add(cfg.TTL); c.Until.After(limit) || c.Until.IsZero() {
+			c.Until = limit
 		}
 	}
 	a.timer = time.AfterFunc(cfg.TTL, func() { a.end(StateExpired) })
@@ -354,7 +384,9 @@ func (a *Agent) ServeConn(ctx context.Context, raw net.Conn) error {
 		}
 		return err
 	}
-	if err := pc.WriteJSON(proto.THelloOK, proto.HelloOK{Scopes: a.scopeNames(), ExpiresAt: a.inv.Expires.Unix(), Approved: true}); err != nil {
+	ws, wu := a.writeScopes()
+	if err := pc.WriteJSON(proto.THelloOK, proto.HelloOK{Scopes: a.scopeNames(), ExpiresAt: a.inv.Expires.Unix(), Approved: true,
+		Write: ws, WriteUntil: wu}); err != nil {
 		return err
 	}
 	a.emit("connected", nil)
@@ -531,10 +563,23 @@ func (a *Agent) handle(pc *proto.Conn, req proto.Request) error {
 		return a.list(pc, req)
 	case "get":
 		return a.get(pc, req)
-	default:
-		// Closed operation set: write/delete/shell/adb/install do not exist.
-		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrUnsupported, Message: "operation not available in read-only recovery"})
+	case "space":
+		return a.space(pc)
 	}
+	if proto.WriteOps[req.Op] {
+		if a.cfg.Change == nil {
+			a.Stats.RefusedWrites.Add(1)
+			return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrReadOnly, Message: "this session can only read files"})
+		}
+		before := a.Stats.Changes.Load()
+		err := a.handleWrite(pc, req)
+		if a.Stats.Changes.Load() == before {
+			a.Stats.RefusedWrites.Add(1)
+		}
+		return err
+	}
+	// Closed operation set: shell/adb/install/delete do not exist.
+	return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrUnsupported, Message: "operation not available"})
 }
 
 func (a *Agent) resolve(req proto.Request) (string, string, *proto.Error) {
@@ -573,6 +618,14 @@ func (a *Agent) list(pc *proto.Conn, req proto.Request) error {
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, mapFSErr(err))
 	}
+	// Unfinished uploads stay hidden until verified and named.
+	kept := ents[:0]
+	for _, e := range ents {
+		if !strings.HasPrefix(strings.ToLower(e.Name), ".arr-upload-") {
+			kept = append(kept, e)
+		}
+	}
+	ents = kept
 	b, err := encodeList(ents, a.cfg.MaxListEntries, proto.MaxFrame)
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrInternal, Message: "listing too large"})

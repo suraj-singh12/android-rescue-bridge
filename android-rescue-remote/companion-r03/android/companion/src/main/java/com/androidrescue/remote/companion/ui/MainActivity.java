@@ -79,7 +79,10 @@ public class MainActivity extends Activity implements SessionModel.Observer {
             show(R.id.symbol, false);
         }
         store = new PersonalStore(this);
-        if (!store.exists() && !getContentResolver().getPersistedUriPermissions().isEmpty()) store.remove();
+        if (!store.exists() && !getContentResolver().getPersistedUriPermissions().isEmpty()) {
+            new com.androidrescue.remote.companion.session.ManageStore(this).clear();
+            store.remove();
+        }
         ongoing = new OngoingPanel(this, store, this::render);
         ongoing.onOpen();
         url = findViewById(R.id.relay_url);
@@ -241,6 +244,10 @@ public class MainActivity extends Activity implements SessionModel.Observer {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == ManageActivity.PICK) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) ongoing.onManageFolder(data.getData());
+            return;
+        }
         if (requestCode == OngoingPanel.CONFIRM_ONGOING) {
             ongoing.onCredential(resultCode == RESULT_OK);
             return;

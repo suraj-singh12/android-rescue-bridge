@@ -33,14 +33,14 @@ var filterExt = map[string][]string{
 
 // Filters lists the accepted Quick Rescue filters.
 func Filters() []string {
-	return []string{"all", "photos", "videos", "documents", "audio", "selected", "browse"}
+	return []string{"all", "photos", "videos", "documents", "audio", "selected", "browse", "live"}
 }
 
 // Matches reports whether a file name belongs to a Quick Rescue filter.
 func Matches(filter, name string) bool { return matches(filter, path.Base(name)) }
 
 func matches(filter, name string) bool {
-	if filter == "" || filter == "all" || filter == "browse" {
+	if filter == "" || filter == "all" || filter == "browse" || filter == "live" {
 		return true
 	}
 	ext := strings.ToLower(path.Ext(name))
@@ -107,6 +107,7 @@ const (
 	PhaseListing    = "listing"
 	PhaseChoosing   = "choosing" // browse: the owner picks files on the computer
 	PhaseFallback   = "fallback" // R0.8: slow encrypted mailbox path
+	PhaseLive       = "live"     // R0.10: connected; the owner browses or manages files
 	PhaseCopying    = "copying"
 	PhaseComplete   = "complete"
 	PhaseStopped    = "stopped" // owner pressed Stop on the phone
@@ -132,6 +133,7 @@ type Journal struct {
 	Finished   int64       `json:"finished,omitempty"`
 	FirstByte  int64       `json:"first_connect,omitempty"`
 	Chosen     bool        `json:"chosen,omitempty"`
+	WentLive   bool        `json:"went_live,omitempty"` // R0.10: a live session was opened
 	// LastError explains why the last window did not finish (R0.8).
 	LastError string `json:"last_error,omitempty"`
 	Wakes     int    `json:"wakes,omitempty"`
@@ -215,8 +217,11 @@ func NewJournal(s Spec) (*Journal, error) {
 	if s.ID == "" {
 		s.ID = rendezvous.NewID()
 	}
-	if s.Kind != rendezvous.KindRecover && s.Kind != rendezvous.KindBackup && s.Kind != KindRestore {
+	if s.Kind != rendezvous.KindRecover && s.Kind != rendezvous.KindBackup && s.Kind != KindRestore && s.Kind != rendezvous.KindManage {
 		return nil, errors.New("unknown job kind")
+	}
+	if s.Kind == rendezvous.KindManage {
+		s.Filter = "live"
 	}
 	if s.Kind == KindRestore && s.Snapshot == "" {
 		return nil, errors.New("choose a saved copy")
@@ -276,6 +281,10 @@ type Runner struct {
 	TCP bool
 	// Dial overrides the transport (tests); nil uses ICE via the mailbox.
 	Dial func(ctx context.Context, job string) (net.Conn, desktop.PathInfo, error)
+	// Live keeps an interactive session open after connecting (R0.10 live
+	// browsing, filter "live", and file management, kind "manage").
+	// Returning nil completes the job; the phone's window then ends.
+	Live func(ctx context.Context, j *Journal, c *desktop.Client) error
 	// DoneBody returns the body of the "done" message for a completed job
 	// (R0.9: a rendezvous.SavedCopy for preventive copies); nil sends none.
 	DoneBody func(j *Journal) any
@@ -370,6 +379,7 @@ func (r *Runner) wake(ctx context.Context, j *Journal) {
 var (
 	ErrStoppedOnPhone = errors.New("stopped on the phone")
 	ErrRemoved        = errors.New("the phone removed this computer")
+	ErrDeclined       = errors.New("the phone's owner declined the request")
 )
 
 // Run drives a job until it completes, becomes terminal or ctx ends
@@ -476,6 +486,11 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 					r.update(j)
 					return ErrStoppedOnPhone
 				}
+				if e.Reason == "declined" {
+					j.setPhase(PhaseStopped, ErrDeclined.Error())
+					r.update(j)
+					return ErrDeclined
+				}
 				r.update(j)
 			case rendezvous.TServing:
 				complete, err := r.window(ctx, j, events, fbEvents)
@@ -498,6 +513,20 @@ func (r *Runner) Run(ctx context.Context, j *Journal) error {
 					return nil
 				}
 				if err != nil && j.Terminal() {
+					return err
+				}
+				if j.Spec.Kind == rendezvous.KindManage {
+					// The owner approved one window; never re-ask by itself.
+					_ = r.Tracker.Channel().Send(ctx, rendezvous.TDone, j.Spec.ID, nil, 7*24*time.Hour)
+					j.mu.Lock()
+					live := j.WentLive
+					j.mu.Unlock()
+					if live {
+						j.setPhase(PhaseComplete, "file-management session ended")
+					} else {
+						j.setPhase(PhaseFailed, "could not connect to the phone; ask again")
+					}
+					r.update(j)
 					return err
 				}
 				reason := "waiting for the phone's next check-in"
@@ -684,6 +713,20 @@ func (r *Runner) window(ctx context.Context, j *Journal, events, fbEvents <-chan
 	}
 	if err != nil {
 		return false, r.terminal(j, err, &stopMu, &stopErr)
+	}
+	if j.Spec.Filter == "live" {
+		if r.Live == nil {
+			return false, errors.New("live sessions need the desktop app")
+		}
+		j.mu.Lock()
+		j.WentLive = true
+		j.mu.Unlock()
+		j.setPhase(PhaseLive, "")
+		r.update(j)
+		if err := r.Live(wctx, j, client); err != nil {
+			return false, r.terminal(j, err, &stopMu, &stopErr)
+		}
+		return true, nil
 	}
 	if !j.Listed {
 		j.setPhase(PhaseListing, "")

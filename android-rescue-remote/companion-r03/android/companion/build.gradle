@@ -26,8 +26,8 @@ android {
         applicationId "com.androidrescue.remote.companion"
         minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
         targetSdk 36
-        versionCode 9
-        versionName "0.9.0-proto"
+        versionCode 10
+        versionName "0.10.0-proto"
         // gomobile AAR ships arm64-v8a and x86_64 only.
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -59,7 +59,8 @@ android {
             // R0.7: the R0.6 debug signing key was not archived, so that
             // build used its own package (D-51). R0.9: the R0.7/R0.8 session
             // debug key was not archived either, so R0.9 installs as ".r09"
-            // beside R0.8 instead of failing to update it (D-71).
+            // beside R0.8 instead of failing to update it (D-71). R0.10 keeps
+            // ".r09" and the R0.9 key so it updates R0.9 in place (D-79).
             applicationIdSuffix ".r09"
             versionNameSuffix "-debug"
         }
@@ -201,6 +202,15 @@ abstract class ManifestPolicyCheck extends DefaultTask {
                 errors << "CheckInJobService must require BIND_JOB_SERVICE"
             if (n.endsWith("PersistentService") && attr(s, "foregroundServiceType") != "dataSync")
                 errors << "PersistentService foregroundServiceType must be dataSync"
+        }
+        // R0.10: the change-approval screen is debug-only and never exported.
+        app.activity.each { act ->
+            def n = attr(act, "name") ?: ""
+            if (n.endsWith("ManageActivity")) {
+                if (!debug) errors << "ManageActivity in release"
+                if (attr(act, "exported") != "false") errors << "ManageActivity must be exported=false"
+                if (act["intent-filter"]) errors << "ManageActivity must not have intent filters"
+            }
         }
         if (debug && perms.contains("android.permission.RECEIVE_BOOT_COMPLETED") && app.service.find { attr(it, "name")?.endsWith("CheckInJobService") } == null)
             errors << "RECEIVE_BOOT_COMPLETED without the persisted check-in job"

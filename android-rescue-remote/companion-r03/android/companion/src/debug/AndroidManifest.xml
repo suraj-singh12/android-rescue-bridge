@@ -17,6 +17,15 @@
     </queries>
 
     <application>
+        <!-- R0.10 the owner approves or declines a change request. -->
+        <activity
+            android:name=".ui.ManageActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme" />
+
         <service
             android:name=".session.CheckInJobService"
             android:exported="false"

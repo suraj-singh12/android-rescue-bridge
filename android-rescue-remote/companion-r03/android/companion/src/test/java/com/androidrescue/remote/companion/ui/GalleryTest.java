@@ -189,6 +189,37 @@ public class GalleryTest {
         if (com.androidrescue.remote.companion.BuildConfig.DEBUG) ongoing();
     }
 
+    /** R0.10 owner-approved file management: request, folders and an active window. */
+    private void manage(android.app.Application app, MainActivity a, com.androidrescue.remote.companion.core.FakeCore core,
+                        com.androidrescue.remote.companion.session.PersistentStore ps) throws Exception {
+        var store = new com.androidrescue.remote.companion.session.ManageStore(app);
+        String job = "job-gallery-0010";
+        store.setRequest(job, System.currentTimeMillis() + 60_000);
+        android.content.Intent ask = new android.content.Intent(app, ManageActivity.class).putExtra(ManageActivity.EXTRA_JOB, job);
+        var none = Robolectric.buildActivity(ManageActivity.class, ask).setup();
+        capture(none.get(), "39-manage-choose", R.id.manage_choose);
+        none.destroy();
+        store.add(android.provider.DocumentsContract.buildTreeDocumentUri(FakeDocumentsProvider.AUTHORITY, "root"), "DCIM");
+        var request = Robolectric.buildActivity(ManageActivity.class, ask).setup();
+        capture(request.get(), "40-manage-request", R.id.manage_allow);
+        request.destroy();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "41-manage-folders", R.id.manage_add, R.id.manage_group);
+        var server = com.androidrescue.remote.companion.session.PersistentServer.createManage(app, job,
+                System.currentTimeMillis() + 30 * 60_000L, "foreground", null);
+        server.start(n -> {});
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"connected\",\"path\":\"p2p\"}");
+        for (String op : List.of("put", "mkdir", "move")) core.listener.onEvent("{\"type\":\"change\",\"op\":\"" + op + "\"}");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "42-manage-serving", R.id.ongoing_stop, R.id.ongoing);
+        server.stop("stopped");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        store.clear();
+        store.clearRequest();
+        a.findViewById(R.id.devices).performClick();
+    }
+
     /** R0.7 ongoing recovery states with a synthetic mailbox pairing. */
     private void ongoing() throws Exception {
         var app = RuntimeEnvironment.getApplication();
@@ -239,6 +270,7 @@ public class GalleryTest {
         capture(a, "38-saved-copy", R.id.backup_saved, R.id.backup_group);
         ps.setState("{\"cursor\":1,\"jobs\":{}}");
         ps.setBackup(false, true, true);
+        manage(app, a, core, ps);
         // R0.8: faster response and slow fallback, before and after opting in.
         capture(a, "36-faster-off", R.id.fallback_allow, R.id.faster_group);
         ps.setFallback(true);

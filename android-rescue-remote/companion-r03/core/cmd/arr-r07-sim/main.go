@@ -34,6 +34,8 @@ func main() {
 	restic := flag.String("restic", "", "R0.9: restic program; enables saved copies in the simulated app")
 	stBin := flag.String("syncthing", "", "R0.9: Syncthing program for the optional continuous-copy panel")
 	deadFile := flag.String("dead-file", "", "R0.9: while this file exists the simulated phone is unreachable (dead phone)")
+	approveDelay := flag.Duration("approve-delay", 0, "R0.10: simulated owner's time to answer a file-management request")
+	approve := flag.String("approve", "", "R0.10: simulated owner answer to file-management requests: \"\" (allow 30 min), \"decline\", or a file whose existence means allow")
 	flag.Parse()
 	if *work == "" {
 		d, _ := os.MkdirTemp("", "arr-r07-sim-")
@@ -53,6 +55,9 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	if err := r07sim.Samples(scopes); err != nil {
+		panic(err)
+	}
 	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	store := &remote.FileStore{Path: filepath.Join(*work, "devices.json")}
 	p := &r07sim.Phone{Name: "Pixel test phone", Scopes: scopes, Servers: []string{server}, Interval: *interval, Direct: loop, Logf: logf, Fallback: true,
@@ -66,6 +71,20 @@ func main() {
 		if err := store.Add(q.Enrol()); err != nil {
 			panic(err)
 		}
+	}
+	// R0.10: the simulated owner opens DCIM for changes; Documents stays read-only.
+	p.Owner = func(job string) ([]string, time.Duration, bool) {
+		time.Sleep(*approveDelay)
+		switch {
+		case *approve == "decline":
+			return nil, 0, false
+		case *approve != "":
+			if _, err := os.Stat(*approve); err != nil {
+				return nil, 0, false
+			}
+		}
+		logf("sim phone: owner allowed changes for %s (simulated tap)", job)
+		return []string{"DCIM"}, 30 * time.Minute, true
 	}
 	go p.Run(ctx)
 	if *deadFile != "" {

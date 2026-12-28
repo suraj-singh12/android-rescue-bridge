@@ -29,4 +29,12 @@ public interface CoreBridge {
 
     /** R0.8: {"p256dh","auth"} for a UnifiedPush registration (no private key kept). */
     String newWakeKeys();
+
+    // ---- R0.10 file management (debug builds only) ----
+
+    /** A window the owner approved for changes in the folders named by config "manage". */
+    CoreSession newManageSession(String configJson, CoreFileSource fs, CoreFileManager fm, CoreListener listener) throws Exception;
+
+    /** Best-effort notice that the owner declined a change request. Background thread only. */
+    String declineRequest(String enrolmentJson, String job);
 }

@@ -56,6 +56,9 @@ type SavedCopy struct {
 const (
 	KindRecover = "recover"
 	KindBackup  = "backup"
+	// KindManage asks for a file-management window (R0.10). The phone
+	// never serves it by itself: its owner must approve it on the phone.
+	KindManage = "manage"
 )
 
 // Request asks the phone to become reachable for one job.
@@ -82,7 +85,7 @@ type Ended struct {
 
 // Validate checks a recovery request body.
 func (r Request) Validate() error {
-	if r.Kind != KindRecover && r.Kind != KindBackup {
+	if r.Kind != KindRecover && r.Kind != KindBackup && r.Kind != KindManage {
 		return errors.New("rendezvous: unknown job kind")
 	}
 	if len(r.Scopes) > 64 {
