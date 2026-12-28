@@ -1,0 +1,387 @@
+package com.androidrescue.remote.companion.ui;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.KeyguardManager;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.format.DateUtils;
+import android.text.format.Formatter;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.TextView;
+
+import com.androidrescue.remote.companion.BuildConfig;
+import com.androidrescue.remote.companion.R;
+import com.androidrescue.remote.companion.core.Core;
+import com.androidrescue.remote.companion.session.PersistentController;
+import com.androidrescue.remote.companion.session.PersistentScheduler;
+import com.androidrescue.remote.companion.session.PersistentServer;
+import com.androidrescue.remote.companion.session.PersistentStore;
+import com.androidrescue.remote.companion.session.PersonalStore;
+import com.androidrescue.remote.companion.session.UnifiedPush;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONObject;
+
+/**
+ * My Devices · Ongoing recovery (R0.7, debug builds only). Explicit consent
+ * after a screen-lock check, visible status, restrictions with guidance,
+ * pause, turn off, scheduled copies and an activity history.
+ */
+final class OngoingPanel {
+    static final int CONFIRM_ONGOING = 4;
+    static final int CONSENT_DAYS = 90;
+    /** Default rendezvous for R0.6 local pairings that the owner upgrades. */
+    static final String DEFAULT_SERVER = "https://ntfy.sh";
+
+    private final Activity a;
+    private final PersonalStore store;
+    private final PersistentStore ps;
+    private final Runnable refresh;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean binding;
+    /** Visible only for tests and screenshots: the last shown stop code. */
+    String shownCode = "";
+
+    OngoingPanel(Activity a, PersonalStore store, Runnable refresh) {
+        this.a = a;
+        this.store = store;
+        this.ps = new PersistentStore(a);
+        this.refresh = refresh;
+    }
+
+    /** Called when the app opens: restores checks after a force stop. */
+    void onOpen() {
+        if (!BuildConfig.DEBUG || !ps.enabled()) return;
+        if (PersistentScheduler.ensure(a)) ps.log("restored", "");
+    }
+
+    void bind() {
+        if (binding || a.findViewById(R.id.ongoing) == null) return;
+        binding = true;
+        a.findViewById(R.id.ongoing_enable).setOnClickListener(v -> askCredential());
+        a.findViewById(R.id.ongoing_pause).setOnClickListener(v -> {
+            if (ps.paused()) ps.resume();
+            else ps.pause(System.currentTimeMillis() + PersistentStore.DAY);
+            refresh.run();
+        });
+        a.findViewById(R.id.ongoing_stop).setOnClickListener(v -> {
+            PersistentServer.stopCurrent("stopped");
+            main.postDelayed(refresh, 300);
+        });
+        a.findViewById(R.id.ongoing_off).setOnClickListener(v -> confirmOff());
+        a.findViewById(R.id.battery_settings).setOnClickListener(v -> a.startActivity(
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName()))));
+        View.OnClickListener backup = v -> {
+            CheckBox allow = a.findViewById(R.id.backup_allow);
+            try {
+                ps.setBackup(allow.isChecked(), ((CheckBox) a.findViewById(R.id.backup_wifi)).isChecked(),
+                        ((CheckBox) a.findViewById(R.id.backup_charging)).isChecked());
+            } catch (Exception e) {
+                allow.setChecked(false);
+            }
+            refresh.run();
+        };
+        for (int id : new int[]{R.id.backup_allow, R.id.backup_wifi, R.id.backup_charging}) a.findViewById(id).setOnClickListener(backup);
+        a.findViewById(R.id.fallback_allow).setOnClickListener(v -> {
+            try { ps.setFallback(((CheckBox) v).isChecked()); } catch (Exception e) { ((CheckBox) v).setChecked(false); }
+            refresh.run();
+        });
+        a.findViewById(R.id.wake_allow).setOnClickListener(v -> {
+            if (((CheckBox) v).isChecked()) {
+                List<String> d = UnifiedPush.distributors(a);
+                if (d.isEmpty() || !UnifiedPush.register(a, d.get(0))) ((CheckBox) v).setChecked(false);
+            } else {
+                UnifiedPush.unregister(a, "turned off by owner");
+            }
+            refresh.run();
+        });
+    }
+
+    /** Primary device action for an R0.7 mailbox pairing. */
+    boolean mailboxPairing(PersonalStore.Record r) { return r != null && r.mailbox(); }
+
+    /** Runs one check-in in the background, then refreshes. */
+    void checkNow() {
+        new Thread(() -> {
+            PersistentController.checkIn(a.getApplicationContext());
+            main.post(refresh);
+        }, "arr-check-now").start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void askCredential() {
+        KeyguardManager km = a.getSystemService(KeyguardManager.class);
+        Intent verify = km == null ? null : km.createConfirmDeviceCredentialIntent(a.getString(R.string.ongoing_title), a.getString(R.string.credential));
+        if (verify == null) {
+            label(R.id.ongoing_detail).setText(R.string.credential);
+            return;
+        }
+        a.startActivityForResult(verify, CONFIRM_ONGOING);
+    }
+
+    void onCredential(boolean ok) {
+        if (ok) showConsent();
+    }
+
+    private void showConsent() {
+        PersonalStore.Record r;
+        try { r = store.read(); } catch (Exception e) {
+            label(R.id.ongoing_detail).setText(R.string.device_error);
+            return;
+        }
+        List<String> servers = r.mailbox() ? r.servers() : List.of(DEFAULT_SERVER);
+        String host = Uri.parse(servers.get(0)).getHost();
+        AlertDialog d = new AlertDialog.Builder(a)
+                .setTitle(R.string.consent_title)
+                .setMessage(a.getString(R.string.consent_text, r.fingerprint, String.join("\n", r.names),
+                        a.getResources().getQuantityString(R.plurals.days, CONSENT_DAYS, CONSENT_DAYS), host))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.consent_allow, (x, w) -> enable(servers))
+                .show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    void enable(List<String> servers) {
+        String code;
+        try {
+            code = Core.get().newStopCode();
+            PersistentStore.Consent c = new PersistentStore.Consent();
+            c.servers.addAll(servers);
+            c.stop = new JSONObject(Core.get().stopKeysJson(code));
+            c.since = System.currentTimeMillis() / 1000;
+            c.until = System.currentTimeMillis() + CONSENT_DAYS * PersistentStore.DAY;
+            ps.enable(c);
+        } catch (Exception e) {
+            android.util.Log.w("OngoingPanel", "consent not saved", e);
+            ps.disable("could not save consent");
+            label(R.id.ongoing_detail).setText(R.string.device_error);
+            return;
+        }
+        PersistentScheduler.ensure(a);
+        shownCode = code;
+        AlertDialog d = new AlertDialog.Builder(a)
+                .setTitle(R.string.stop_code_title)
+                .setMessage(a.getString(R.string.stop_code_text, code))
+                .setCancelable(false)
+                .setPositiveButton(R.string.stop_code_done, null)
+                .show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        checkNow();
+        refresh.run();
+    }
+
+    private void confirmOff() {
+        AlertDialog d = new AlertDialog.Builder(a)
+                .setTitle(R.string.turn_off_question).setMessage(R.string.turn_off_explain)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.turn_off, (x, w) -> turnOff("turned off by owner", "off"))
+                .show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    /** Ends ongoing recovery locally, then tells the Mac (best effort). */
+    void turnOff(String why, String notice) {
+        String enrolment = null;
+        try { enrolment = ps.enrolmentJson(store.readAvailable(), ps.consent()); } catch (Exception ignored) { /* nothing to notify */ }
+        PersistentServer.stopCurrent("revoked");
+        UnifiedPush.unregister(a, why);
+        ps.disable(why);
+        PersistentScheduler.cancel(a);
+        if (enrolment != null) {
+            String e = enrolment;
+            new Thread(() -> Core.get().notifyRemoved(e, notice), "arr-notify").start();
+        }
+        refresh.run();
+    }
+
+    void render(PersonalStore.Record r) {
+        bind();
+        boolean on = ps.enabled();
+        show(R.id.ongoing, BuildConfig.DEBUG && r != null);
+        if (r == null) return;
+        PersistentServer serving = PersistentServer.current();
+        show(R.id.ongoing_enable, !on);
+        show(R.id.ongoing_pause, on && serving == null);
+        show(R.id.ongoing_off, on);
+        show(R.id.ongoing_stop, serving != null);
+        show(R.id.backup_group, on);
+        show(R.id.faster_group, on);
+        label(R.id.ongoing_pause).setText(ps.paused() ? R.string.resume : R.string.pause_day);
+        TextView status = label(R.id.ongoing_status), detail = label(R.id.ongoing_detail);
+        if (!on) {
+            status.setText(R.string.ongoing_off);
+            detail.setText(r.mailbox() ? a.getString(R.string.ongoing_explain)
+                    : a.getString(R.string.ongoing_explain) + "\n\n" + a.getString(R.string.ongoing_r06));
+        } else if (serving != null) {
+            status.setText(R.string.ongoing_serving);
+            detail.setText(a.getString(R.string.sent, Formatter.formatShortFileSize(a, serving.bytes())));
+        } else if (ps.paused()) {
+            status.setText(a.getString(R.string.ongoing_paused, when(ps.pausedUntil())));
+            detail.setText("");
+        } else {
+            long last = ps.lastContact();
+            status.setText(last > 0 ? a.getString(R.string.ongoing_on, ago(last)) : a.getString(R.string.ongoing_waiting));
+            List<String> lines = new ArrayList<>();
+            if (PersistentController.conditions(a, null).charging) lines.add(a.getString(R.string.ongoing_fast));
+            if (!ps.lastProblem().isEmpty()) lines.add(a.getString(R.string.ongoing_problem, problem(ps.lastProblem())));
+            long base = Math.max(ps.lastCheckIn(), last);
+            if (base > 0) lines.add(a.getString(R.string.ongoing_next, when(base + PersistentStore.INTERVAL_MS)));
+            try { lines.add(a.getString(R.string.ongoing_until, when(ps.consent().until))); } catch (Exception ignored) { /* no consent */ }
+            detail.setText(String.join("\n", lines));
+        }
+        PersistentController.Conditions c = on ? PersistentController.conditions(a, safe(r)) : null;
+        List<String> attention = new ArrayList<>();
+        if (c != null) for (String k : c.restrictions) attention.add(a.getString(restriction(k)));
+        show(R.id.attention_title, !attention.isEmpty());
+        show(R.id.attention, !attention.isEmpty());
+        label(R.id.attention).setText(String.join("\n\n", attention));
+        show(R.id.battery_settings, c != null && c.restrictions.contains("battery"));
+        if (on) {
+            try {
+                PersistentStore.Consent k = ps.consent();
+                ((CheckBox) a.findViewById(R.id.backup_allow)).setChecked(k.backup);
+                ((CheckBox) a.findViewById(R.id.backup_wifi)).setChecked(k.wifiOnly);
+                ((CheckBox) a.findViewById(R.id.backup_charging)).setChecked(k.chargingOnly);
+                a.findViewById(R.id.backup_wifi).setEnabled(k.backup);
+                a.findViewById(R.id.backup_charging).setEnabled(k.backup);
+                ((CheckBox) a.findViewById(R.id.fallback_allow)).setChecked(k.fallback);
+            } catch (Exception ignored) { /* consent unreadable: shown as error elsewhere */ }
+            label(R.id.backup_saved).setText(saved(ps.savedCopy()));
+        }
+        renderWake();
+        label(R.id.activity).setText(history());
+    }
+
+    /** R0.9: what the Mac keeps, from its last "done" notice. Never file names. */
+    String saved(PersistentStore.SavedCopy sc) {
+        if (sc == null) return a.getString(R.string.backup_saved_none);
+        List<String> lines = new ArrayList<>();
+        lines.add(a.getResources().getQuantityString(R.plurals.backup_saved, sc.files, ago(sc.at), sc.files, Formatter.formatShortFileSize(a, sc.bytes)));
+        if (!sc.complete) lines.add(a.getString(R.string.backup_saved_partial));
+        if (sc.versions) lines.add(a.getString(R.string.backup_saved_versions));
+        if (sc.offMac) lines.add(a.getString(R.string.backup_saved_offmac));
+        return String.join("\n", lines);
+    }
+
+    private void renderWake() {
+        CheckBox box = a.findViewById(R.id.wake_allow);
+        TextView status = label(R.id.wake_status);
+        List<String> ds = UnifiedPush.distributors(a);
+        boolean registered = !ps.wakeToken().isEmpty();
+        box.setChecked(registered);
+        box.setEnabled(registered || !ds.isEmpty());
+        if (registered) {
+            String name = appName(ps.wakeDistributor());
+            status.setText(ps.wakeEndpoint().isEmpty() ? a.getString(R.string.wake_pending, name) : a.getString(R.string.wake_on, name));
+        } else {
+            status.setText(ds.isEmpty() ? a.getString(R.string.wake_none) : "");
+        }
+        show(R.id.wake_status, status.getText().length() > 0);
+    }
+
+    private String appName(String pkg) {
+        try {
+            return a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) {
+            return pkg;
+        }
+    }
+
+    private PersonalStore.Record safe(PersonalStore.Record r) {
+        try { return store.readAvailable(); } catch (Exception e) { return r; }
+    }
+
+    private String history() {
+        List<PersistentStore.Entry> h = ps.history();
+        if (h.isEmpty()) return a.getString(R.string.activity_empty);
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < Math.min(8, h.size()); i++) {
+            PersistentStore.Entry e = h.get(i);
+            lines.add(ago(e.time) + " · " + describe(e));
+        }
+        return String.join("\n", lines);
+    }
+
+    String describe(PersistentStore.Entry e) {
+        switch (e.kind) {
+            case "enabled": return a.getString(R.string.h_enabled);
+            case "disabled": return a.getString(R.string.h_disabled, e.detail);
+            case "request": return a.getString(R.string.h_request, "backup".equals(e.detail) ? "keep a copy" : "recover files");
+            case "serving": return a.getString(R.string.h_serving);
+            case "connected": return a.getString(R.string.h_connected, e.detail);
+            case "ended": {
+                String[] p = e.detail.split(",", 2);
+                long b = p.length > 1 ? parse(p[1]) : 0;
+                return a.getString(R.string.h_ended, cause(p[0]), Formatter.formatShortFileSize(a, b));
+            }
+            case "paused": return a.getString(R.string.h_paused);
+            case "resumed": return a.getString(R.string.h_resumed);
+            case "check_failed": return a.getString(R.string.h_check_failed, problem(e.detail));
+            case "check_ok": return a.getString(R.string.h_check_ok);
+            case "serve_refused": return a.getString(R.string.h_refused, e.detail);
+            case "foreground_refused": return a.getString(R.string.h_foreground);
+            case "backup": return a.getString(R.string.h_backup, e.detail);
+            case "restored": return a.getString(R.string.h_restored);
+            case "woken": return a.getString(R.string.h_woken);
+            case "wake": return a.getString(R.string.h_wake, e.detail);
+            case "fallback": return a.getString(R.string.h_fallback, e.detail);
+            default: return e.kind;
+        }
+    }
+
+    private String cause(String c) {
+        switch (c) {
+            case "window": return a.getString(R.string.cause_window);
+            case "done": return a.getString(R.string.cause_done);
+            case "stopped": return a.getString(R.string.cause_stopped);
+            case "idle": return a.getString(R.string.cause_idle);
+            case "system": return a.getString(R.string.cause_system);
+            case "conditions": return a.getString(R.string.cause_conditions);
+            case "revoked": return a.getString(R.string.cause_revoked);
+            default: return a.getString(R.string.cause_error);
+        }
+    }
+
+    private static long parse(String s) { try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; } }
+
+    private static String problem(String code) {
+        switch (code) {
+            case "mailbox": return "mailbox unreachable";
+            case "mailbox_rate_limited": return "mailbox busy, will retry";
+            case "mailbox_post": return "could not report status";
+            case "record": return "saved pairing unreadable";
+            default: return code;
+        }
+    }
+
+    private static int restriction(String k) {
+        switch (k) {
+            case "notifications": return R.string.r_notifications;
+            case "folders": return R.string.r_folders;
+            case "battery": return R.string.r_battery;
+            case "background": return R.string.r_background;
+            case "data_saver": return R.string.r_data_saver;
+            case "battery_saver": return R.string.r_battery_saver;
+            default: return R.string.r_low_battery;
+        }
+    }
+
+    private String ago(long t) {
+        return DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString();
+    }
+
+    private String when(long t) {
+        return DateUtils.formatDateTime(a, t, DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
+    }
+
+    private TextView label(int id) { return a.findViewById(id); }
+
+    private void show(int id, boolean v) { a.findViewById(id).setVisibility(v ? View.VISIBLE : View.GONE); }
+}

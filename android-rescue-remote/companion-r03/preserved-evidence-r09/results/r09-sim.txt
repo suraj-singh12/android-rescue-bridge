@@ -1,0 +1,47 @@
+=== RUN   TestR09DeadPhoneRestore
+    manager.go:103: saved copy 1ee79dd4: 342 files, 342 new or changed, 0 gone from the phone
+    r09_test.go:249: backup 5.608s (342 files, 85.9 MiB); dead-phone restore: first file 1.386s, all 342 files 1.387s (61.9 MiB/s)
+--- PASS: TestR09DeadPhoneRestore (26.25s)
+=== RUN   TestR09DeletionRewriteAndUnusualChange
+    manager.go:103: saved copy 44c9f8c3: 341 files, 341 new or changed, 0 gone from the phone
+    manager.go:103: saved copy e7ba176b: 338 files, 1 new or changed, 3 gone from the phone
+    manager.go:103: saved copy aab1f0bf: 340 files, 300 new or changed, 0 gone from the phone
+--- PASS: TestR09DeletionRewriteAndUnusualChange (37.10s)
+=== RUN   TestR09PartialBackup
+    manager.go:103: saved copy 05c2aa98: 328 files, 328 new or changed, 0 gone from the phone
+    r09_test.go:375: interrupted after 12 MiB: partial saved copy of 328 of 342 files, 14 pending
+--- PASS: TestR09PartialBackup (22.57s)
+=== RUN   TestR09InterruptedRestoreResumes
+    manager.go:103: saved copy a527971d: 342 files, 342 new or changed, 0 gone from the phone
+    r09_test.go:433: restore interrupted after 50 files, resumed to 342
+--- PASS: TestR09InterruptedRestoreResumes (28.45s)
+=== RUN   TestR09CorruptedSavedCopy
+    manager.go:103: saved copy cab62566: 341 files, 341 new or changed, 0 gone from the phone
+    r09_test.go:498: corrupted 3 packs: Mac copy restored 339, refused 2 damaged; off-Mac copy restored all 341
+--- PASS: TestR09CorruptedSavedCopy (54.60s)
+=== RUN   TestR09AppendOnlyServerAndQuota
+    vault.go:71: saved copies: this location is append-only; its first key keeps the computer's name
+    manager.go:103: saved copy b3417481: 341 files, 341 new or changed, 0 gone from the phone
+    manager.go:103: saved copy 6b9e69fc: 342 files, 1 new or changed, 0 gone from the phone
+--- PASS: TestR09AppendOnlyServerAndQuota (63.27s)
+=== RUN   TestR09RcloneWebDAVNewMac
+    manager.go:103: saved copy 05a13d46: 342 files, 342 new or changed, 0 gone from the phone
+    r09_test.go:676: new computer restored 342 files through rclone WebDAV in 1.761s with the recovery code only
+--- PASS: TestR09RcloneWebDAVNewMac (48.58s)
+=== RUN   TestR09SavedCopyNoticeOldPhone
+--- PASS: TestR09SavedCopyNoticeOldPhone (0.00s)
+PASS
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/e2e	280.828s
+=== RUN   TestR09BenchSyncthing
+    bench_test.go:78: ARR_R09_BENCH not set
+--- SKIP: TestR09BenchSyncthing (0.00s)
+=== RUN   TestRealSyncthingReceiveOnlyKeepsVersions
+    stsync_test.go:191: direct loopback: 201 files, 24.4 MiB in 1.514s
+--- PASS: TestRealSyncthingReceiveOnlyKeepsVersions (4.82s)
+=== RUN   TestRealSyncthingThroughRelayOnly
+    stsync_test.go:284: relay only, 4 MiB/s session limit: 48 MiB in 11.063s (4.34 MiB/s)
+--- PASS: TestRealSyncthingThroughRelayOnly (12.94s)
+=== RUN   TestRealSyncthingUntrustedHelper
+--- PASS: TestRealSyncthingUntrustedHelper (8.74s)
+PASS
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/stsync	26.504s

@@ -1,0 +1,9 @@
+
+[1mSaved copies with a simulated phone (automatic, about 2 minutes)[0m
+  recorded: sim: turn on saved copies = PASS
+  recorded: sim: automatic saved copy and test recovery = PASS
+  recorded: sim: recover with the phone gone = PASS
+  recorded: sim: new computer with only the recovery code = PASS
+
+[1mResults: /projects/sandbox/work/reh/home/Android Rescue R07/acceptance-r09/run-20261228-073946/results.md[0m
+  Share only the reviewed zip in /projects/sandbox/work/reh/home/Android Rescue R07/acceptance-r09/run-20261228-073946. It has no file names, addresses, keys, codes or invitations.

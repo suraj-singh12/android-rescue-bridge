@@ -11,6 +11,7 @@ package mobile
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +23,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/personal"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
 )
 
@@ -55,20 +58,38 @@ type Session struct {
 	pending map[int]chan bool
 	path    atomic.Value // string
 	stopped atomic.Bool
+
+	// R0.7 ongoing recovery: sealed mailbox channel and job.
+	mbox     *rendezvous.Channel
+	endCause atomic.Value // string
 }
 
 type config struct {
-	Scopes     []string `json:"scopes"`
-	TTLSeconds int      `json:"ttl_seconds"`
-	RelayURL   string   `json:"relay_url"`
-	STUN       *[]string `json:"stun"` // absent: DefaultSTUN; [] disables STUN
-	P2P        *bool    `json:"p2p"`
-	ApprovalS  int      `json:"approval_timeout_seconds"`
+	Request    string                `json:"direct_request"`
+	Window     *phone.PersonalWindow `json:"personal_window"`
+	Scopes     []string              `json:"scopes"`
+	TTLSeconds int                   `json:"ttl_seconds"`
+	RelayURL   string                `json:"relay_url"`
+	STUN       *[]string             `json:"stun"` // absent: DefaultSTUN; [] disables STUN
+	P2P        *bool                 `json:"p2p"`
+	ApprovalS  int                   `json:"approval_timeout_seconds"`
 	// Loopback restricts ICE to loopback candidates (single-host tests).
 	Loopback bool `json:"loopback_candidates"`
 	// AllowLANWs (debug builds only) permits ws:// to a private LAN IPv4
 	// relay for physical acceptance tests before any relay is deployed.
 	AllowLANWs bool `json:"allow_lan_ws"`
+	// R0.7: mailbox servers for pairing or ongoing recovery, the job being
+	// served and where the session runs (foreground service or job).
+	Mailbox []string `json:"mailbox"`
+	Job     string   `json:"job"`
+	Host    string   `json:"host"`
+	// IdleServeS ends a persistent serving window when no computer is
+	// connected for this long (default 300 s), saving battery.
+	IdleServeS int `json:"idle_serve_seconds"`
+	// R0.8: the owner allowed the slow mailbox fallback on this phone, and
+	// the budget already used (persisted by the app).
+	Fallback bool      `json:"fallback"`
+	FbBudget *personal.FbBudget `json:"fallback_budget"`
 	// Unknown keys (e.g. "demo", "relay_token") are ignored.
 }
 
@@ -130,6 +151,16 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 		c.ApprovalS = 120
 	}
 	p2p := c.P2P == nil || *c.P2P
+	if c.Request != "" && (!p2p || c.RelayURL != "" || c.Window != nil || len(c.Request) > 16384) {
+		return nil, errors.New("invalid request mode")
+	}
+	if len(c.Mailbox) > 0 && (c.Window == nil || c.RelayURL != "" || c.Request != "" || !p2p ||
+		(c.Window.Pin != nil) != (c.Job != "") || len(c.Job) > 32) {
+		return nil, errors.New("invalid mailbox mode")
+	}
+	if c.Job != "" && len(c.Mailbox) == 0 {
+		return nil, errors.New("invalid mailbox mode")
+	}
 	if !p2p && c.RelayURL == "" {
 		return nil, errors.New("enable direct connections or set a relay URL")
 	}
@@ -139,18 +170,23 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 	}
 	s := &Session{cfg: c, ui: l, pending: map[int]chan bool{}}
 	s.path.Store("")
+	s.endCause.Store("")
+	relayForInvite := c.RelayURL
+	if len(c.Mailbox) > 0 && c.Window.Pin == nil {
+		relayForInvite = "mbox:" + c.Mailbox[0]
+	}
 	src, err := newSAFSource(fs, c.Scopes)
 	if err != nil {
 		return nil, err
 	}
 	agent, err := phone.New(phone.Config{
-		Source:          src,
+		Source: src, Window: c.Window,
 		TTL:             time.Duration(c.TTLSeconds) * time.Second,
-		Relay:           c.RelayURL,
+		Relay:           relayForInvite,
 		Approver:        s.approve,
 		ApprovalTimeout: time.Duration(c.ApprovalS) * time.Second,
 		IdleTimeout:     12 * time.Second,
-		Logf:            func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Logf:            func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": f}) },
 		Events:          s.onAgentEvent,
 	})
 	if err != nil {
@@ -159,7 +195,7 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 	s.agent = agent
 	inv := agent.Invite()
 	s.listener = &transport.PhoneListener{Route: inv.Route(), Me: agent.Identity(),
-		Logf: func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": fmt.Sprintf(f, a...)}) },
+		Logf: func(f string, a ...any) { s.event(map[string]any{"type": "log", "msg": f}) },
 		Serve: func(ctx context.Context, c net.Conn, kind, detail string) {
 			s.path.Store(kind)
 			_ = s.agent.ServeConn(ctx, c)
@@ -176,11 +212,48 @@ func NewSession(configJSON string, fs FileSource, l Listener) (*Session, error) 
 	if c.RelayURL != "" {
 		s.listener.Relay = &transport.RelayConfig{BaseURL: c.RelayURL}
 	}
+	if len(c.Mailbox) > 0 {
+		box, err := rendezvous.OpenServers(c.Mailbox)
+		if err != nil {
+			return nil, err
+		}
+		job := c.Job
+		if c.Window.Pin == nil {
+			// First pairing: keys from the invite secret and phone pin. The
+			// computer's key is unknown until the owner compares the code.
+			s.mbox = &rendezvous.Channel{Box: box, Keys: rendezvous.PairingKeys(inv.Secret, inv.PhoneFP),
+				Self: rendezvous.RolePhone, Signer: ed25519.NewKeyFromSeed(c.Window.Seed)}
+			job = "pair"
+		} else {
+			e := personal.Enrolment{Seed: c.Window.Seed, Secret: c.Window.Secret, MacPin: c.Window.Pin, Servers: c.Mailbox}
+			if s.mbox, err = e.Channel(box); err != nil {
+				return nil, err
+			}
+		}
+		s.listener.P2P.MaxCandidates = 12
+		s.listener.P2P.ActiveTCP = true // reach a Mac's passive ICE-TCP if UDP is blocked
+		s.listener.P2P.ConnectTimeout = 25 * time.Second
+		s.listener.SignalDial = func(ctx context.Context) (transport.Signaler, error) {
+			return transport.DialMailboxSignal(ctx, s.mbox, job)
+		}
+	}
 	return s, nil
 }
 
 // Invite returns the invite string ("ARR1-...") the owner shares with the helper.
-func (s *Session) Invite() string { return s.agent.Invite().Encode() }
+func (s *Session) Invite() string {
+	if s.cfg.Request != "" {
+		return ""
+	}
+	inv := s.agent.Invite().Encode()
+	if s.cfg.Window != nil {
+		if s.cfg.Window.Pin != nil {
+			return ""
+		}
+		return "ARRP-" + strings.TrimPrefix(inv, "ARR1-")
+	}
+	return inv
+}
 
 // Start makes the phone reachable on the enabled paths. Non-blocking.
 func (s *Session) Start() error {
@@ -191,25 +264,140 @@ func (s *Session) Start() error {
 		return nil
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.cfg.RelayURL == "" {
+	if s.cfg.Request != "" {
+		go s.exchangeDirect()
+	} else if s.cfg.RelayURL == "" && s.mbox == nil {
 		// Without a relay there is no signaling channel: direct connections
 		// need the relay room (or a future manual exchange).
 		s.event(map[string]any{"type": "log", "msg": "no relay URL: the desktop cannot reach this phone over the internet"})
 	}
-	go s.listener.Run(s.ctx)
+	if s.cfg.Request == "" {
+		go s.listener.Run(s.ctx)
+	}
 	go s.progress()
 	go func() {
 		<-s.agent.Done()
 		s.finish()
 	}()
+	if s.mbox != nil && s.cfg.Job != "" {
+		go s.announce()
+	}
 	s.state("waiting", "")
 	return nil
+}
+
+// announce tells the trusted computer that this job is being served and
+// ends the window when no computer uses it (Mac asleep or offline).
+func (s *Session) announce() {
+	announce := func() {
+		ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+		err := s.mbox.Send(ctx, rendezvous.TServing, s.cfg.Job, rendezvous.Serving{Until: s.ExpiresAtUnixMs(),
+			Scopes: s.cfg.Scopes, Host: s.cfg.Host}, time.Until(s.agent.Invite().Expires)+time.Minute)
+		cancel()
+		if err != nil {
+			s.event(map[string]any{"type": "log", "msg": "mailbox: could not announce availability"})
+		}
+	}
+	announce()
+	// End at once when the computer reports the job complete; pass
+	// fallback requests to the fallback only if the owner allowed it.
+	var fb *personal.Fallback
+	if s.cfg.Fallback {
+		fb = &personal.Fallback{Agent: s.agent, Ch: s.mbox, Job: s.cfg.Job, Event: s.event}
+		if s.cfg.FbBudget != nil {
+			fb.Budget = *s.cfg.FbBudget
+		}
+		fb.Start(s.ctx)
+	}
+	go s.mbox.Subscribe(s.ctx, time.Now().Add(-5*time.Second).Unix(), func(m rendezvous.Message) {
+		if m.Job != s.cfg.Job {
+			return
+		}
+		switch m.Type {
+		case rendezvous.TDone:
+			s.StopWithReason("done")
+		case rendezvous.TFbList, rendezvous.TFbGet:
+			if fb != nil {
+				fb.Offer(m)
+			} else {
+				_ = s.mbox.Send(s.ctx, rendezvous.TFbError, s.cfg.Job, rendezvous.FbError{Code: "fallback_off"}, time.Hour)
+			}
+		}
+	})
+	idle := time.Duration(s.cfg.IdleServeS) * time.Second
+	if idle <= 0 {
+		idle = 5 * time.Minute
+	}
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	last, lastBytes := time.Now(), int64(-1)
+	for {
+		select {
+		case <-s.agent.Done():
+			return
+		case <-t.C:
+			b := s.agent.Stats.BytesServed.Load()
+			if s.agent.Stats.ActiveConns.Load() > 0 || b != lastBytes {
+				last, lastBytes = time.Now(), b
+				continue
+			}
+			// A lost announcement must not strand the computer: repeat it
+			// every minute while nobody is connected (at most five times).
+			if idleFor := time.Since(last); idleFor > 0 && int(idleFor.Seconds())%60 == 59 {
+				go announce()
+			}
+			if time.Since(last) > idle {
+				s.StopWithReason("idle")
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) exchangeDirect() {
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.agent.Done():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	c, err := transport.ReplyDirect(ctx, *s.listener.P2P, s.agent.Identity(), s.agent.Invite(), s.cfg.Request, func(answer string) {
+		s.event(map[string]any{"type": "direct_reply", "reply": answer})
+	})
+	if err == nil {
+		s.listener.Serve(ctx, c, transport.PathP2P, "private exchange")
+		c.Close()
+	}
+	if s.agent.State() == phone.StateActive {
+		s.event(map[string]any{"type": "direct_closed"})
+		s.Stop()
+	}
 }
 
 func (s *Session) finish() {
 	reason := map[phone.State]string{phone.StateRevoked: "revoked", phone.StateExpired: "expired", phone.StateDenied: "denied"}[s.agent.State()]
 	if reason == "" {
 		reason = "error"
+	}
+	if s.mbox != nil && s.cfg.Job != "" {
+		cause, _ := s.endCause.Load().(string)
+		if cause == "" {
+			cause = map[string]string{"revoked": "stopped", "expired": "window"}[reason]
+			if cause == "" {
+				cause = "error"
+			}
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = s.mbox.Send(ctx, rendezvous.TEnded, s.cfg.Job, rendezvous.Ended{Reason: cause}, 24*time.Hour)
+			if cause == "stopped" {
+				_ = s.mbox.Send(ctx, rendezvous.TStopped, s.cfg.Job, nil, 7*24*time.Hour)
+			}
+		}()
 	}
 	s.mu.Lock()
 	for id, ch := range s.pending {
@@ -261,6 +449,24 @@ func (s *Session) approve(ctx context.Context, r phone.ApprovalRequest) bool {
 	}
 }
 
+// StopWithReason ends a persistent serving window and reports why to the
+// trusted computer: stopped (owner), system (Android ended the work),
+// conditions (Wi-Fi or charging preference), revoked, idle or error.
+func (s *Session) StopWithReason(reason string) {
+	switch reason {
+	case "stopped", "system", "conditions", "revoked", "idle", "error", "window", "done":
+	default:
+		reason = "error"
+	}
+	if s.endCause.Load() == "" {
+		s.endCause.Store(reason)
+	}
+	s.Stop()
+}
+
+// EndCause is the reason recorded for a persistent window ("" otherwise).
+func (s *Session) EndCause() string { c, _ := s.endCause.Load().(string); return c }
+
 // Stop ends the session immediately (owner tapped Stop). Idempotent.
 func (s *Session) Stop() {
 	if s.stopped.CompareAndSwap(false, true) {
@@ -291,7 +497,7 @@ func (s *Session) ExpiresAtUnixMs() int64 { return s.agent.Invite().Expires.Unix
 func (s *Session) State() string { return string(s.agent.State()) }
 
 // Version identifies the core build.
-func Version() string { return "r04-core-0.4.0" }
+func Version() string { return "r08-core-0.8.0" }
 
 func (s *Session) onAgentEvent(kind string, f map[string]any) {
 	switch kind {

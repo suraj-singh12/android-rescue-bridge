@@ -53,7 +53,15 @@ type ApprovalRequest struct {
 type Approver func(ctx context.Context, r ApprovalRequest) bool
 
 // Config for a session.
+// PersonalWindow is supplied only by the owner-started My Devices flow.
+// A missing pin requires interactive enrolment, never automatic approval.
+type PersonalWindow struct {
+	Seed   []byte `json:"seed"`
+	Secret []byte `json:"secret"`
+	Pin    []byte `json:"pin"`
+}
 type Config struct {
+	Window          *PersonalWindow
 	Scopes          map[string]string // scope name -> host directory (simulation); ignored if Source is set
 	Source          Source            // owner-selected scopes (Android: SAF bridge)
 	TTL             time.Duration
@@ -157,6 +165,21 @@ func New(cfg Config) (*Agent, error) {
 	a.inv = secure.Invite{PhoneFP: id.Fingerprint, Expires: time.Now().Add(cfg.TTL), Relay: cfg.Relay}
 	if _, err := rand.Read(a.inv.Secret[:]); err != nil {
 		return nil, err
+	}
+	if w := cfg.Window; w != nil {
+		if len(w.Secret) != 16 || (w.Pin != nil && len(w.Pin) != 32) {
+			return nil, errors.New("invalid device record")
+		}
+		a.id, err = secure.FromSeed("arr-personal", cfg.TTL, w.Seed)
+		if err != nil {
+			return nil, err
+		}
+		a.inv.PhoneFP = a.id.Fingerprint
+		copy(a.inv.Secret[:], w.Secret)
+		if w.Pin != nil {
+			fp := secure.Fingerprint(w.Pin)
+			a.approved = &fp
+		}
 	}
 	a.timer = time.AfterFunc(cfg.TTL, func() { a.end(StateExpired) })
 	return a, nil
@@ -309,6 +332,10 @@ func (a *Agent) ServeConn(ctx context.Context, raw net.Conn) error {
 		return perr
 	}
 	defer a.track(lc, false)
+	if (a.cfg.Window != nil) != (hello.Version == 2) {
+		_ = pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrNotApproved})
+		return errors.New("wrong session mode")
+	}
 	if !secure.SecretEqual(hello.Secret, a.inv.Secret[:]) {
 		if a.Stats.BadSecrets.Add(1) >= 5 {
 			a.end(StateRevoked) // brute-force guard
@@ -384,8 +411,13 @@ func (a *Agent) emit(kind string, f map[string]any) {
 func (a *Agent) scopeNames() []string { return a.src.Scopes() }
 
 func (a *Agent) approve(ctx context.Context, fp secure.Fingerprint, hello proto.Hello, sasf func() (string, error)) error {
-	a.approvalMu.Lock() // one prompt at a time
+	if !a.approvalMu.TryLock() {
+		return &proto.Error{Code: proto.ErrBusy}
+	}
 	defer a.approvalMu.Unlock()
+	if err := a.active(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	if a.approved != nil {
 		ok := *a.approved == fp
@@ -403,8 +435,13 @@ func (a *Agent) approve(ctx context.Context, fp secure.Fingerprint, hello proto.
 	name := DisplayName(hello.Name)
 	a.Stats.Prompts.Add(1)
 	actx, cancel := context.WithTimeout(ctx, a.cfg.ApprovalTimeout)
-	ok := a.cfg.Approver(actx, ApprovalRequest{DesktopName: name, DesktopKey: fp.Short(), SAS: sas,
+	key := fp.Short()
+	if a.cfg.Window != nil {
+		key = fp.String()
+	}
+	ok := a.cfg.Approver(actx, ApprovalRequest{DesktopName: name, DesktopKey: key, SAS: sas,
 		Scopes: a.scopeNames(), ExpiresAt: a.inv.Expires})
+	ok = ok && actx.Err() == nil && time.Now().Before(a.inv.Expires)
 	cancel()
 	if !ok {
 		go a.endAfter(StateDenied, 200*time.Millisecond)

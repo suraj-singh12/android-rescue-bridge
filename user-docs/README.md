@@ -1,5 +1,13 @@
 # Android Rescue Bridge · owner guide
 
+**Remote Companion R0.9 evaluation.** [Try saved copies](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R09.md): your Mac keeps dated, encrypted saved copies of the authorised folders, so files can be recovered when the phone is lost, broken or switched off. A written recovery code opens them on any computer. Optionally keep a second copy on a USB drive or NAS, or keep folders continuously up to date with the free Syncthing-Fork app. Your R0.8 pairing keeps working. [What was tested and what was not](../android-rescue-remote/companion-r03/preserved-evidence-r09/QUALIFICATION.md).
+
+**Remote Companion R0.8 evaluation.** [Try the update](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R08.md) on the same test phone; it keeps the R0.7 pairing. More network pairs can connect directly, the phone answers in about 5 minutes while charging or within seconds with the free ntfy app, and you may allow a slow encrypted fallback for small files. [What was tested and what was not](../android-rescue-remote/companion-r03/preserved-evidence-r08/QUALIFICATION.md).
+
+**Remote Companion R0.7 evaluation.** [Try ongoing recovery](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE_R07.md) with a test phone and synthetic files. After pairing and one consent on the phone, your Mac can ask for authorised folders from anywhere the networks allow a direct connection, without touching the phone. [What was tested and what was not](../android-rescue-remote/companion-r03/preserved-evidence-r07/QUALIFICATION.md).
+
+**Remote Companion evaluation.** [Try the separate Mac and Android test](../android-rescue-remote/companion-r03/docs/PHYSICAL_ACCEPTANCE.md) with synthetic files only. A trusted Mac can read selected folders while you have made the phone available. Pairing by itself cannot wake a damaged phone. [Check what can be recovered](../android-rescue-remote/companion-r03/preserved-evidence-r06/QUALIFICATION.md).
+
 Use Local to copy accessible files between an authorized phone and a Mac. Start with [installation](DEPLOYMENT_CYCLE.md). Remote is a separate support prototype. A rescue only covers files Android permits you to access.
 
 | Guide | Use it to |

@@ -1,5 +1,7 @@
 # Rescue Bridge — no-account remote ADB for owner-authorized Android support
 
+For the separate read-only file recovery experiment use [Companion R0.6](companion-r03/README.md). It has no ADB tunnel or shell. The instructions below apply only to the original support bridge.
+
 **Self-hosted prototype for owner-authorized support across networks.** For the stable macOS recovery workspace over USB or local Wi-Fi, see [Android Rescue Local](../android-rescue-local/README.md).
 
 Start here for prototype setup. See [Architecture](ARCHITECTURE.md) for internals and limitations, [Validation](VALIDATION.md) for recorded evidence, and [AGENTS.md](AGENTS.md) for contributor instructions.

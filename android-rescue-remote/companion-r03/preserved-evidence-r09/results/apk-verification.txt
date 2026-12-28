@@ -1,0 +1,13 @@
+package: name='com.androidrescue.remote.companion.r09' versionCode='9' versionName='0.9.0-proto-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'31'
+targetSdkVersion:'36'
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1
+zipalign -P 16: OK
+ 11149072  01-01-1981 01:01   lib/arm64-v8a/libgojni.so
+ 12053456  01-01-1981 01:01   lib/x86_64/libgojni.so
