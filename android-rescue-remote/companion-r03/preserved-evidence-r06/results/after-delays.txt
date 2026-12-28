@@ -1,0 +1,6 @@
+--- PASS: TestApprovalWindow/5 (5.04s)
+--- PASS: TestApprovalWindow/10 (10.05s)
+--- PASS: TestApprovalWindow/15 (15.09s)
+--- PASS: TestApprovalWindow/30 (30.03s)
+--- PASS: TestApprovalWindow/60 (60.03s)
+--- PASS: TestApprovalWindow/90 (90.03s)

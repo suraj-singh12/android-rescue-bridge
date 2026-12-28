@@ -221,9 +221,16 @@ func TestScopeConfinementAndReadOnly(t *testing.T) {
 			t.Fatalf("%+v: want scope/not_found, got %v", r, err)
 		}
 	}
-	for _, op := range []string{"put", "write", "delete", "rename", "shell", "exec", "adb", "install", "chmod"} {
+	for _, op := range []string{"write", "delete", "shell", "exec", "adb", "install", "chmod"} {
 		if code := protoCode(c.Raw(ctx, proto.Request{Op: op, Scope: "DCIM", Path: "x"})); code != proto.ErrUnsupported {
 			t.Fatalf("op %s: want unsupported, got %q", op, code)
+		}
+	}
+	// R0.10 defines a closed set of change operations; a session without
+	// the owner's approval for changes refuses every one of them.
+	for op := range proto.WriteOps {
+		if code := protoCode(c.Raw(ctx, proto.Request{Op: op, Scope: "DCIM", Path: "x", Name: "y"})); code != proto.ErrReadOnly {
+			t.Fatalf("op %s: want read_only, got %q", op, code)
 		}
 	}
 	if ls, err := c.List(ctx, "DCIM", "Camera"); err != nil || len(ls.Entries) != 3 {

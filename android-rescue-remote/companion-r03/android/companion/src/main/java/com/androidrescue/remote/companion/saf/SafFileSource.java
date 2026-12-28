@@ -116,7 +116,7 @@ public final class SafFileSource implements CoreFileSource {
         return cur;
     }
 
-    private Doc queryDoc(Uri tree, String documentId, String nameOverride) throws FileNotFoundException {
+    Doc queryDoc(Uri tree, String documentId, String nameOverride) throws FileNotFoundException {
         Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId);
         try (Cursor c = resolver.query(uri, PROJECTION, (Bundle) null, null)) {
             if (c == null || !c.moveToFirst()) throw new FileNotFoundException("not found");
@@ -126,7 +126,7 @@ public final class SafFileSource implements CoreFileSource {
         }
     }
 
-    private Doc findChild(Doc parent, String name) throws FileNotFoundException {
+    Doc findChild(Doc parent, String name) throws FileNotFoundException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent.tree, parent.documentId);
         try (Cursor c = resolver.query(children, PROJECTION, (Bundle) null, null)) {
             if (c == null) throw new FileNotFoundException("not found");

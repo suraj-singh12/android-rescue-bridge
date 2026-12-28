@@ -19,6 +19,12 @@ public final class Notifications {
     public static final String CHANNEL_APPROVAL = "approval";
     public static final int ID_SESSION = 1;
     public static final int ID_APPROVAL = 2;
+    /** R0.7 ongoing recovery: the serving window and status changes. */
+    public static final int ID_PERSISTENT = 3;
+    public static final int ID_STATUS = 4;
+    public static final String CHANNEL_STATUS = "recovery_status";
+    /** R0.10: the trusted computer asks to change files. */
+    public static final int ID_MANAGE_REQUEST = 5;
 
     private Notifications() {}
 
@@ -35,6 +41,101 @@ public final class Notifications {
         approval.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(session);
         nm.createNotificationChannel(approval);
+        NotificationChannel status = new NotificationChannel(CHANNEL_STATUS,
+                ctx.getString(R.string.channel_status), NotificationManager.IMPORTANCE_DEFAULT);
+        status.setDescription(ctx.getString(R.string.channel_status_desc));
+        status.setShowBadge(false);
+        nm.createNotificationChannel(status);
+    }
+
+    private static PendingIntent openApp(Context ctx) {
+        return PendingIntent.getActivity(ctx, 0,
+                new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static Notification.Action persistentStop(Context ctx) {
+        Intent i = new Intent(ctx, PersistentService.class).setAction(PersistentService.ACTION_STOP);
+        PendingIntent p = PendingIntent.getService(ctx, 5, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Action.Builder(Icon.createWithResource(ctx, R.drawable.ic_stat_share),
+                ctx.getString(R.string.stop_recovery), p).build();
+    }
+
+    private static Notification.Builder persistentBase(Context ctx) {
+        return new Notification.Builder(ctx, CHANNEL_SESSION)
+                .setSmallIcon(R.drawable.ic_stat_share)
+                .setColor(ctx.getColor(R.color.brand))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                .setContentIntent(openApp(ctx))
+                .addAction(persistentStop(ctx));
+    }
+
+    /** Shown while Android starts the window, before the core is ready. */
+    public static Notification buildPersistentStarting(Context ctx) {
+        return persistentBase(ctx).setContentTitle(ctx.getString(R.string.notif_persistent_title))
+                .setContentText(ctx.getString(R.string.notif_persistent_waiting)).build();
+    }
+
+    /** R0.8: shown while a wake-triggered check-in runs. */
+    public static Notification buildChecking(Context ctx) {
+        return persistentBase(ctx).setContentTitle(ctx.getString(R.string.notif_checking_title))
+                .setContentText(ctx.getString(R.string.notif_checking_text)).build();
+    }
+
+    /** R0.7 serving window: who may read, progress and Stop. */
+    public static Notification buildPersistent(Context ctx, PersistentServer s) {
+        String text = ctx.getString(s.viaMailbox() ? R.string.notif_persistent_mailbox
+                : s.manage() ? (s.connected() ? R.string.notif_manage_connected : R.string.notif_persistent_waiting)
+                : s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);
+        if (s.bytes() > 0) text += " · " + ctx.getString(R.string.sent, Formatter.formatShortFileSize(ctx, s.bytes()));
+        if (s.changes() > 0) text += " · " + ctx.getResources().getQuantityString(R.plurals.notif_changes, s.changes(), s.changes());
+        int title = s.manage() ? R.string.notif_manage_title
+                : "backup".equals(s.kind()) ? R.string.notif_backup_title : R.string.notif_persistent_title;
+        Notification.Builder b = persistentBase(ctx).setContentTitle(ctx.getString(title)).setContentText(text);
+        if (s.until() > 0) b.setWhen(s.until()).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
+        return b.build();
+    }
+
+    /** Job-hosted windows post the same notification without a foreground service. */
+    public static void notifyPersistent(Context ctx, Notification n) {
+        ctx.getSystemService(NotificationManager.class).notify(ID_PERSISTENT, n);
+    }
+
+    /** R0.10: the trusted computer asks to change files; opens the approval screen. */
+    public static void notifyManageRequest(Context ctx, String job) {
+        ensureChannels(ctx);
+        Intent i = new Intent(ctx, com.androidrescue.remote.companion.ui.ManageActivity.class)
+                .putExtra(com.androidrescue.remote.companion.ui.ManageActivity.EXTRA_JOB, job)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent p = PendingIntent.getActivity(ctx, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(ctx, CHANNEL_APPROVAL)
+                .setSmallIcon(R.drawable.ic_stat_share)
+                .setColor(ctx.getColor(R.color.brand))
+                .setContentTitle(ctx.getString(R.string.notif_manage_request_title))
+                .setContentText(ctx.getString(R.string.notif_manage_request_text))
+                .setCategory(Notification.CATEGORY_RECOMMENDATION)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setContentIntent(p)
+                .setAutoCancel(true)
+                .build();
+        ctx.getSystemService(NotificationManager.class).notify(ID_MANAGE_REQUEST, n);
+    }
+
+    /** Owner-visible notice that ongoing recovery ended or changed. */
+    public static void notifyStatus(Context ctx, String why) {
+        ensureChannels(ctx);
+        Notification n = new Notification.Builder(ctx, CHANNEL_STATUS)
+                .setSmallIcon(R.drawable.ic_stat_share)
+                .setContentTitle(ctx.getString(R.string.notif_status_title))
+                .setContentText(ctx.getString(R.string.notif_status_text, why))
+                .setContentIntent(openApp(ctx))
+                .setAutoCancel(true)
+                .build();
+        ctx.getSystemService(NotificationManager.class).notify(ID_STATUS, n);
     }
 
     static PendingIntent serviceAction(Context ctx, String action, int requestCode) {
@@ -44,17 +145,9 @@ public final class Notifications {
     }
 
     static String stateText(Context ctx, SessionModel m) {
-        if (m.phase == SessionModel.Phase.STARTING) return ctx.getString(R.string.notif_title_starting);
-        String s;
-        switch (m.coreState) {
-            case "connected": s = "Helper connected"; break;
-            case "transferring": s = "Helper is copying files"; break;
-            case "waiting": s = "Waiting for helper"; break;
-            default: s = "Sharing is on"; break;
-        }
-        if ("p2p".equals(m.path)) s += " · direct";
-        else if ("relay".equals(m.path)) s += " · via relay";
-        if (m.bytesServed > 0) s += " · " + Formatter.formatShortFileSize(ctx, m.bytesServed) + " sent";
+        String s = ctx.getString(SessionStatus.from(m).title);
+        if (m.bytesServed > 0) s += " · " + ctx.getString(R.string.sent,
+                Formatter.formatShortFileSize(ctx, m.bytesServed));
         return s;
     }
 
@@ -67,13 +160,12 @@ public final class Notifications {
                 Icon.createWithResource(ctx, R.drawable.ic_stat_share),
                 ctx.getString(R.string.stop_sharing),
                 serviceAction(ctx, CompanionSessionService.ACTION_STOP, 1)).build();
-        String folders = String.join(", ", m.scopes);
+
         Notification.Builder b = new Notification.Builder(ctx, CHANNEL_SESSION)
                 .setSmallIcon(R.drawable.ic_stat_share)
-                .setContentTitle(ctx.getString(m.phase == SessionModel.Phase.STARTING
-                        ? R.string.notif_title_starting : R.string.notif_title_active))
+                .setContentTitle(ctx.getString(R.string.notif_title_active))
                 .setContentText(stateText(ctx, m))
-                .setStyle(new Notification.BigTextStyle().bigText(stateText(ctx, m) + "\nFolders: " + folders))
+                .setColor(ctx.getColor(R.color.brand))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -106,7 +198,7 @@ public final class Notifications {
         return new Notification.Builder(ctx, CHANNEL_APPROVAL)
                 .setSmallIcon(R.drawable.ic_stat_share)
                 .setContentTitle(ctx.getString(R.string.notif_approval_title))
-                .setContentText(ctx.getString(R.string.notif_approval_text, r.desktopName, r.sas))
+                .setContentText(ctx.getString(R.string.notif_approval_text, r.desktopName))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(pub)

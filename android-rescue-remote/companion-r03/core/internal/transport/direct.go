@@ -23,12 +23,27 @@ import (
 
 // DirectConfig configures the direct path.
 type DirectConfig struct {
+	manual          bool
 	STUN            []string // e.g. "stun:stun.cloudflare.com:3478"
 	Net             tpt.Net  // nil: OS network; vnet in simulations
 	Interfaces      []string // optional interface allow-list
 	IncludeLoopback bool
 	GatherTimeout   time.Duration
 	ConnectTimeout  time.Duration
+	// MaxCandidates caps the candidates sent in one offer (0 = all). The
+	// R0.7 mailbox keeps each sealed message below 4,000 bytes.
+	MaxCandidates int
+	// R0.8. TCPMux (Mac) offers passive ICE-TCP candidates on a listener,
+	// so a peer whose network drops UDP can still connect by TCP (RFC 6544).
+	TCPMux ice.TCPMux
+	// ActiveTCP (phone) enables active ICE-TCP toward passive candidates.
+	ActiveTCP bool
+	// Augment adds candidates after gathering, for example the external
+	// address of a router port mapping. It must return quickly.
+	Augment func(ctx context.Context, off *icequic.Offer)
+	// Networks overrides the gathered network types (tests that model a
+	// network dropping UDP).
+	Networks []ice.NetworkType
 }
 
 func (c *DirectConfig) defaults() {
@@ -53,8 +68,38 @@ func (c *DirectConfig) peer(id *secure.Identity) (*icequic.Peer, error) {
 		opts = append(opts, ice.WithInterfaceFilter(func(n string) bool { return allow[n] }))
 	}
 	opts = append(opts, ice.WithSTUNGatherTimeout(c.GatherTimeout))
+	// Keep the IPv4-only virtual topology reproducible. Real adapters can
+	// also gather IPv6 host candidates when the OS exposes them.
+	// Real adapters gather IPv4 and IPv6. Simulated networks gather IPv6
+	// only when the topology has it (R0.8 dual-stack cells).
+	var networks []ice.NetworkType
+	v6, ok := c.Net.(interface{ HasIPv6() bool })
+	dual := c.Net == nil || (ok && v6.HasIPv6())
+	if dual {
+		networks = []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}
+	}
+	if c.TCPMux != nil || c.ActiveTCP {
+		if networks == nil {
+			networks = []ice.NetworkType{ice.NetworkTypeUDP4}
+		}
+		networks = append(networks, ice.NetworkTypeTCP4)
+		if dual {
+			networks = append(networks, ice.NetworkTypeTCP6)
+		}
+	}
+	if c.TCPMux != nil {
+		opts = append(opts, ice.WithTCPMux(c.TCPMux))
+	}
+	if len(c.Networks) > 0 {
+		networks = c.Networks
+	}
+	var failed time.Duration
+	if c.manual {
+		failed = 5 * time.Minute
+		opts = append(opts, ice.WithMaxBindingRequests(1500))
+	}
 	cert := id.Cert
-	return icequic.NewPeer(icequic.Config{STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
+	return icequic.NewPeer(icequic.Config{FailedTimeout: failed, NetworkTypes: networks, STUNURLs: c.STUN, IncludeLoopback: c.IncludeLoopback,
 		Certificate: &cert, ExtraAgentOptions: opts})
 }
 
@@ -154,17 +199,28 @@ func wrap(sess *icequic.Session) (net.Conn, string, error) {
 	detail := "unknown"
 	if p, err := sess.Agent().GetSelectedCandidatePair(); err == nil && p != nil {
 		detail = p.Local.Type().String() + "/" + p.Remote.Type().String()
+		if p.Local.NetworkType().IsTCP() {
+			detail += "/tcp"
+		} else if p.Local.NetworkType() == ice.NetworkTypeUDP6 {
+			detail += "/ipv6"
+		}
 	}
 	return &directConn{Conn: sess.NetConn(), sess: sess, peer: secure.FingerprintOf(cs.PeerCertificates[0])}, detail, nil
 }
 
-func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration) (string, error) {
+func gatherOffer(ctx context.Context, p *icequic.Peer, timeout time.Duration, max int, augment func(context.Context, *icequic.Offer)) (string, error) {
 	gctx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
 	defer cancel()
 	off, err := p.LocalOffer(gctx)
 	if err != nil {
 		return "", err
 	}
+	if augment != nil {
+		actx, acancel := context.WithTimeout(ctx, 3*time.Second)
+		augment(actx, &off)
+		acancel()
+	}
+	off.Candidates = TrimOffer(off.Candidates, max)
 	b, err := json.Marshal(off)
 	return string(b), err
 }
@@ -182,7 +238,7 @@ func DialDirect(ctx context.Context, cfg DirectConfig, sig Signaler, id string, 
 			_ = p.Close()
 		}
 	}()
-	off, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	off, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates, cfg.Augment)
 	if err != nil {
 		return nil, "", err
 	}
@@ -230,7 +286,7 @@ func AnswerDirect(ctx context.Context, cfg DirectConfig, offer SigMsg, sig Signa
 			_ = p.Close()
 		}
 	}()
-	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout)
+	ans, err := gatherOffer(ctx, p, cfg.GatherTimeout, cfg.MaxCandidates, cfg.Augment)
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,0 +1,13 @@
+Inherited R0.7/R0.8 simulations rerun on the R0.9 tree (Go 1.26.12, linux/amd64, in-memory mailbox unless noted)
+--- PASS: TestR07Resilience (219.76s)
+--- PASS: TestR08Fallback (440.07s)
+--- PASS: TestR08TimeToFirstFile (1.83s)
+--- PASS: TestR08ForgetOutlivesCache (0.00s)
+Real ntfy v2.39.0 (official release binary) on 127.0.0.1:18080 with ntfy.sh's published limits:
+--- PASS: TestR07RealNtfyServer (0.71s)
+--- FAIL: TestR08RealNtfyFallback (240.03s)   first run, started right after TestR07RealNtfyServer on the same server
+--- PASS: TestR08RealNtfyFallback (160.20s)   rerun on a fresh server: ok=true total=160164ms (R0.8 recorded 160.2 s)
+The first failure matches the documented shared 60-request burst when real-ntfy groups run back to back from one address
+(R0.8 PROVENANCE). No code change was made for it.
+Not rerun: TestR07MailboxNATMatrix and TestR08Matrix (ICE and NAT code unchanged except offer ranking of fd7a:115c:a1e0::/48,
+covered by TestTrimOfferKeepsOverlay); TestDiagnoseCells (diagnostic only).

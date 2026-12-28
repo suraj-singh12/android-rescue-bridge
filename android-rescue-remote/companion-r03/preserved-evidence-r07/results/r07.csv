@@ -1,0 +1,20 @@
+suite,a,b,ok,connect_ms,total_ms,mib_s,path,reason,connects
+nat,port-restricted,port-restricted,true,2114,3364,3.20,p2p:srflx/srflx,,1
+nat,cgnat-eim,port-restricted,true,2113,3359,3.21,p2p:srflx/srflx,,1
+nat,full-cone,symmetric,true,2113,3358,3.21,p2p:host/srflx,,1
+nat,symmetric,port-restricted,false,0,75000,0.00,,paused on this computer,0
+nat,cgnat-symmetric,port-restricted,false,0,75000,0.00,,paused on this computer,0
+nat,double-nat-sym,double-nat,false,0,75000,0.00,,paused on this computer,0
+nat,udp-blocked,port-restricted,false,0,75001,0.00,,paused on this computer,0
+nat,open,symmetric,true,1612,2863,3.20,p2p:host/host,,1
+resilience,large-64MiB-clean,,true,1410,2106,91.95,p2p:srflx/srflx,,1
+resilience,many-400-small,,true,1409,1719,5.29,p2p:srflx/srflx,,1
+resilience,loss-2pct-16MiB,,true,1655,99375,0.16,p2p:srflx/srflx,,1
+resilience,slow-4Mbit-8MiB,,true,1896,19672,0.45,p2p:srflx/srflx,,1
+resilience,phone-blackout-20s,,true,1533,61947,0.79,p2p:srflx/srflx,,2
+resilience,phone-network-change,,true,1534,23641,2.17,p2p:srflx/srflx,,2
+resilience,mailbox-outage-while-waiting,,true,8409,8582,11.56,p2p:srflx/srflx,,1
+real-ntfy,1,,true,109,176,186.57,p2p:host/host,,1
+real-ntfy,2,,true,106,173,186.57,p2p:host/host,,1
+real-ntfy,3,,true,106,172,189.39,p2p:host/host,,1
+checkin-cost,24,451.534µs,true,25,8351,17592,,,1

@@ -1,0 +1,80 @@
+CELL port-restricted/port-restricted ok=true
+          mac pair candid->candid req_sent=3 resp_recv=0 req_recv=0 state=in-progress
+          mac pair candid->candid req_sent=3 resp_recv=0 req_recv=0 state=in-progress
+          mac pair candid->candid req_sent=3 resp_recv=0 req_recv=0 state=in-progress
+          mac pair candid->candid req_sent=13 resp_recv=13 req_recv=12 state=succeeded
+          mac local candid udp4 host 10.2.0.1:5140 (resolved: 10.2.0.1:5140)
+          mac local candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac remote candid udp4 host 10.1.0.1:5768 (resolved: 10.1.0.1:5768)
+          mac remote candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone pair candid->candid req_sent=4 resp_recv=0 req_recv=0 state=in-progress
+          phone pair candid->candid req_sent=4 resp_recv=0 req_recv=0 state=in-progress
+          phone pair candid->candid req_sent=4 resp_recv=0 req_recv=0 state=in-progress
+          phone pair candid->candid req_sent=13 resp_recv=12 req_recv=13 state=succeeded
+          phone local candid udp4 host 10.1.0.1:5768 (resolved: 10.1.0.1:5768)
+          phone local candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone remote candid udp4 host 10.2.0.1:5140 (resolved: 10.2.0.1:5140)
+          phone remote candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+CELL symmetric/port-restricted ok=false
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone local candid udp4 host 10.1.0.1:5703 (resolved: 10.1.0.1:5703)
+          phone local candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone remote candid udp4 host 10.2.0.1:5306 (resolved: 10.2.0.1:5306)
+          phone remote candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac local candid udp4 host 10.2.0.1:5306 (resolved: 10.2.0.1:5306)
+          mac local candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac remote candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          mac remote candid udp4 host 10.1.0.1:5703 (resolved: 10.1.0.1:5703)
+CELL cgnat-symmetric/port-restricted ok=false
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone local candid udp4 host 100.64.1.1:5203 (resolved: 100.64.1.1:5203)
+          phone local candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone remote candid udp4 host 10.2.0.1:5772 (resolved: 10.2.0.1:5772)
+          phone remote candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac local candid udp4 host 10.2.0.1:5772 (resolved: 10.2.0.1:5772)
+          mac local candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac remote candid udp4 host 100.64.1.1:5203 (resolved: 100.64.1.1:5203)
+          mac remote candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+CELL double-nat-sym/double-nat ok=false
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac local candid udp4 host 10.2.0.1:5118 (resolved: 10.2.0.1:5118)
+          mac local candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac remote candid udp4 host 10.1.0.1:5482 (resolved: 10.1.0.1:5482)
+          mac remote candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone local candid udp4 host 10.1.0.1:5482 (resolved: 10.1.0.1:5482)
+          phone local candid udp4 srflx 198.51.100.10:49152 related 0.0.0.0:9 (resolved: 198.51.100.10:49152)
+          phone remote candid udp4 host 10.2.0.1:5118 (resolved: 10.2.0.1:5118)
+          phone remote candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+CELL udp-blocked/port-restricted ok=false
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          mac local candid udp4 host 10.2.0.1:5648 (resolved: 10.2.0.1:5648)
+          mac local candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+          mac remote candid udp4 host 10.1.0.1:5754 (resolved: 10.1.0.1:5754)
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone pair candid->candid req_sent=8 resp_recv=0 req_recv=0 state=failed
+          phone local candid udp4 host 10.1.0.1:5754 (resolved: 10.1.0.1:5754)
+          phone remote candid udp4 host 10.2.0.1:5648 (resolved: 10.2.0.1:5648)
+          phone remote candid udp4 srflx 192.0.2.20:49152 related 0.0.0.0:9 (resolved: 192.0.2.20:49152)
+ok  	github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/netsim	62.061s
