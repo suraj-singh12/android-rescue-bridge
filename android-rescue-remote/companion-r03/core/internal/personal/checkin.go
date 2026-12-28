@@ -13,8 +13,10 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
@@ -23,14 +25,14 @@ import (
 
 // Enrolment is the phone's persisted, owner-approved trust record.
 type Enrolment struct {
-	Seed    []byte                `json:"seed"`    // phone device key seed (32 bytes)
-	Secret  []byte                `json:"secret"`  // pairing secret (16 bytes)
-	MacPin  []byte                `json:"pin"`     // trusted computer key fingerprint (32 bytes)
-	Servers []string              `json:"servers"` // mailbox servers
-	Stop    *rendezvous.StopKeys  `json:"stop,omitempty"`
-	Since   int64                 `json:"since"` // consent time, unix seconds
-	Until   int64                 `json:"until"` // consent end, unix ms (0 = no end)
-	Backup  *rendezvous.Backup    `json:"backup,omitempty"`
+	Seed    []byte               `json:"seed"`    // phone device key seed (32 bytes)
+	Secret  []byte               `json:"secret"`  // pairing secret (16 bytes)
+	MacPin  []byte               `json:"pin"`     // trusted computer key fingerprint (32 bytes)
+	Servers []string             `json:"servers"` // mailbox servers
+	Stop    *rendezvous.StopKeys `json:"stop,omitempty"`
+	Since   int64                `json:"since"` // consent time, unix seconds
+	Until   int64                `json:"until"` // consent end, unix ms (0 = no end)
+	Backup  *rendezvous.Backup   `json:"backup,omitempty"`
 }
 
 // Validate checks lengths and server URLs.
@@ -99,10 +101,15 @@ type State struct {
 	Jobs         map[string]Job `json:"jobs"`
 	LastPresence int64          `json:"last_presence"` // unix ms
 	LastState    string         `json:"last_state"`
-	LastContact  int64          `json:"last_contact"` // last successful mailbox exchange, unix ms
+	LastContact  int64          `json:"last_contact"`        // last successful mailbox exchange, unix ms
 	WakeSent     string         `json:"wake_sent,omitempty"` // hash of the registration last sent
 	// Saved is the newest saved copy the trusted computer reported (R0.9).
 	Saved *rendezvous.SavedCopy `json:"saved,omitempty"`
+	// R0.12 synchronisation: what was last offered (hash) and the
+	// computer's engine as it answered.
+	SyncSent string               `json:"sync_sent,omitempty"`
+	SyncMac  *rendezvous.SyncLink `json:"sync_mac,omitempty"`
+	SyncAt   int64                `json:"sync_at,omitempty"` // newest answer seen
 }
 
 // Input is one check-in.
@@ -121,15 +128,26 @@ type Input struct {
 	// Wake is the phone's UnifiedPush registration (R0.8); nil leaves the
 	// computer's copy unchanged, an empty endpoint clears it.
 	Wake *rendezvous.Wake `json:"wake,omitempty"`
+	// Sync is the owner's synchronisation choice (R0.12); nil = off.
+	Sync *SyncInput `json:"sync,omitempty"`
+}
+
+// SyncInput: whether synchronisation is on, its conditions, and the offer
+// to (re)send when it changed (an offer with no folders turns it off).
+type SyncInput struct {
+	Enabled      bool                  `json:"enabled"`
+	WifiOnly     bool                  `json:"wifi_only"`
+	ChargingOnly bool                  `json:"charging_only"`
+	Offer        *rendezvous.SyncOffer `json:"offer,omitempty"`
 }
 
 // Actions.
 const (
-	ActNone   = "none"
-	ActServe  = "serve"
+	ActNone  = "none"
+	ActServe = "serve"
 	// ActAsk: the computer asked for a file-management window; the app
 	// must show the owner a request to approve or decline (R0.10).
-	ActAsk = "ask"
+	ActAsk    = "ask"
 	ActForget = "forget"         // the computer removed the pairing
 	ActStop   = "emergency_stop" // the owner's emergency stop code was used
 	ActExpire = "expired"        // the consent period ended
@@ -235,6 +253,20 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 				continue
 			}
 			res.State.Jobs[m.Job] = Job{Kind: r.Kind, Scopes: r.Scopes, Fallback: r.Fallback, Until: m.Exp, Status: JobPending, Received: now.UnixMilli()}
+		case rendezvous.TSyncLink:
+			var l rendezvous.SyncLink
+			// An empty device means the computer stopped receiving: no
+			// synchronisation window is served until the owner turns it on
+			// again (which sends a new offer).
+			if m.Decode(&l) != nil || len(l.Device) > 80 || (l.Device != "" && len(l.Device) < 50) || len(l.Addresses) > 8 ||
+				l.At < res.State.SyncAt {
+				continue
+			}
+			res.State.SyncAt = l.At
+			res.State.SyncMac = nil
+			if l.Device != "" {
+				res.State.SyncMac = &l
+			}
 		case rendezvous.TDone:
 			if j, ok := res.State.Jobs[m.Job]; ok && j.Status == JobPending {
 				j.Status = JobDone
@@ -257,6 +289,7 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 			delete(res.State.Jobs, id)
 		}
 	}
+	in.State.SyncMac = res.State.SyncMac // the computer's newest answer gates sync windows
 	presenceState := "available"
 	if in.Paused {
 		presenceState = "paused"
@@ -270,6 +303,20 @@ func CheckIn(ctx context.Context, box rendezvous.Mailbox, in Input, now time.Tim
 	} else if id, j, ok := pick(res.State.Jobs, in, now); ok {
 		res.Action, res.Job, res.Kind, res.Scopes, res.JobUntil, res.Fallback = ActServe, id, j.Kind, j.Scopes, j.Until, j.Fallback
 		presenceState = "serving"
+	}
+	if in.Sync != nil && in.Sync.Offer != nil {
+		b, _ := json.Marshal(in.Sync.Offer.Folders)
+		h := sha256.Sum256([]byte(in.Sync.Offer.Device + "|" + string(b) + "|" + strings.Join(in.Sync.Offer.Addresses, ",")))
+		if hs := hex.EncodeToString(h[:8]); hs != res.State.SyncSent && in.Sync.Offer.Validate() == nil {
+			o := *in.Sync.Offer
+			o.At = now.UnixMilli()
+			if err := ch.Send(ctx, rendezvous.TSyncOffer, "", o, 30*24*time.Hour); err == nil {
+				res.State.SyncSent = hs
+				if len(o.Folders) == 0 {
+					res.State.SyncMac = nil // off: the computer stops receiving
+				}
+			}
+		}
 	}
 	if in.Wake != nil {
 		h := sha256.Sum256([]byte(in.Wake.Endpoint + "|" + in.Wake.P256dh + "|" + in.Wake.Auth))
@@ -331,6 +378,9 @@ func pick(jobs map[string]Job, in Input, now time.Time) (string, Job, bool) {
 		if j.Kind == rendezvous.KindBackup && !backupAllowed(in) {
 			continue
 		}
+		if j.Kind == rendezvous.KindSync && !syncAllowed(in) {
+			continue
+		}
 		wait := WindowRetry
 		if j.EndCause == "idle" || j.EndCause == "error" {
 			wait = IdleRetry
@@ -341,6 +391,22 @@ func pick(jobs map[string]Job, in Input, now time.Time) (string, Job, bool) {
 		return id, j, true
 	}
 	return "", Job{}, false
+}
+
+// syncAllowed: the owner keeps synchronisation on, the computer answered,
+// and the owner's Wi-Fi and charging choices hold (R0.12).
+func syncAllowed(in Input) bool {
+	y := in.Sync
+	if y == nil || !y.Enabled || in.State.SyncMac == nil {
+		return false
+	}
+	if y.WifiOnly && !in.Presence.Unmetered {
+		return false
+	}
+	if y.ChargingOnly && !in.Presence.Charging {
+		return false
+	}
+	return in.Presence.Charging || in.Presence.Battery < 0 || in.Presence.Battery >= 20
 }
 
 func backupAllowed(in Input) bool {

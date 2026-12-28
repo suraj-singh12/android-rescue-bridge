@@ -51,6 +51,28 @@
                 android:filterTouchesWhenObscured="true" android:text="@string/backup_charging" style="@style/Body" />
             <TextView android:id="@+id/backup_saved" android:layout_marginTop="4dp" style="@style/Caption" />
         </LinearLayout>
+        <!-- R0.12 integrated synchronisation -->
+        <LinearLayout android:id="@+id/sync_group" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:text="@string/sync_title" android:layout_marginTop="22dp"
+                android:accessibilityHeading="true" style="@style/Label" />
+            <TextView android:text="@string/sync_detail" android:layout_marginTop="4dp" style="@style/Caption" />
+            <CheckBox android:id="@+id/sync_allow" android:minHeight="48dp" android:layout_marginTop="6dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/sync_allow" style="@style/Label" />
+            <TextView android:id="@+id/sync_folder_list" android:layout_marginTop="2dp" style="@style/Body" />
+            <Button android:id="@+id/sync_choose" android:text="@string/sync_choose"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:filterTouchesWhenObscured="true" style="@style/Action.Link" />
+            <CheckBox android:id="@+id/sync_wifi" android:minHeight="48dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/sync_wifi" style="@style/Body" />
+            <CheckBox android:id="@+id/sync_charging" android:minHeight="48dp"
+                android:filterTouchesWhenObscured="true" android:text="@string/sync_charging" style="@style/Body" />
+            <TextView android:id="@+id/sync_status" android:layout_marginTop="4dp"
+                android:accessibilityLiveRegion="polite" style="@style/Caption" />
+            <Button android:id="@+id/sync_now" android:text="@string/sync_now"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:filterTouchesWhenObscured="true" style="@style/Action.Soft" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/faster_group" android:orientation="vertical"
             android:layout_width="match_parent" android:layout_height="wrap_content">
             <TextView android:text="@string/faster_title" android:layout_marginTop="22dp" style="@style/Label" />

@@ -47,7 +47,7 @@ function renderDevices() {
       $(".manage-open", card).onclick = () => openLive(d.id, true);
       $(".forget", card).onclick = () => forget(d.id, d.name);
       $(".from-saved", card).onclick = () => openBrowse(d.id, d.name);
-      $(".sync-link", card).onclick = () => syncLink(d.id, $(".sync-id", card).value);
+      $(".sync-now", card).onclick = () => syncNow(d.id);
       $(".sync-unlink", card).onclick = () => syncUnlink(d.id);
       const saveBackup = () => api(`/api/devices/${d.id}/backup`, {
         enabled: $(".bk-on", card).checked, every_hours: +$(".bk-every", card).value, limit_gb: +$(".bk-limit", card).value,
@@ -115,46 +115,58 @@ function renderSavedBlock(card, d) {
   $(".from-saved", card).hidden = !(on && sv && sv.last);
 }
 
+const duration = (s) => s < 90 ? "about a minute" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
+
+// R0.12: set up by the phone's owner on the phone; nothing to type here.
 function renderSync(card, d) {
   const box = $(".sync", card);
   const g = state.sync || {};
-  box.hidden = !g.available;
-  if (!g.available) return;
   const v = d.synced;
-  $(".sync-mac", card).textContent = g.mac_id ? `This Mac's Syncthing ID: ${g.mac_id}` : "Syncthing starts on this Mac when you link a phone.";
-  const qr = $(".sync-qr", card);
-  if (g.mac_id && qr.hidden) { qr.src = "/api/sync/qr"; qr.hidden = false; }
-  $(".sync-link-row", card).hidden = !!(v && v.linked);
-  $(".sync-unlink", card).hidden = !(v && v.linked);
+  box.hidden = !g.available || !v || !v.linked;
+  if (box.hidden) return;
   const st = $(".sync-status", card);
-  if (!v || !v.linked) { st.textContent = g.error ? g.error : ""; $(".sync-offers", card).replaceChildren(); return; }
-  const parts = [v.connected ? (v.slow ? "Connected (slower route)" : "Connected") : "Phone not connected now"];
-  for (const f of v.folders || []) {
-    parts.push(`${f.label}: ${f.state === "copying" ? `copying, ${f.need_files} files (${size(f.need_bytes)}) to go` : f.state === "up to date" ? `up to date, ${f.files} files` : f.state === "waiting" ? `${f.files} files as of the last sync` : "needs attention"}`);
+  const parts = [v.explain];
+  if (v.connected && v.need_bytes > 0) {
+    parts.push(`${size(v.need_bytes)} left`);
+    if (v.rate > 0) parts.push(`${size(v.rate)}/s`);
+    if (v.eta_s > 0) parts.push(`${duration(v.eta_s)} left`);
   }
+  if (v.last_sync) parts.push(`last complete ${ago(v.last_sync)}`);
   st.textContent = parts.join(" · ");
-  const offers = $(".sync-offers", card);
-  offers.replaceChildren();
-  for (const o of v.offered || []) {
-    const row = document.createElement("div");
-    row.className = "row small";
-    const t = document.createElement("span");
-    t.textContent = `The phone offers “${o.label}”.`;
-    const b = document.createElement("button");
-    b.className = "soft";
-    b.textContent = "Keep copies of this folder";
-    b.onclick = () => api(`/api/devices/${d.id}/sync/accept`, { folder: o.id }).then(refresh).catch((e) => alert(e.message));
-    row.append(t, b);
-    offers.append(row);
+  const bar = $(".sync-bar", card);
+  bar.hidden = !(v.total_bytes > 0 && v.need_bytes > 0);
+  if (!bar.hidden) bar.value = Math.round(1000 * (1 - v.need_bytes / v.total_bytes));
+  const list = $(".sync-folders", card);
+  list.replaceChildren();
+  for (const f of v.folders || []) {
+    const li = document.createElement("li");
+    li.className = "facts";
+    const what = f.state === "copying" ? `receiving, ${f.need_files} file${f.need_files === 1 ? "" : "s"} (${size(f.need_bytes)}) to go`
+      : f.state === "up to date" ? `up to date, ${f.files} files (${size(f.bytes)})`
+      : f.state === "waiting" ? (f.files ? `${f.files} files as of the last synchronisation` : "waiting for the first synchronisation")
+      : (f.problem || "needs attention");
+    li.textContent = `${f.label || "Folder"}: ${what}`;
+    const path = document.createElement("span");
+    path.className = "path";
+    path.textContent = f.folder || "";
+    li.append(document.createElement("br"), path);
+    list.append(li);
   }
+  const busy = v.request === "requested" || v.request === "syncing";
+  $(".sync-now", card).disabled = busy || v.connected;
+  $(".sync-now", card).textContent = busy ? "Asked the phone" : "Synchronise now";
+  const tech = [`Built-in Syncthing engine. Phone ${v.phone || "?"}…, this Mac ${g.mac_id || "?"}…`,
+    v.connected ? (v.slow ? "connected through a Syncthing relay" : "connected directly") : "not connected",
+    v.request ? `last request: ${v.request}${v.request_reason ? ` (${v.request_reason})` : ""} ${ago(v.request_at)}` : ""];
+  $(".sync-tech", card).textContent = tech.filter(Boolean).join(" · ");
 }
 
-async function syncLink(id, phone) {
-  try { await api(`/api/devices/${id}/sync/link`, { phone }); } catch (e) { alert(e.message); }
+async function syncNow(id, why) {
+  try { await api(`/api/devices/${id}/sync/now`, { why: why || "owner" }); } catch (e) { alert(e.message); }
   refresh();
 }
 async function syncUnlink(id) {
-  if (!confirm("Stop continuous copies from this phone's Syncthing? Files already copied and saved copies stay on this Mac.")) return;
+  if (!confirm("Stop receiving synchronised files from this phone? Files already here and saved copies stay. The phone's owner can turn synchronisation on again on the phone.")) return;
   try { const r = await api(`/api/devices/${id}/sync/unlink`, {}); if (r.note) alert(r.note); } catch (e) { alert(e.message); }
   refresh();
 }
@@ -298,13 +310,26 @@ async function renderJobs() {
     info.className = "reason";
     const hint = j.phase === "waiting" && j.kind === "manage" ? "Waiting for the phone's owner to allow changes. They see a notification on the phone; nothing changes unless they allow it."
       : j.phase === "waiting" ? (j.wakes ? "The phone was woken. If it does not answer, the request waits up to three days." : "The request waits up to three days. Keep this Mac awake and online.")
-      : j.phase === "fallback" ? "About 16 MB every 3 hours within ntfy.sh's free limits. Larger files wait for a direct connection." : "";
+      : j.phase === "fallback" ? "Emergency mailbox: about 16 MB every 3 hours within ntfy.sh's free limits, for a few small files. Larger files wait for a direct connection or synchronisation." : "";
     info.textContent = [jobText(j), j.reason, hint].filter(Boolean).join(" · ");
     el.append(info);
     if (j.kind === "restore") {
       const n = document.createElement("p");
       n.className = "hint";
       n.textContent = `From the saved copy of ${when(j.saved_at)}${j.source === "offmac" ? ", kept away from this Mac" : ""}. These are not the phone's current files.`;
+      el.append(n);
+    }
+    const synced = dev && dev.synced && dev.synced.linked && (dev.synced.folders || []).length > 0;
+    if (j.kind === "recover" && synced && (j.phase === "waiting" || j.phase === "failed" || j.phase === "paused")) {
+      const n = document.createElement("div");
+      n.className = "row small";
+      const t = document.createElement("span");
+      const names = dev.synced.folders.map((f) => f.label).join(", ");
+      t.textContent = `If a direct connection is not possible: ${names} ${dev.synced.folders.length > 1 ? "are" : "is"} synchronised to this Mac${dev.synced.last_sync ? ` (last complete ${ago(dev.synced.last_sync)})` : ""}, through a relay when needed.`;
+      const b = document.createElement("button");
+      b.className = "soft"; b.textContent = "Synchronise now";
+      b.onclick = () => syncNow(dev.id, "recovery");
+      n.append(t, b);
       el.append(n);
     }
     if (j.kind === "recover" && j.phase === "waiting" && dev && dev.saved && dev.saved.last && state.saved.enabled) {

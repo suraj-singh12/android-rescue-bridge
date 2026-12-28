@@ -72,6 +72,34 @@ public final class FakeCore implements CoreBridge {
         return "{\"p256dh\":\"BFAKEFAKEFAKE\",\"auth\":\"AUTHAUTHAUTHAUTHAUTHAA\"}";
     }
 
+    public String lastSyncConfig;
+    public final List<String> offers = new ArrayList<>();
+
+    @Override
+    public CoreSession newSyncSession(String configJson, CoreListener l) throws Exception {
+        CoreSession s = newSession(configJson, null, l);
+        lastSyncConfig = configJson;
+        return s;
+    }
+
+    @Override public String syncIdentity(String binary, String home, String tmp) {
+        return "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD";
+    }
+
+    @Override public String syncOfferJson(String device, String foldersJson) throws Exception {
+        org.json.JSONArray in = new org.json.JSONArray(foldersJson), out = new org.json.JSONArray();
+        for (int i = 0; i < in.length(); i++) {
+            out.put(new org.json.JSONObject().put("id", in.getJSONObject(i).getString("id")).put("label", in.getJSONObject(i).getString("label")));
+        }
+        String o = new org.json.JSONObject().put("device", device).put("folders", out).put("at", 0).toString();
+        offers.add(o);
+        return o;
+    }
+
+    public final List<String> cleaned = new ArrayList<>();
+
+    @Override public long syncCleanFolders(String foldersJson) { cleaned.add(foldersJson); return 0; }
+
     public static final class FakeSession implements CoreSession {
         public int startCalls;
         public int stopCalls;

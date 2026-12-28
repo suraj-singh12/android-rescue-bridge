@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/synth"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/vault"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/mobile"
 )
 
 func main() {
@@ -37,6 +39,10 @@ func main() {
 	deadFile := flag.String("dead-file", "", "R0.9: while this file exists the simulated phone is unreachable (dead phone)")
 	shared := flag.Bool("shared", false, "R0.11: approved windows show all shared storage of the simulated phone")
 	approveDelay := flag.Duration("approve-delay", 0, "R0.10: simulated owner's time to answer a file-management request")
+	syncBin := flag.String("sync-engine", "", "R0.12: Syncthing program for the simulated phone's built-in synchronisation (DCIM and Documents chosen by the simulated owner)")
+	syncOff := flag.String("sync-off-file", "", "R0.12: while this file exists the simulated owner has synchronisation turned off")
+	syncListen := flag.String("sync-listen", "tcp://127.0.0.1:22001", "R0.12: the simulated phone engine's loopback address (or a private relay:// URL)")
+	macListen := flag.String("sync-mac-listen", "tcp://127.0.0.1:22000", "R0.12: this app's engine address in the simulation")
 	approve := flag.String("approve", "", "R0.10: simulated owner answer to file-management requests: \"\" (allow 30 min), \"decline\", or a file whose existence means allow")
 	flag.Parse()
 	if *work == "" {
@@ -101,6 +107,24 @@ func main() {
 		_ = os.WriteFile(filepath.Join(vol, "Recordings/voice-note.m4a"), []byte("synthetic audio"), 0o600)
 		p.Shared = []phone.SharedRoot{{Name: "Internal storage", Path: vol}}
 	}
+	if *syncBin != "" {
+		if *stBin == "" {
+			*stBin = *syncBin
+		}
+		p.Sync = &r07sim.Sync{Binary: *syncBin, Home: filepath.Join(*work, "phone-engine"), Listen: []string{*syncListen},
+			Relays: strings.HasPrefix(*syncListen, "relay://"), Enabled: true, IdleS: 60,
+			Folders: []mobile.SyncFolderConfig{{ID: "arr-simcam01", Label: "Camera", Path: scopes["DCIM"]},
+				{ID: "arr-simdoc01", Label: "Documents", Path: scopes["Documents"]}}}
+		if *syncOff != "" {
+			go func() {
+				for ctx.Err() == nil {
+					_, err := os.Stat(*syncOff)
+					p.Sync.Set(err != nil, nil)
+					time.Sleep(500 * time.Millisecond)
+				}
+			}()
+		}
+	}
 	go p.Run(ctx)
 	if *deadFile != "" {
 		go func() {
@@ -124,7 +148,7 @@ func main() {
 	}
 	if *stBin != "" {
 		// Simulation: Syncthing on loopback only, no public discovery or relays.
-		app.Sync = deskapp.NewSyncLoopback(*stBin, filepath.Join(*work, "Android Rescue R07", ".state"), "tcp://127.0.0.1:22000")
+		app.Sync = deskapp.NewSyncLoopback(*stBin, filepath.Join(*work, "Android Rescue R07", ".state"), *macListen)
 	}
 	url, err := app.Start(ctx, *port)
 	if err != nil {

@@ -891,6 +891,14 @@ func (j *Journal) RetryFailed() int {
 }
 
 // PhaseReason returns the phase and reason under the lock.
+// Counters returns start and end times, serving windows and wakes under
+// the journal lock (R0.12: the page reads them while a job runs).
+func (j *Journal) Counters() (started, finished int64, windows, wakes int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.Started, j.Finished, j.Windows, j.Wakes
+}
+
 func (j *Journal) PhaseReason() (string, string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()

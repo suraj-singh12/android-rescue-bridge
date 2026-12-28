@@ -330,4 +330,54 @@ Android shows its own All files access setting next. Turn it on for Companion.</
     <string name="manage_detail_change_all">While this session runs, your Mac can browse, download, upload, rename, copy and move files, and move files to the trash, in all shared storage. A notification with Stop stays visible.</string>
     <string name="manage_allow_view">Allow viewing</string>
     <string name="storage_access_detail_all">With your approval each time: all shared storage on this phone and its SD card. Never other apps\' private data, Android/data, Android/obb or system files. Without your approval: only the folders you picked in Android\'s folder chooser. Stop, removing this computer or turning off All files access ends access at once.</string>
+    <!-- R0.12 integrated synchronisation -->
+    <string name="sync_title">Keep selected files synchronised</string>
+    <string name="sync_detail">Companion copies new and changed files from the folders you choose to your Mac with its built-in synchronisation. Your Mac never changes or deletes anything on this phone. Files you change or delete here stay on your Mac as earlier versions.</string>
+    <string name="sync_allow">Keep selected files synchronised</string>
+    <string name="sync_wifi">Only on Wi‑Fi</string>
+    <string name="sync_charging">Only while charging</string>
+    <string name="sync_choose">Choose folders</string>
+    <string name="sync_now">Synchronise now</string>
+    <string name="sync_folders_none">No folders chosen yet.</string>
+    <string name="sync_folders_some">Folders: %1$s</string>
+    <string name="sync_choose_title">Folders to keep synchronised</string>
+    <string name="sync_choose_none">None of the folders you chose for recovery is on this phone\'s internal storage. Synchronisation needs folders there.</string>
+    <string name="sync_unsupported">Synchronisation needs the Companion build that can use All files access, because the engine reads the folders you choose directly. This build keeps to the folders picked in Android\'s folder chooser.</string>
+    <string name="sync_needs_access">Synchronisation needs All files access. Choose “All shared storage” above and allow it in Android settings.</string>
+    <string name="sync_consent_title">Turn on synchronisation?</string>
+    <string name="sync_consent_text">Companion will copy new and changed files from %1$s to %2$s.\n\nIt runs in a visible notification with Stop: when your Mac asks (about every 6 hours) or when you tap Synchronise now, and only within your Wi‑Fi and charging choices. Your Mac never changes or deletes anything on this phone.\n\nFiles travel encrypted, directly when possible, otherwise through Syncthing\'s public relays, which cannot read them.</string>
+    <string name="sync_consent_ok">Turn on</string>
+    <string name="sync_stop">Stop synchronising</string>
+    <string name="just_now">just now</string>
+    <string name="sync_your_mac">your Mac (%1$s)</string>
+    <string name="sync_status_off">Off.</string>
+    <string name="sync_status_waiting">Waiting for your Mac to answer. It sets itself up at its next contact.</string>
+    <string name="sync_status_on">On. Last synchronised %1$s.</string>
+    <string name="sync_status_never">On. Not synchronised yet.</string>
+    <string name="sync_status_last">On. The last attempt ended: %1$s.</string>
+    <string name="sync_status_running">Synchronising now.</string>
+    <string name="notif_sync_title">Synchronising with your Mac</string>
+    <string name="notif_sync_looking">Looking for your Mac…</string>
+    <string name="notif_sync_checking">Checking for new and changed files…</string>
+    <string name="notif_sync_sending">%1$s left to send</string>
+    <string name="notif_sync_rate">%1$s/s</string>
+    <string name="notif_sync_eta">%1$s left</string>
+    <string name="notif_sync_relay">through a relay</string>
+    <string name="notif_sync_done">Up to date. Finishing…</string>
+    <string name="eta_minute">about a minute</string>
+    <plurals name="eta_minutes">
+        <item quantity="one">about %d minute</item>
+        <item quantity="other">about %d minutes</item>
+    </plurals>
+    <plurals name="eta_hours">
+        <item quantity="one">about %d hour</item>
+        <item quantity="other">about %d hours</item>
+    </plurals>
+    <string name="h_sync_on">Synchronisation turned on</string>
+    <string name="h_sync_off">Synchronisation turned off</string>
+    <string name="h_sync_folders">Folders to synchronise changed (%1$s)</string>
+    <string name="h_sync_request">Your Mac asked to synchronise</string>
+    <string name="h_sync_ended">Synchronisation ended: %1$s, %2$s sent</string>
+    <string name="cause_permission">All files access was turned off</string>
+    <string name="cause_sync_done">up to date</string>
 </resources>

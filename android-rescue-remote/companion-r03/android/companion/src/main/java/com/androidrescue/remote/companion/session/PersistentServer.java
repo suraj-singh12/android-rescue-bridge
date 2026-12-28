@@ -58,6 +58,12 @@ public final class PersistentServer {
     private long lastPost;
     private ConnectivityManager.NetworkCallback callback;
     private long until;
+    // R0.12 synchronisation window (kind "sync").
+    private volatile long needBytes = -1, totalBytes, rate, eta = -1;
+    private volatile boolean relayed, syncConnected;
+    private volatile int needFiles;
+    /** Synchronisation window length; the engine ends earlier once the Mac has everything. */
+    static final int SYNC_MINUTES = 60;
 
     private PersistentServer(Context ctx, String job, String kind, String host, List<String> scopes,
                              boolean wifiOnly, boolean chargingOnly, Runnable onEnd) {
@@ -90,6 +96,15 @@ public final class PersistentServer {
     /** R0.10: when the owner's approval for changes ends (0 = read-only window). */
     public long changeUntil() { return changeUntil; }
     public boolean manage() { return "manage".equals(kind); }
+    /** R0.12: a synchronisation window with the built-in engine. */
+    public boolean sync() { return "sync".equals(kind); }
+    public long needBytes() { return needBytes; }
+    public long totalBytes() { return totalBytes; }
+    public int needFiles() { return needFiles; }
+    public long rate() { return rate; }
+    public long eta() { return eta; }
+    public boolean relayed() { return relayed; }
+    public boolean syncConnected() { return syncConnected; }
     public boolean connected() { return connected || viaMailbox; }
     public boolean viaMailbox() { return viaMailbox; }
     public long until() { return until; }
@@ -225,6 +240,71 @@ public final class PersistentServer {
     /** R0.11: when a broad window's approval ends (view or change). */
     public long viewUntil() { return viewUntil; }
 
+    /**
+     * R0.12: one synchronisation window, for a request from the paired Mac
+     * (job) or the owner's "Synchronise now" (job ""). Only while the owner
+     * keeps synchronisation on, Android grants the access the engine needs,
+     * the Mac has answered, and within the owner's Wi-Fi, charging and
+     * battery choices. The engine only sends; it never changes the phone.
+     */
+    public static PersistentServer createSync(Context ctx, String job, String host, Runnable onEnd) {
+        PersistentStore ps = new PersistentStore(ctx);
+        SyncStore ss = new SyncStore(ctx);
+        PersonalStore.Record r;
+        PersistentStore.Consent c;
+        try {
+            if (!ps.enabled() || ps.paused() || !ss.enabled()) return null;
+            r = new PersonalStore(ctx).readAvailable();
+            c = ps.consent();
+        } catch (Exception e) {
+            ps.log("serve_refused", "record");
+            return null;
+        }
+        String refusal = null;
+        PersistentController.Conditions cond = PersistentController.conditions(ctx, r);
+        JSONObject mac = null;
+        try { mac = new JSONObject(ps.stateJson()).optJSONObject("sync_mac"); } catch (Exception ignored) { /* none */ }
+        JSONArray folders = new JSONArray();
+        try {
+            for (SyncStore.Folder f : ss.folders()) {
+                java.io.File d = new java.io.File(f.path);
+                if (d.isDirectory() && d.canRead()) folders.put(f.json());
+            }
+        } catch (Exception ignored) { /* none */ }
+        if (cond.restrictions.contains("notifications")) refusal = "notifications";
+        else if (!ss.ready()) refusal = "all_files";
+        else if (mac == null) refusal = "sync_unlinked";
+        else if (folders.length() == 0) refusal = "folders";
+        else if (ss.wifiOnly() && !cond.unmetered) refusal = "conditions";
+        else if (ss.chargingOnly() && !cond.charging) refusal = "conditions";
+        else if (!cond.charging && cond.battery >= 0 && cond.battery < 20) refusal = "low_battery";
+        if (refusal != null) {
+            ps.log("serve_refused", refusal);
+            if (!job.isEmpty()) ps.setState(Core.get().recordServed(ps.stateJson(), job, "error"));
+            return null;
+        }
+        List<String> labels = new ArrayList<>();
+        for (int i = 0; i < folders.length(); i++) labels.add(folders.optJSONObject(i).optString("label"));
+        PersistentServer s = new PersistentServer(ctx, job, "sync", host, labels, ss.wifiOnly(), ss.chargingOnly(), onEnd);
+        long untilMs = System.currentTimeMillis() + SYNC_MINUTES * 60_000L;
+        try {
+            JSONObject cfg = new JSONObject().put("binary", ss.engine()).put("home", ss.home().getAbsolutePath())
+                    .put("tmp", ss.tmp().getAbsolutePath()).put("folders", folders).put("mac", mac)
+                    .put("until_ms", untilMs).put("idle_seconds", IDLE_SECONDS).put("host", host);
+            if (!job.isEmpty()) cfg.put("job", job).put("personal_window", r.window).put("mailbox", new JSONArray(c.servers));
+            synchronized (LOCK) {
+                if (current != null) return null;
+                s.session = Core.get().newSyncSession(cfg.toString(), s.listener());
+                current = s;
+            }
+        } catch (Exception e) {
+            ps.log("serve_refused", "core");
+            return null;
+        }
+        s.until = untilMs;
+        return s;
+    }
+
     /** Storage behind each folder for the computer's display (read-only windows). */
     static JSONObject space(Context ctx, Map<String, Uri> trees) throws Exception {
         JSONObject out = new JSONObject();
@@ -239,6 +319,7 @@ public final class PersistentServer {
     public static PersistentServer create(Context ctx, String job, String kind, List<String> requested,
                                           String host, boolean fallbackRequested, Runnable onEnd) {
         if ("manage".equals(kind)) return null; // only createManage, after the owner approves
+        if ("sync".equals(kind)) return createSync(ctx, job, host, onEnd);
         PersistentStore ps = new PersistentStore(ctx);
         PersonalStore.Record r;
         PersistentStore.Consent c;
@@ -307,6 +388,20 @@ public final class PersistentServer {
         this.poster = poster;
         ps.setServing(job);
         ps.log("serving", host + "," + kind);
+        if (sync()) {
+            // The engine takes about a second to answer: never on the main thread.
+            new Thread(() -> {
+                try {
+                    session.start();
+                } catch (Exception e) {
+                    main.post(() -> stop("error"));
+                }
+            }, "arr-sync-start").start();
+            main.post(this::registerNetwork);
+            post(true);
+            main.postDelayed(this::watchPermission, 2000);
+            return;
+        }
         try {
             session.start();
         } catch (Exception e) {
@@ -323,9 +418,9 @@ public final class PersistentServer {
     private void watchPermission() {
         if (ended) return;
         StorageAccess sa = new StorageAccess(ctx);
-        if (!sa.granted()) {
+        if (!sa.granted() || (sync() && !new SyncStore(ctx).enabled())) {
             sa.checkWithdrawn();
-            stop("permission");
+            stop(sa.granted() ? "stopped" : "permission");
             return;
         }
         main.postDelayed(this::watchPermission, 2000);
@@ -352,6 +447,21 @@ public final class PersistentServer {
                     ps.log("connected", "p2p".equals(ev.path) ? "direct" : ev.path);
                     post(true);
                 }
+                if (sync() && "waiting".equals(ev.state)) syncConnected = false;
+                break;
+            case "sync":
+                try {
+                    JSONObject o = new JSONObject(json);
+                    syncConnected = o.optBoolean("connected");
+                    relayed = o.optBoolean("relayed");
+                    needBytes = o.optLong("need_bytes", -1);
+                    totalBytes = o.optLong("total_bytes");
+                    needFiles = o.optInt("need_files");
+                    rate = o.optLong("rate");
+                    eta = o.optLong("eta_s", -1);
+                    bytes = o.optLong("sent_bytes", bytes);
+                } catch (Exception ignored) { /* keep the previous view */ }
+                post(false);
                 break;
             case "progress":
                 if (ev.bytesServed >= 0) bytes = ev.bytesServed;
@@ -391,10 +501,11 @@ public final class PersistentServer {
         unregisterNetwork();
         String cause = session != null ? session.endCause() : "";
         if (cause == null || cause.isEmpty()) cause = reason.isEmpty() ? "window" : reason;
-        if (session != null) session.stop();
-        ps.setState(Core.get().recordServed(ps.stateJson(), job, cause));
+        if (session != null && !sync()) session.stop(); // a sync engine is already stopping
+        if (!job.isEmpty()) ps.setState(Core.get().recordServed(ps.stateJson(), job, cause));
         ps.setServing("");
-        ps.log("ended", cause + "," + bytes);
+        ps.log(sync() ? "sync_ended" : "ended", cause + "," + bytes);
+        if (sync()) new SyncStore(ctx).recordWindow(cause, bytes);
         if (changes > 0) ps.log("changed", String.valueOf(changes));
         ctx.getSystemService(NotificationManager.class).cancel(Notifications.ID_PERSISTENT);
         synchronized (LOCK) {

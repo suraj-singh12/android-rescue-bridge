@@ -110,6 +110,13 @@ public final class PersistentController {
                 .put("blocked", c.blocked);
         JSONObject wake = ps.wakeJson();
         if (wake != null) in.put("wake", wake);
+        // R0.12: the owner's synchronisation choice (and an "off" once it was on).
+        try {
+            JSONObject sync = new SyncStore(ctx).input();
+            if (sync != null) in.put("sync", sync);
+        } catch (Exception e) {
+            ps.log("check_failed", "sync");
+        }
         return in.toString();
     }
 
@@ -187,7 +194,7 @@ public final class PersistentController {
                 Notifications.notifyManageRequest(ctx, out.job);
                 break;
             case "serve":
-                ps.log("request", out.kind);
+                ps.log("sync".equals(out.kind) ? "sync_request" : "request", out.kind);
                 if (!PersistentService.start(ctx, out.job, out.kind, out.scopes, out.fallback)) out.hostInJob = true;
                 break;
             default:
@@ -198,6 +205,7 @@ public final class PersistentController {
 
     static void endOngoing(Context ctx, PersistentStore ps, String why) {
         new ManageStore(ctx).clearRequest();
+        new SyncStore(ctx).turnOff();
         UnifiedPush.unregister(ctx, why);
         ps.disable(why);
         PersistentScheduler.cancel(ctx);

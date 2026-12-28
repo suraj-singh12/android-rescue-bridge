@@ -121,6 +121,9 @@ func (a *App) Start(ctx context.Context, port int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if a.Sync != nil {
+		a.Sync.load() // before trackers replay the phones' messages
+	}
 	for _, d := range ds {
 		a.track(d)
 	}
@@ -167,6 +170,7 @@ func (a *App) track(d remote.Device) {
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	t := remote.NewTracker(d, box, a.stateDir())
+	t.Subscribe(func(m rendezvous.Message) { a.syncObserve(d.ID, m) })
 	a.mu.Lock()
 	a.devs[d.ID] = &device{dev: d, tracker: t, cancel: cancel}
 	a.mu.Unlock()
@@ -467,14 +471,18 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 			v.Saved = &ss
 		}
 		v.Synced = a.syncViewFor(id)
+		if v.Synced != nil && v.State == "serving" && v.Synced.Request == "syncing" && a.syncJob(id) == st.Serving {
+			v.Explain = "The phone is synchronising selected folders with this Mac now."
+		}
 		ds = append(ds, v)
 	}
 	var js []JobView
 	for _, rr := range a.jobs {
 		p, reason := rr.j.PhaseReason()
+		started, finished, windows, wakes := rr.j.Counters()
 		js = append(js, JobView{ID: rr.j.Spec.ID, Device: rr.device, Kind: rr.j.Spec.Kind, Filter: rr.j.Spec.Filter, Phase: p,
-			Reason: reason, Running: rr.running, Totals: rr.j.Totals(), Started: rr.j.Started, Finished: rr.j.Finished,
-			Dest: rr.j.Spec.Dest, Windows: rr.j.Windows, Fallback: rr.j.Spec.Fallback, Mailbox: rr.j.ViaMailbox(), Wakes: rr.j.Wakes,
+			Reason: reason, Running: rr.running, Totals: rr.j.Totals(), Started: started, Finished: finished,
+			Dest: rr.j.Spec.Dest, Windows: windows, Fallback: rr.j.Spec.Fallback, Mailbox: rr.j.ViaMailbox(), Wakes: wakes,
 			SavedAt: rr.j.Spec.SavedAt, Source: rr.j.Spec.Source})
 	}
 	ps := a.pair
@@ -679,19 +687,7 @@ func (a *App) forget(w http.ResponseWriter, r *http.Request) {
 	d.cancel()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	if a.Sync != nil {
-		a.Sync.mu.Lock()
-		l := a.Sync.links[id]
-		delete(a.Sync.links, id)
-		a.Sync.saveLocked()
-		a.Sync.mu.Unlock()
-		if c := a.syncClient(); c != nil && l != nil {
-			for fid := range l.Folders {
-				_ = c.RemoveFolder(ctx, fid)
-			}
-			_ = c.RemoveDevice(ctx, l.Phone)
-		}
-	}
+	a.syncForget(ctx, id)
 	err := remote.ForgetWith(ctx, a.Store, id, a.tombs)
 	if err != nil && !strings.Contains(err.Error(), "mailbox") {
 		writeJSON(w, map[string]string{"ok": "removed", "note": "Removed here. The phone could not be told; remove this computer on the phone too."})

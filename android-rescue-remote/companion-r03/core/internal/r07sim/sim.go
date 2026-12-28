@@ -39,6 +39,8 @@ type Phone struct {
 	// Shared (R0.11): approved windows serve these volumes as all shared
 	// storage instead of the folders; Owner then names volumes.
 	Shared []phone.SharedRoot
+	// Sync (R0.12): synchronisation with the embedded engine.
+	Sync *Sync
 
 	mu      sync.Mutex
 	enrol   personal.Enrolment
@@ -94,6 +96,9 @@ func (p *Phone) Run(ctx context.Context) {
 		off, paused := p.offline, p.paused
 		in := personal.Input{Enrolment: p.enrol, State: p.state, Presence: p.Presence, Paused: paused, PresenceEveryS: 60}
 		p.mu.Unlock()
+		if p.Sync != nil && !off {
+			in.Sync = p.Sync.input(p)
+		}
 		if !off {
 			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			r := personal.CheckIn(cctx, box, in, time.Now())
@@ -127,7 +132,12 @@ func (p *Phone) Run(ctx context.Context) {
 				continue
 			}
 			if r.Action == personal.ActServe {
-				cause := p.serve(ctx, box, r.Job)
+				var cause string
+				if r.Kind == rendezvous.KindSync {
+					cause = p.serveSync(ctx, r.Job)
+				} else {
+					cause = p.serve(ctx, box, r.Job)
+				}
 				p.mu.Lock()
 				p.state.Served(r.Job, cause, time.Now())
 				p.Served++
@@ -179,8 +189,10 @@ func (p *Phone) serveChange(ctx context.Context, box rendezvous.Mailbox, job str
 	cfg := p.Direct
 	cfg.MaxCandidates, cfg.ConnectTimeout = 12, 25*time.Second
 	l := &transport.PhoneListener{Me: a.Identity(), P2P: &cfg,
-		SignalDial: func(ctx context.Context) (transport.Signaler, error) { return transport.DialMailboxSignal(ctx, ch, job) },
-		Serve:      func(ctx context.Context, c net.Conn, kind, detail string) { _ = a.ServeConn(ctx, c) }}
+		SignalDial: func(ctx context.Context) (transport.Signaler, error) {
+			return transport.DialMailboxSignal(ctx, ch, job)
+		},
+		Serve: func(ctx context.Context, c net.Conn, kind, detail string) { _ = a.ServeConn(ctx, c) }}
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go l.Run(lctx)
@@ -238,4 +250,19 @@ func (p *Phone) serveChange(ctx context.Context, box rendezvous.Mailbox, job str
 			}
 		}
 	}
+}
+
+// RemoveComputer is the owner removing the computer on the phone: the
+// computer is told over the paired channel (R0.12 tests).
+func (p *Phone) RemoveComputer(ctx context.Context) error {
+	box, err := rendezvous.OpenServers(p.Servers)
+	if err != nil {
+		return err
+	}
+	ch, err := p.enrol.Channel(box)
+	if err != nil {
+		return err
+	}
+	p.SetOffline(true)
+	return ch.Send(ctx, rendezvous.TRevoked, "", nil, 24*time.Hour)
 }

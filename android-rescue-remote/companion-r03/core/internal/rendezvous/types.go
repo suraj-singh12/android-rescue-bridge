@@ -26,10 +26,10 @@ type Presence struct {
 	Backup       *Backup  `json:"backup,omitempty"`
 	Version      string   `json:"version,omitempty"`
 	// R0.8 availability hints for the computer.
-	Fast     bool `json:"fast,omitempty"`     // checking every few minutes (charging)
-	Wake     bool `json:"wake,omitempty"`     // instant wake registered
-	Fallback bool `json:"fallback,omitempty"` // owner allowed the mailbox fallback
-	Until        int64    `json:"until,omitempty"` // enrolment end (unix ms)
+	Fast     bool  `json:"fast,omitempty"`     // checking every few minutes (charging)
+	Wake     bool  `json:"wake,omitempty"`     // instant wake registered
+	Fallback bool  `json:"fallback,omitempty"` // owner allowed the mailbox fallback
+	Until    int64 `json:"until,omitempty"`    // enrolment end (unix ms)
 }
 
 // Backup are owner preferences for scheduled preventive copies, enforced
@@ -59,7 +59,59 @@ const (
 	// KindManage asks for a file-management window (R0.10). The phone
 	// never serves it by itself: its owner must approve it on the phone.
 	KindManage = "manage"
+	// KindSync asks the phone to run one synchronisation window now
+	// (R0.12). Served only while its owner keeps synchronisation on and
+	// within their Wi-Fi and charging choices; it serves no files itself.
+	KindSync = "sync"
 )
+
+// R0.12 synchronisation setup over the paired channel (TSyncOffer,
+// TSyncLink). Both messages are sealed and signed like every other one,
+// so a device ID only ever comes from the paired phone or computer.
+
+// Bounds keep an offer inside one mailbox message.
+const (
+	MaxSyncFolders = 12
+	MaxSyncID      = 32
+	MaxSyncLabel   = 48
+)
+
+// SyncFolder is one folder the phone's owner chose to keep synchronised:
+// an opaque id and a display label, never a path.
+type SyncFolder struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// SyncOffer: the phone's Syncthing device ID and its folders. No folders
+// means synchronisation is off: the computer stops receiving and keeps
+// what it has.
+type SyncOffer struct {
+	Device    string       `json:"device"`
+	Folders   []SyncFolder `json:"folders"`
+	Addresses []string     `json:"addresses,omitempty"` // tests and LAN hints; empty = discovery and relays
+	At        int64        `json:"at"`
+}
+
+// SyncLink: the computer's Syncthing device ID.
+type SyncLink struct {
+	Device    string   `json:"device"`
+	Addresses []string `json:"addresses,omitempty"`
+	At        int64    `json:"at"`
+}
+
+// Validate bounds what a peer may send.
+func (o SyncOffer) Validate() error {
+	if len(o.Device) < 50 || len(o.Device) > 80 || len(o.Folders) > MaxSyncFolders || len(o.Addresses) > 4 {
+		return errors.New("rendezvous: invalid sync offer")
+	}
+	for _, f := range o.Folders {
+		if f.ID == "" || len(f.ID) > MaxSyncID || len(f.Label) > MaxSyncLabel || strings.ContainsAny(f.ID, "/\\\x00") {
+			return errors.New("rendezvous: invalid sync folder")
+		}
+	}
+	return nil
+}
 
 // Request asks the phone to become reachable for one job.
 type Request struct {
@@ -85,7 +137,7 @@ type Ended struct {
 
 // Validate checks a recovery request body.
 func (r Request) Validate() error {
-	if r.Kind != KindRecover && r.Kind != KindBackup && r.Kind != KindManage {
+	if r.Kind != KindRecover && r.Kind != KindBackup && r.Kind != KindManage && r.Kind != KindSync {
 		return errors.New("rendezvous: unknown job kind")
 	}
 	if len(r.Scopes) > 64 {

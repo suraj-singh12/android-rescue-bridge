@@ -247,12 +247,44 @@ public class GalleryTest {
         capture(a, "47-broad-serving", R.id.ongoing_stop, R.id.ongoing);
         broad.stop("stopped");
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        sync(app, a, core, ps);
         sa.chooseFolders();
         com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = null;
         com.androidrescue.remote.companion.session.StorageAccess.rootsForTesting = null;
         store.clear();
         store.clearRequest();
         a.findViewById(R.id.devices).performClick();
+    }
+
+    /** R0.12 integrated synchronisation: off, waiting for the Mac, on, a running window. */
+    private void sync(android.app.Application app, MainActivity a, com.androidrescue.remote.companion.core.FakeCore core,
+                      com.androidrescue.remote.companion.session.PersistentStore ps) throws Exception {
+        var ss = new com.androidrescue.remote.companion.session.SyncStore(app);
+        ss.clearAll();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "48-sync-off", R.id.sync_allow, R.id.sync_group);
+        File dcim = new File(temp.getRoot(), "gallery-DCIM"), docs = new File(temp.getRoot(), "gallery-Documents");
+        assertTrue((dcim.mkdirs() || dcim.isDirectory()) && (docs.mkdirs() || docs.isDirectory()));
+        ss.setFolders(List.of("Camera", "Documents"), List.of(dcim.getAbsolutePath(), docs.getAbsolutePath()));
+        ss.setConditions(false, false);
+        ss.setEnabled(true);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "49-sync-waiting", R.id.sync_allow, R.id.sync_group);
+        ps.setState(new org.json.JSONObject(ps.stateJson()).put("sync_mac", new org.json.JSONObject()
+                .put("device", "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD").put("at", 1)).toString());
+        ss.recordWindow("done", 734_003_200L);
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "50-sync-on", R.id.sync_now, R.id.sync_group);
+        var w = com.androidrescue.remote.companion.session.PersistentServer.createSync(app, "", "foreground", null);
+        w.start(n -> {});
+        core.listener.onEvent("{\"type\":\"sync\",\"connected\":true,\"relayed\":false,\"need_bytes\":734003200,\"total_bytes\":1073741824,"
+                + "\"need_files\":3,\"sent_bytes\":339738624,\"rate\":41943040,\"eta_s\":18,\"folders\":[]}");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "51-sync-running", R.id.ongoing_stop, R.id.ongoing);
+        w.stop("stopped");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        ss.clearAll();
     }
 
     /** R0.7 ongoing recovery states with a synthetic mailbox pairing. */

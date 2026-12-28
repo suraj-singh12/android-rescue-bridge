@@ -15,6 +15,8 @@ android/
   scripts/env.sh              JAVA_HOME, ANDROID_HOME, NDK, GRADLE_USER_HOME, GOBIN, …
   scripts/build-core-aar.sh   gomobile bind <go-module> -> <out.aar> (prints ABIs, size, alignment)
   scripts/build-apk.sh        one command: policy check, tests, lint, release + debug, verify, out/
+  scripts/build-syncthing.sh  R0.12: Syncthing v2.2.0 from the official source tarball -> build/syncthing-native/<abi>/
+                              libsyncthingnative.so (debug variant only; pinned in syncthing-engine.sha256)
   core-stub/                  stub Go module example.invalid/arrcore-stub, package mobile
   companion/                  the app module (com.androidrescue.remote.companion)
     libs/arrcore.aar          gomobile AAR (stub now; replace with the real core)
@@ -36,6 +38,10 @@ sdkmanager --install "ndk;27.2.12479018"
 
 # 1. build the core AAR (stub shown; pass the real core module dir later)
 scripts/build-core-aar.sh core-stub companion/libs/arrcore.aar
+
+# 1b. R0.12: the built-in synchronisation engine (about 1 minute per ABI; reproducible).
+#     Download syncthing-source-v2.2.0.tar.gz from the v2.2.0 GitHub release first.
+scripts/build-syncthing.sh syncthing-source-v2.2.0.tar.gz "$PWD/companion/build/syncthing-native"
 
 # 2. everything else in one go: policy checks, unit tests, lint, assembleRelease, assembleDebug,
 #    apksigner/aapt2/zipalign verification, copies into out/

@@ -48,6 +48,13 @@ public class PersistentService extends Service {
         return startFg(ctx, i);
     }
 
+    /** R0.12: the owner's "Synchronise now" (foreground start from the app). */
+    public static boolean startSync(Context ctx) {
+        Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
+                .putExtra(EXTRA_JOB, "").putExtra(EXTRA_KIND, "sync");
+        return startFg(ctx, i);
+    }
+
     /** Starts a visible check after a wake; false when Android refuses. */
     static boolean check(Context ctx) {
         return startFg(ctx, new Intent(ctx, PersistentService.class).setAction(ACTION_CHECK));

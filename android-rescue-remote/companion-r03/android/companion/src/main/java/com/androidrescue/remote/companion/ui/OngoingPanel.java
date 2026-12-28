@@ -25,6 +25,9 @@ import com.androidrescue.remote.companion.session.PersistentScheduler;
 import com.androidrescue.remote.companion.session.PersistentServer;
 import com.androidrescue.remote.companion.session.PersistentStore;
 import com.androidrescue.remote.companion.session.PersonalStore;
+import com.androidrescue.remote.companion.session.Notifications;
+import com.androidrescue.remote.companion.session.PersistentService;
+import com.androidrescue.remote.companion.session.SyncStore;
 import com.androidrescue.remote.companion.session.UnifiedPush;
 
 import java.util.ArrayList;
@@ -121,6 +124,7 @@ final class OngoingPanel {
             try { ps.setFallback(((CheckBox) v).isChecked()); } catch (Exception e) { ((CheckBox) v).setChecked(false); }
             refresh.run();
         });
+        bindSync();
         a.findViewById(R.id.wake_allow).setOnClickListener(v -> {
             if (((CheckBox) v).isChecked()) {
                 List<String> d = UnifiedPush.distributors(a);
@@ -220,6 +224,7 @@ final class OngoingPanel {
         try { enrolment = ps.enrolmentJson(store.readAvailable(), ps.consent()); } catch (Exception ignored) { /* nothing to notify */ }
         PersistentServer.stopCurrent("revoked");
         new ManageStore(a).clear();
+        new SyncStore(a).turnOff();
         UnifiedPush.unregister(a, why);
         ps.disable(why);
         PersistentScheduler.cancel(a);
@@ -240,8 +245,11 @@ final class OngoingPanel {
         show(R.id.ongoing_pause, on && serving == null);
         show(R.id.ongoing_off, on);
         show(R.id.ongoing_stop, serving != null);
-        label(R.id.ongoing_stop).setText(serving != null && serving.manage() ? R.string.manage_stop : R.string.stop_now);
+        label(R.id.ongoing_stop).setText(serving != null && serving.manage() ? R.string.manage_stop
+                : serving != null && serving.sync() ? R.string.sync_stop : R.string.stop_now);
         show(R.id.backup_group, on);
+        show(R.id.sync_group, on);
+        if (on) renderSync(r, serving);
         show(R.id.faster_group, on);
         show(R.id.manage_group, on);
         renderStorage(on);
@@ -259,6 +267,9 @@ final class OngoingPanel {
             status.setText(a.getString(R.string.ongoing_manage,
                     DateUtils.formatDateTime(a, serving.changeUntil(), DateUtils.FORMAT_SHOW_TIME)));
             detail.setText(a.getResources().getQuantityString(R.plurals.notif_changes, serving.changes(), serving.changes()));
+        } else if (serving != null && serving.sync()) {
+            status.setText(R.string.notif_sync_title);
+            detail.setText(Notifications.syncText(a, serving));
         } else if (serving != null) {
             status.setText(R.string.ongoing_serving);
             detail.setText(a.getString(R.string.sent, Formatter.formatShortFileSize(a, serving.bytes())));
@@ -400,6 +411,15 @@ final class OngoingPanel {
             case "manage_declined": return a.getString(R.string.h_manage_declined);
             case "manage_folder": return a.getString("added".equals(e.detail) ? R.string.h_manage_added : R.string.h_manage_removed);
             case "changed": return a.getString(R.string.h_changed, e.detail);
+            case "sync_on": return a.getString(R.string.h_sync_on);
+            case "sync_off": return a.getString(R.string.h_sync_off);
+            case "sync_folders": return a.getString(R.string.h_sync_folders, e.detail);
+            case "sync_request": return a.getString(R.string.h_sync_request);
+            case "sync_ended": {
+                String[] p = e.detail.split(",", 2);
+                long b = p.length > 1 ? parse(p[1]) : 0;
+                return a.getString(R.string.h_sync_ended, syncCause(p[0]), Formatter.formatShortFileSize(a, b));
+            }
             default: return e.kind;
         }
     }
@@ -415,6 +435,129 @@ final class OngoingPanel {
             case "revoked": return a.getString(R.string.cause_revoked);
             default: return a.getString(R.string.cause_error);
         }
+    }
+
+    private String syncCause(String c) {
+        if ("done".equals(c)) return a.getString(R.string.cause_sync_done);
+        if ("permission".equals(c)) return a.getString(R.string.cause_permission);
+        return cause(c);
+    }
+
+    // ---- R0.12 synchronisation ----
+
+    private void bindSync() {
+        SyncStore ss = new SyncStore(a);
+        CheckBox allow = a.findViewById(R.id.sync_allow);
+        allow.setOnClickListener(v -> {
+            if (!allow.isChecked()) {
+                ss.setEnabled(false);
+                PersistentServer cur = PersistentServer.current();
+                if (cur != null && cur.sync()) PersistentServer.stopCurrent("stopped");
+                checkNow(); // tells the Mac to stop receiving
+                refresh.run();
+                return;
+            }
+            allow.setChecked(false);
+            if (!ss.ready()) { refresh.run(); return; }
+            if (ss.folders().isEmpty()) chooseSyncFolders(true);
+            else confirmSync();
+        });
+        a.findViewById(R.id.sync_choose).setOnClickListener(v -> chooseSyncFolders(false));
+        View.OnClickListener cond = v -> {
+            ss.setConditions(((CheckBox) a.findViewById(R.id.sync_wifi)).isChecked(), ((CheckBox) a.findViewById(R.id.sync_charging)).isChecked());
+            refresh.run();
+        };
+        a.findViewById(R.id.sync_wifi).setOnClickListener(cond);
+        a.findViewById(R.id.sync_charging).setOnClickListener(cond);
+        a.findViewById(R.id.sync_now).setOnClickListener(v -> {
+            PersistentService.startSync(a);
+            main.postDelayed(refresh, 500);
+        });
+    }
+
+    /** Only folders already chosen for recovery and on internal shared storage. */
+    void chooseSyncFolders(boolean thenConfirm) {
+        PersonalStore.Record r;
+        try { r = store.readAvailable(); } catch (Exception e) { return; }
+        SyncStore ss = new SyncStore(a);
+        List<String> labels = new ArrayList<>(), paths = new ArrayList<>();
+        for (int i = 0; i < r.available.size(); i++) {
+            String p = SyncStore.pathOf(r.availableTrees.get(i));
+            if (p != null && !paths.contains(p)) { labels.add(r.available.get(i)); paths.add(p); }
+        }
+        if (labels.isEmpty()) {
+            new AlertDialog.Builder(a).setTitle(R.string.sync_choose_title).setMessage(R.string.sync_choose_none)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        boolean[] checked = new boolean[labels.size()];
+        List<String> current = new ArrayList<>();
+        for (SyncStore.Folder f : ss.folders()) current.add(f.path);
+        for (int i = 0; i < paths.size(); i++) checked[i] = current.contains(paths.get(i)) || (current.isEmpty() && thenConfirm);
+        AlertDialog d = new AlertDialog.Builder(a).setTitle(R.string.sync_choose_title)
+                .setMultiChoiceItems(labels.toArray(new String[0]), checked, (x, i, c) -> checked[i] = c)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (x, w) -> {
+                    List<String> l = new ArrayList<>(), p = new ArrayList<>();
+                    for (int i = 0; i < checked.length && l.size() < SyncStore.MAX_FOLDERS; i++) {
+                        if (checked[i]) { l.add(labels.get(i)); p.add(paths.get(i)); }
+                    }
+                    try { ss.setFolders(l, p); } catch (Exception e) { return; }
+                    if (thenConfirm && !l.isEmpty()) confirmSync();
+                    else if (ss.enabled()) checkNow(); // the Mac follows the new choice
+                    refresh.run();
+                }).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    private void confirmSync() {
+        SyncStore ss = new SyncStore(a);
+        List<String> names = new ArrayList<>();
+        for (SyncStore.Folder f : ss.folders()) names.add(f.label);
+        String mac;
+        try { mac = store.read().fingerprint; } catch (Exception e) { mac = "your Mac"; }
+        AlertDialog d = new AlertDialog.Builder(a).setTitle(R.string.sync_consent_title)
+                .setMessage(a.getString(R.string.sync_consent_text, String.join(", ", names), a.getString(R.string.sync_your_mac, mac)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.sync_consent_ok, (x, w) -> {
+                    ss.setEnabled(true);
+                    checkNow(); // sends the offer; the Mac sets itself up
+                    refresh.run();
+                }).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    private void renderSync(PersonalStore.Record r, PersistentServer serving) {
+        SyncStore ss = new SyncStore(a);
+        boolean supported = SyncStore.supported(), ready = ss.ready(), on = ss.enabled();
+        CheckBox allow = a.findViewById(R.id.sync_allow);
+        allow.setChecked(on);
+        allow.setEnabled(supported && (ready || on));
+        show(R.id.sync_choose, supported);
+        show(R.id.sync_wifi, supported && on);
+        show(R.id.sync_charging, supported && on);
+        ((CheckBox) a.findViewById(R.id.sync_wifi)).setChecked(ss.wifiOnly());
+        ((CheckBox) a.findViewById(R.id.sync_charging)).setChecked(ss.chargingOnly());
+        List<String> names = new ArrayList<>();
+        for (SyncStore.Folder f : ss.folders()) names.add(f.label);
+        TextView list = label(R.id.sync_folder_list);
+        list.setText(names.isEmpty() ? a.getString(R.string.sync_folders_none) : a.getString(R.string.sync_folders_some, String.join(", ", names)));
+        show(R.id.sync_folder_list, supported);
+        boolean linked = false;
+        try { linked = new JSONObject(ps.stateJson()).optJSONObject("sync_mac") != null; } catch (Exception ignored) { /* no state */ }
+        boolean running = serving != null && serving.sync();
+        String st;
+        if (!supported) st = a.getString(R.string.sync_unsupported);
+        else if (running) st = a.getString(R.string.sync_status_running);
+        else if (!ready) st = a.getString(R.string.sync_needs_access);
+        else if (!on) st = a.getString(R.string.sync_status_off);
+        else if (!linked) st = a.getString(R.string.sync_status_waiting);
+        else if (ss.lastDone() > 0 && ss.lastDone() >= ss.lastEnd()) st = a.getString(R.string.sync_status_on,
+                System.currentTimeMillis() - ss.lastDone() < 60_000 ? a.getString(R.string.just_now) : ago(ss.lastDone()));
+        else if (ss.lastEnd() > 0) st = a.getString(R.string.sync_status_last, syncCause(ss.lastCause()));
+        else st = a.getString(R.string.sync_status_never);
+        label(R.id.sync_status).setText(st);
+        show(R.id.sync_now, supported && on && ready && linked && !running && serving == null);
     }
 
     private static long parse(String s) { try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; } }

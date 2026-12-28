@@ -86,8 +86,34 @@ public final class Notifications {
                 .setContentText(ctx.getString(R.string.notif_checking_text)).build();
     }
 
+    /** R0.12: plain progress of a synchronisation window. */
+    public static String syncText(Context ctx, PersistentServer s) {
+        if (!s.syncConnected()) return ctx.getString(R.string.notif_sync_looking);
+        if (s.needBytes() == 0) return ctx.getString(R.string.notif_sync_done);
+        if (s.needBytes() < 0) return ctx.getString(R.string.notif_sync_checking);
+        String t = ctx.getString(R.string.notif_sync_sending, Formatter.formatShortFileSize(ctx, s.needBytes()));
+        if (s.rate() > 0) t += " · " + ctx.getString(R.string.notif_sync_rate, Formatter.formatShortFileSize(ctx, s.rate()));
+        if (s.eta() > 0) t += " · " + ctx.getString(R.string.notif_sync_eta, eta(ctx, s.eta()));
+        if (s.relayed()) t += " · " + ctx.getString(R.string.notif_sync_relay);
+        return t;
+    }
+
+    public static String eta(Context ctx, long seconds) {
+        if (seconds < 90) return ctx.getString(R.string.eta_minute);
+        if (seconds < 5400) return ctx.getResources().getQuantityString(R.plurals.eta_minutes, (int) ((seconds + 30) / 60), (int) ((seconds + 30) / 60));
+        int h = (int) Math.round(seconds / 3600.0);
+        return ctx.getResources().getQuantityString(R.plurals.eta_hours, h, h);
+    }
+
     /** R0.7 serving window: who may read, progress and Stop. */
     public static Notification buildPersistent(Context ctx, PersistentServer s) {
+        if (s.sync()) {
+            Notification.Builder b = persistentBase(ctx).setContentTitle(ctx.getString(R.string.notif_sync_title)).setContentText(syncText(ctx, s));
+            if (s.syncConnected() && s.totalBytes() > 0 && s.needBytes() >= 0) {
+                b.setProgress(1000, (int) (1000 - Math.min(1000, s.needBytes() * 1000 / s.totalBytes())), false);
+            }
+            return b.build();
+        }
         String text = ctx.getString(s.viaMailbox() ? R.string.notif_persistent_mailbox
                 : s.manage() ? (s.connected() ? R.string.notif_manage_connected : R.string.notif_persistent_waiting)
                 : s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);

@@ -40,4 +40,18 @@ public interface CoreBridge {
 
     /** R0.11: a window over all shared storage, after the owner approved it on the phone. */
     CoreSession newBroadSession(String configJson, CoreListener listener) throws Exception;
+
+    // ---- R0.12 integrated synchronisation (builds with All files access) ----
+
+    /** One synchronisation window with the built-in engine (config: mobile.syncConfig). */
+    CoreSession newSyncSession(String configJson, CoreListener listener) throws Exception;
+
+    /** The engine's device ID, creating its keys on first use. Background thread only. */
+    String syncIdentity(String binary, String home, String tmp) throws Exception;
+
+    /** The sealed offer body for the computer: device ID and folder ids and labels, never paths. */
+    String syncOfferJson(String device, String foldersJson) throws Exception;
+
+    /** Removes the engine's .stignore from these folders (only one Companion wrote). */
+    long syncCleanFolders(String foldersJson);
 }

@@ -1,0 +1,6 @@
+# R0.12: Syncthing v2.2.0 built for Companion by scripts/build-syncthing.sh
+# from syncthing-source-v2.2.0.tar.gz (sha256 52c5d17c…5540). Paths are
+# relative to companion/build/syncthing-native/. Reproducible with Go 1.26.12
+# and NDK 27.2.12479018 (two clean builds were byte-identical).
+269df83f0af1d50bda754ae81e39d690091eff3ddb501f5fdea9c2fe4e102198  arm64-v8a/libsyncthingnative.so
+e88ba58d0145e3d22a82ba7a17a15e685f5c48710dc6a32f698ecf4d879b8bf2  x86_64/libsyncthingnative.so

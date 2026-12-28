@@ -26,8 +26,8 @@ android {
         applicationId "com.androidrescue.remote.companion"
         minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
         targetSdk 36
-        versionCode 11
-        versionName "0.11.0-proto"
+        versionCode 12
+        versionName "0.12.0-proto"
         // gomobile AAR ships arm64-v8a and x86_64 only.
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -83,6 +83,14 @@ android {
     }
 
     sourceSets {
+        // R0.12 (D-90): the built-in Syncthing engine, built from pinned
+        // upstream source by scripts/build-syncthing.sh, is packaged only
+        // in the variant that may hold All files access (the engine reads
+        // the owner's chosen folders by path). verifySyncthingEngine
+        // checks it against scripts/syncthing-engine.sha256 first.
+        debug {
+            jniLibs.srcDirs += [layout.buildDirectory.dir("syncthing-native").get().asFile]
+        }
         restricted {
             manifest.srcFile "src/restricted/AndroidManifest.xml"
             res.srcDirs = ["src/debug/res"]
@@ -101,7 +109,22 @@ android {
     packaging {
         jniLibs {
             // gomobile .so files are already stripped (-ldflags=-s -w).
-            keepDebugSymbols += ["**/libgojni.so"]
+            // R0.12: the engine is an executable shipped as unmodified
+            // upstream output; never strip or alter it.
+            keepDebugSymbols += ["**/libgojni.so", "**/libsyncthingnative.so"]
+            // R0.12: the debug variant extracts native code at install
+            // (useLegacyPackaging, set per variant below).
+        }
+    }
+
+    // R0.12: one APK per ABI for physical evaluation (arm64-v8a) plus a
+    // universal APK. Same package, key and version code: install one.
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "x86_64"
+            universalApk true
         }
     }
 
@@ -258,8 +281,36 @@ abstract class ManifestPolicyCheck extends DefaultTask {
     }
 }
 
+// ---- R0.12 engine provenance ---------------------------------------------
+// The debug variant packages build/syncthing-native/<abi>/libsyncthingnative.so.
+// Fail unless each file is exactly the pinned build (see
+// scripts/build-syncthing.sh and scripts/syncthing-engine.sha256).
+def verifyEngine = tasks.register("verifySyncthingEngine") {
+    def sums = rootProject.file("scripts/syncthing-engine.sha256")
+    def dir = layout.buildDirectory.dir("syncthing-native").get().asFile
+    inputs.file(sums)
+    outputs.upToDateWhen { false }
+    doLast {
+        sums.readLines().findAll { it.trim() && !it.startsWith("#") }.each { line ->
+            def (sum, rel) = line.trim().split(/\s+/, 2)
+            def f = new File(dir, rel)
+            if (!f.isFile()) throw new GradleException("Syncthing engine missing: ${f}. Run scripts/build-syncthing.sh (see docs).")
+            def md = java.security.MessageDigest.getInstance("SHA-256")
+            f.withInputStream { s -> byte[] b = new byte[1 << 16]; int n; while ((n = s.read(b)) > 0) md.update(b, 0, n) }
+            def got = md.digest().encodeHex().toString()
+            if (got != sum) throw new GradleException("Syncthing engine ${rel} is not the pinned build: ${got}")
+        }
+    }
+}
+tasks.matching { it.name ==~ /merge.*Debug.*JniLibFolders/ }.configureEach { dependsOn verifyEngine }
+
 androidComponents {
     onVariants(selector().all()) { variant ->
+        // R0.12: Android must extract native code at install so the engine
+        // exists as a file in nativeLibraryDir, the only place an app may
+        // execute its own program from (compressed in the APK). Variants
+        // without the engine keep R0.11's uncompressed, unextracted libs.
+        variant.packaging.jniLibs.useLegacyPackaging.set(variant.name == "debug")
         def cap = variant.name.substring(0, 1).toUpperCase() + variant.name.substring(1)
         def t = tasks.register("check${cap}ManifestPolicy", ManifestPolicyCheck) {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST.INSTANCE))

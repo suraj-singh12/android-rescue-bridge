@@ -255,7 +255,11 @@ func (c *Client) QR(ctx context.Context, text string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("X-API-Key", c.APIKey)
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +289,14 @@ type Options struct {
 	Offline bool
 	// Relays keeps relaying on with Offline (private relay tests).
 	Relays bool
+	// Env adds environment variables (R0.12 on Android: HOME and TMPDIR
+	// inside the app's private storage).
+	Env []string
+	// Socket serves the engine's control interface on a Unix socket inside
+	// Home (owner-only) instead of a loopback port, so no other program
+	// or app can reach it (R0.12; falls back to loopback when the path is
+	// too long for a socket).
+	Socket bool
 	Logf   func(string, ...any)
 }
 
@@ -325,17 +337,32 @@ func startOnce(ctx context.Context, o Options) (*Proc, error) {
 	if err := prepare(ctx, o); err != nil {
 		return nil, err
 	}
-	port, err := freePort()
-	if err != nil {
-		return nil, err
-	}
 	k := make([]byte, 24)
 	_, _ = rand.Read(k)
 	key := hex.EncodeToString(k)
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	var base, gui string
+	var hc *http.Client
+	if sock := filepath.Join(o.Home, "gui.sock"); o.Socket && len(sock) < 100 {
+		_ = os.Remove(sock)
+		gui, base = "unix://"+sock, "http://syncthing"
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			}}}
+	} else {
+		port, err := freePort()
+		if err != nil {
+			return nil, err
+		}
+		base = fmt.Sprintf("http://127.0.0.1:%d", port)
+		gui = base
+	}
 	cmd := exec.CommandContext(ctx, o.Binary, "serve", "--home", o.Home, "--no-browser", "--no-restart", "--no-upgrade",
-		"--gui-address", base, "--gui-apikey", key, "--log-level", logLevel())
-	cmd.Env = append(os.Environ(), "STNODEFAULTFOLDER=1", "STNOUPGRADE=1")
+		"--gui-address", gui, "--gui-apikey", key, "--log-level", logLevel())
+	// STMONITORED: one process, no monitor parent. Stop then ends the
+	// engine itself, the pid is the engine's, and nothing restarts it
+	// behind this app's back (R0.12; the monitor's restarts are not used).
+	cmd.Env = append(append(os.Environ(), o.Env...), "STNODEFAULTFOLDER=1", "STNOUPGRADE=1", "STMONITORED=1")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if lf := os.Getenv("ARR_SYNCTHING_LOGDIR"); lf != "" {
 		if f, err := os.Create(filepath.Join(lf, filepath.Base(o.Home)+".log")); err == nil {
@@ -345,7 +372,7 @@ func startOnce(ctx context.Context, o Options) (*Proc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, errors.New("Syncthing could not start")
 	}
-	p := &Proc{Client: &Client{Base: base, APIKey: key}, cmd: cmd, done: make(chan struct{})}
+	p := &Proc{Client: &Client{Base: base, APIKey: key, HTTP: hc}, cmd: cmd, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(p.done) }()
 	deadline := time.Now().Add(45 * time.Second)
 	for {
@@ -386,8 +413,13 @@ func prepare(ctx context.Context, o Options) error {
 	if _, err := os.Stat(cfgPath); err == nil {
 		return nil
 	}
-	gen := exec.CommandContext(ctx, o.Binary, "generate", "--home", o.Home, "--no-port-probing")
-	gen.Env = append(os.Environ(), "STNODEFAULTFOLDER=1")
+	// A random interface password nobody knows: only the per-start API key
+	// (kept in memory) can use the control interface.
+	pw := make([]byte, 24)
+	_, _ = rand.Read(pw)
+	gen := exec.CommandContext(ctx, o.Binary, "generate", "--home", o.Home, "--no-port-probing", "--gui-user", "arr", "--gui-password", "-")
+	gen.Stdin = strings.NewReader(hex.EncodeToString(pw) + "\n")
+	gen.Env = append(append(os.Environ(), o.Env...), "STNODEFAULTFOLDER=1")
 	if out, err := gen.CombinedOutput(); err != nil {
 		_ = out
 		return errors.New("Syncthing could not create its settings")

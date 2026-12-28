@@ -42,18 +42,21 @@ const (
 	TFbError   = "fb_error"   // phone -> mac: one file cannot be sent
 	TFbPause   = "fb_pause"   // phone -> mac: budget or pacing reached
 	TWake      = "wake"       // phone -> mac: UnifiedPush endpoint for instant wake
+	// R0.12 integrated synchronisation setup (see types.go).
+	TSyncOffer = "sync_offer" // phone -> mac: its engine and the folders the owner chose
+	TSyncLink  = "sync_link"  // mac -> phone: the computer's engine (empty: stopped receiving)
 )
 
 var maxTTL = map[string]time.Duration{
-	TPresence: 7 * 24 * time.Hour,
-	TRequest:  7 * 24 * time.Hour,
-	TServing:  2 * time.Hour,
-	TSignal:   5 * time.Minute,
-	TEnded:    24 * time.Hour,
-	TDone:     7 * 24 * time.Hour,
-	TStopped:  7 * 24 * time.Hour,
-	TForget:   30 * 24 * time.Hour,
-	TRevoked:  30 * 24 * time.Hour,
+	TPresence:  7 * 24 * time.Hour,
+	TRequest:   7 * 24 * time.Hour,
+	TServing:   2 * time.Hour,
+	TSignal:    5 * time.Minute,
+	TEnded:     24 * time.Hour,
+	TDone:      7 * 24 * time.Hour,
+	TStopped:   7 * 24 * time.Hour,
+	TForget:    30 * 24 * time.Hour,
+	TRevoked:   30 * 24 * time.Hour,
 	TFbList:    time.Hour,
 	TFbListing: 3 * time.Hour,
 	TFbGet:     time.Hour,
@@ -61,6 +64,8 @@ var maxTTL = map[string]time.Duration{
 	TFbError:   3 * time.Hour,
 	TFbPause:   24 * time.Hour,
 	TWake:      30 * 24 * time.Hour,
+	TSyncOffer: 30 * 24 * time.Hour,
+	TSyncLink:  30 * 24 * time.Hour,
 }
 
 // MaxWire is below ntfy's default 4,096-byte message limit; larger bodies

@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.11 evaluation preview</p></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.12 evaluation preview</p></div></div>
   <span class="badge">Synthetic data only</span>
 </header>
 <main>
@@ -158,6 +158,18 @@
       <p class="saved-warn facts" hidden></p>
       <div class="row"><button class="soft from-saved">Recover from saved copies</button></div>
     </div>
+    <div class="sync" hidden>
+      <p class="small-gap"><b>Synchronised files</b></p>
+      <p class="facts sync-status" aria-live="polite"></p>
+      <progress class="sync-bar" max="1000" value="0" aria-label="Synchronised so far" hidden></progress>
+      <ul class="sync-folders"></ul>
+      <div class="row small"><button class="soft sync-now">Synchronise now</button></div>
+      <details class="sync-adv">
+        <summary>Advanced</summary>
+        <p class="hint sync-tech"></p>
+        <button class="link sync-unlink">Stop receiving from this phone</button>
+      </details>
+    </div>
     <details class="more">
       <summary>Keep a copy and settings</summary>
       <label class="check"><input type="checkbox" class="bk-on"> Keep a copy on this Mac automatically</label>
@@ -165,16 +177,6 @@
       <label>Limit <input type="number" class="bk-limit" min="0" max="4096" value="0"> GB (0 = no limit)</label></div>
       <p class="hint">The phone copies only when its owner allowed scheduled copies, and only on Wi‑Fi or while charging if they chose that. Existing copies are never replaced.</p>
       <p class="hint folder"></p>
-      <div class="sync">
-        <p class="small-gap"><b>Continuous copies with Syncthing (optional)</b></p>
-        <p class="hint sync-explain">Install the free Syncthing-Fork app on the phone, add this Mac there, and share folders as “Send only”. This Mac keeps every version it receives. It works on more networks than direct copies, but copies only while both are on.</p>
-        <p class="hint sync-mac"></p>
-        <img class="sync-qr" alt="QR code of this Mac's Syncthing ID" width="160" height="160" hidden>
-        <div class="row small sync-link-row"><input class="sync-id" size="44" placeholder="Phone's Syncthing device ID" autocomplete="off" spellcheck="false" aria-label="Phone's Syncthing device ID"><button class="soft sync-link">Link</button></div>
-        <p class="facts sync-status"></p>
-        <div class="sync-offers"></div>
-        <button class="link sync-unlink" hidden>Stop continuous copies</button>
-      </div>
       <button class="link forget">Forget this phone</button>
     </details>
   </article>

@@ -472,6 +472,7 @@ public class MainActivity extends Activity implements SessionModel.Observer {
                     if (model.isLive()) CompanionSessionService.stop(this);
                     ongoing.turnOff("computer removed", "removed");
                     new PersistentStore(this).clearAll();
+                    new com.androidrescue.remote.companion.session.SyncStore(this).clearAll();
                     boolean ok = store.remove();
                     folderNames.clear();
                     folderUris.clear();
