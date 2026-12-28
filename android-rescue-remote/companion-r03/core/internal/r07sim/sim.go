@@ -36,6 +36,9 @@ type Phone struct {
 	Owner func(job string) (scopes []string, d time.Duration, ok bool)
 	// Asked counts change requests shown to the simulated owner.
 	Asked int
+	// Shared (R0.11): approved windows serve these volumes as all shared
+	// storage instead of the folders; Owner then names volumes.
+	Shared []phone.SharedRoot
 
 	mu      sync.Mutex
 	enrol   personal.Enrolment
@@ -147,7 +150,16 @@ func (p *Phone) serve(ctx context.Context, box rendezvous.Mailbox, job string) s
 // serveChange serves one window; change is the owner's approval for file
 // management (nil: read-only recovery).
 func (p *Phone) serveChange(ctx context.Context, box rendezvous.Mailbox, job string, change *phone.Change) string {
-	src, err := phone.NewDirSource(p.Scopes)
+	var src interface {
+		phone.Source
+		phone.Writer
+	}
+	var err error
+	if change != nil && len(p.Shared) > 0 {
+		src, err = phone.NewSharedSource(p.Shared)
+	} else {
+		src, err = phone.NewDirSource(p.Scopes)
+	}
 	if err != nil {
 		return "error"
 	}

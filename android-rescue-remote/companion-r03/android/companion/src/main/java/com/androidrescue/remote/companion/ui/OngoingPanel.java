@@ -19,6 +19,7 @@ import com.androidrescue.remote.companion.BuildConfig;
 import com.androidrescue.remote.companion.R;
 import com.androidrescue.remote.companion.core.Core;
 import com.androidrescue.remote.companion.session.ManageStore;
+import com.androidrescue.remote.companion.session.StorageAccess;
 import com.androidrescue.remote.companion.session.PersistentController;
 import com.androidrescue.remote.companion.session.PersistentScheduler;
 import com.androidrescue.remote.companion.session.PersistentServer;
@@ -77,6 +78,21 @@ final class OngoingPanel {
             main.postDelayed(refresh, 300);
         });
         a.findViewById(R.id.ongoing_off).setOnClickListener(v -> confirmOff());
+        StorageAccess sa = new StorageAccess(a);
+        a.findViewById(R.id.storage_folders).setOnClickListener(v -> { sa.chooseFolders(); refresh.run(); });
+        a.findViewById(R.id.storage_all).setOnClickListener(v -> {
+            if (StorageAccess.ALL.equals(sa.mode()) && sa.granted()) return;
+            AlertDialog d = new AlertDialog.Builder(a).setTitle(R.string.storage_consent_title).setMessage(R.string.storage_consent_text)
+                    .setNegativeButton(android.R.string.cancel, (x, w) -> refresh.run())
+                    .setOnCancelListener(x -> refresh.run())
+                    .setPositiveButton(R.string.storage_consent_ok, (x, w) -> {
+                        sa.chooseAll();
+                        openStorageSettings(sa);
+                        refresh.run();
+                    }).show();
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        });
+        a.findViewById(R.id.storage_settings).setOnClickListener(v -> openStorageSettings(sa));
         a.findViewById(R.id.manage_add).setOnClickListener(v -> a.startActivityForResult(ManageActivity.pickIntent(), ManageActivity.PICK));
         a.findViewById(R.id.manage_remove).setOnClickListener(v -> new android.app.AlertDialog.Builder(a)
                 .setTitle(R.string.manage_remove_title).setMessage(R.string.manage_remove_detail)
@@ -228,12 +244,17 @@ final class OngoingPanel {
         show(R.id.backup_group, on);
         show(R.id.faster_group, on);
         show(R.id.manage_group, on);
+        renderStorage(on);
         label(R.id.ongoing_pause).setText(ps.paused() ? R.string.resume : R.string.pause_day);
         TextView status = label(R.id.ongoing_status), detail = label(R.id.ongoing_detail);
         if (!on) {
             status.setText(R.string.ongoing_off);
             detail.setText(r.mailbox() ? a.getString(R.string.ongoing_explain)
                     : a.getString(R.string.ongoing_explain) + "\n\n" + a.getString(R.string.ongoing_r06));
+        } else if (serving != null && serving.broad()) {
+            status.setText(a.getString(serving.changeUntil() > 0 ? R.string.ongoing_broad_change : R.string.ongoing_broad_view,
+                    DateUtils.formatDateTime(a, serving.viewUntil(), DateUtils.FORMAT_SHOW_TIME)));
+            detail.setText(a.getResources().getQuantityString(R.plurals.notif_changes, serving.changes(), serving.changes()));
         } else if (serving != null && serving.manage()) {
             status.setText(a.getString(R.string.ongoing_manage,
                     DateUtils.formatDateTime(a, serving.changeUntil(), DateUtils.FORMAT_SHOW_TIME)));
@@ -365,7 +386,14 @@ final class OngoingPanel {
             case "wake": return a.getString(R.string.h_wake, e.detail);
             case "fallback": return a.getString(R.string.h_fallback, e.detail);
             case "manage_request": return a.getString(R.string.h_manage_request);
+            case "storage_all": return a.getString(R.string.h_storage_all);
+            case "storage_folders": return a.getString(R.string.h_storage_folders);
+            case "storage_withdrawn": return a.getString(R.string.h_storage_withdrawn);
             case "manage_approved": {
+                if (e.detail.startsWith("all,")) {
+                    String[] q = e.detail.split(",");
+                    return a.getString("change".equals(q[1]) ? R.string.h_broad_change : R.string.h_broad_view, q.length > 2 ? q[2] : "?");
+                }
                 String[] p = e.detail.split(",", 2);
                 return a.getString(R.string.h_manage_approved, p.length > 1 ? p[1] : "?");
             }
@@ -415,6 +443,31 @@ final class OngoingPanel {
 
     private String ago(long t) {
         return DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString();
+    }
+
+    private void openStorageSettings(StorageAccess sa) {
+        try {
+            a.startActivity(sa.settingsIntent());
+        } catch (android.content.ActivityNotFoundException e) {
+            a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName())));
+        }
+    }
+
+    /** R0.11: the owner's storage choice and whether Android still grants it. */
+    private void renderStorage(boolean on) {
+        show(R.id.storage_group, on && StorageAccess.supported());
+        if (!on || !StorageAccess.supported()) return;
+        StorageAccess sa = new StorageAccess(a);
+        sa.checkWithdrawn();
+        boolean withdrawn = sa.withdrawn();
+        boolean all = StorageAccess.ALL.equals(sa.mode());
+        ((android.widget.RadioButton) a.findViewById(all ? R.id.storage_all : R.id.storage_folders)).setChecked(true);
+        TextView status = label(R.id.storage_status);
+        if (!all) status.setText(R.string.storage_status_folders);
+        else if (sa.available()) status.setText(R.string.storage_status_all);
+        else status.setText(withdrawn ? R.string.storage_status_withdrawn : R.string.storage_status_needs);
+        show(R.id.storage_settings, all && !sa.granted());
+        label(R.id.storage_access_detail).setText(sa.available() ? R.string.storage_access_detail_all : R.string.storage_access_detail);
     }
 
     private String when(long t) {

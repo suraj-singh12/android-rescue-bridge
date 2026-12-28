@@ -127,6 +127,10 @@ func writeErr(err error) *proto.Error {
 	switch {
 	case errors.Is(err, ErrExists):
 		return &proto.Error{Code: proto.ErrExists}
+	case errors.Is(err, ErrCrossScope):
+		return &proto.Error{Code: proto.ErrUnsupported, Message: ErrCrossScope.Error()}
+	case errors.Is(err, ErrProtectedPath):
+		return &proto.Error{Code: proto.ErrProtected, Message: "protected by Android"}
 	case errors.Is(err, ErrScope):
 		return &proto.Error{Code: proto.ErrScope, Message: "path escapes scope"}
 	case errors.Is(err, fs.ErrNotExist):
@@ -189,6 +193,8 @@ func (a *Agent) handleWrite(pc *proto.Conn, req proto.Request) error {
 		return reply(proto.OpResult{Name: req.Name}, "rename")
 	case "copy", "move":
 		return a.copyMove(pc, req, scope, rel, reply)
+	case "restore":
+		return a.restore(pc, scope, rel, reply)
 	case "trash":
 		if rel == "." || inTrash(rel) {
 			return pc.WriteJSON(proto.TErr, &proto.Error{Code: proto.ErrProtected})
@@ -225,7 +231,75 @@ func (a *Agent) toTrash(scope, rel string) (string, error) {
 	if err := w.Move(scope, rel, scope, dir, path.Base(rel)); err != nil {
 		return "", err
 	}
+	// R0.11: remember where the item came from so it can be put back.
+	if f, err := w.Create(scope, dir, OriginName); err == nil {
+		b, _ := json.Marshal(trashOrigin{From: path.Dir(rel), Name: path.Base(rel)})
+		_, werr := f.Write(b)
+		if cerr := f.Close(); werr != nil || cerr != nil {
+			_ = w.Remove(scope, path.Join(dir, OriginName))
+		}
+	}
 	return dir + "/" + path.Base(rel), nil
+}
+
+// OriginName records, inside each dated trash folder, where its item was.
+const OriginName = ".arr-origin.json"
+
+type trashOrigin struct {
+	From string `json:"from"` // folder inside the scope ("." = root)
+	Name string `json:"name"`
+}
+
+// restore puts a trashed item back where it was (R0.11). Missing folders
+// on the way are created again; a taken name gets a free one.
+func (a *Agent) restore(pc *proto.Conn, scope, rel string, reply func(proto.OpResult, string) error) error {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 || !strings.EqualFold(parts[0], TrashName) {
+		return pc.WriteJSON(proto.TErr, &proto.Error{Code: proto.ErrBadName, Message: "choose an item in the trash"})
+	}
+	stamp := path.Join(parts[0], parts[1])
+	f, _, err := a.src.Open(scope, path.Join(stamp, OriginName))
+	if err != nil {
+		return pc.WriteJSON(proto.TErr, &proto.Error{Code: proto.ErrNotFound, Message: "where this item came from is not known; move it yourself"})
+	}
+	var o trashOrigin
+	derr := json.NewDecoder(io.LimitReader(f, 4096)).Decode(&o)
+	f.Close()
+	from := path.Clean(o.From)
+	if derr != nil || !SafeName(o.Name) || path.IsAbs(from) || from == ".." || strings.HasPrefix(from, "../") || inTrash(from) {
+		return pc.WriteJSON(proto.TErr, &proto.Error{Code: proto.ErrBadName, Message: "the trash record is damaged"})
+	}
+	if _, err := a.src.Stat(scope, path.Join(stamp, o.Name)); err != nil {
+		return pc.WriteJSON(proto.TErr, mapFSErr(err))
+	}
+	w := a.cfg.Change.Writer
+	cur := "."
+	if from != "." {
+		for _, seg := range strings.Split(from, "/") {
+			if !SafeName(seg) {
+				return pc.WriteJSON(proto.TErr, badName())
+			}
+			next := path.Join(cur, seg)
+			if st, err := a.src.Stat(scope, next); err != nil {
+				if err := w.Mkdir(scope, cur, seg); err != nil && !errors.Is(err, ErrExists) {
+					return pc.WriteJSON(proto.TErr, writeErr(err))
+				}
+			} else if !st.Dir {
+				return pc.WriteJSON(proto.TErr, &proto.Error{Code: proto.ErrExists, Message: "a file now has the name of its folder"})
+			}
+			cur = next
+		}
+	}
+	src, _ := a.src.Stat(scope, path.Join(stamp, o.Name))
+	name, err := a.freeNameAs(scope, from, o.Name, src.Dir)
+	if err != nil {
+		return pc.WriteJSON(proto.TErr, writeErr(err))
+	}
+	if err := w.Move(scope, path.Join(stamp, o.Name), scope, from, name); err != nil {
+		return pc.WriteJSON(proto.TErr, writeErr(err))
+	}
+	_ = w.Remove(scope, path.Join(stamp, OriginName))
+	return reply(proto.OpResult{Name: name, Trashed: path.Join(from, name)}, "restore")
 }
 
 func (a *Agent) copyMove(pc *proto.Conn, req proto.Request, scope, rel string, reply func(proto.OpResult, string) error) error {
@@ -265,6 +339,30 @@ func (a *Agent) copyMove(pc *proto.Conn, req proto.Request, scope, rel string, r
 		want = req.Name
 	}
 	srcSt, _ := a.src.Stat(scope, rel)
+	trashed := ""
+	// A copy needs room like an upload does (R0.11: folder copies). Checked
+	// before anything is replaced, so a full phone never loses the old file.
+	if req.Op == "copy" {
+		if src, err := a.src.Stat(scope, rel); err == nil {
+			if free, _ := a.cfg.Change.Writer.Free(dstScope); free >= 0 && free < src.Size+UploadMargin {
+				return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrNoSpace, Message: "not enough free space on the phone"})
+			}
+		}
+	}
+	if dstScope == scope && path.Join(dstDir, want) == rel {
+		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrExists, Message: "source and destination are the same"})
+	}
+	replace := false
+	if old, err := a.src.Stat(dstScope, path.Join(dstDir, want)); err == nil && req.Replace {
+		// R0.11 explicit replace; folders are never replaced.
+		if old.Dir || srcSt.Dir {
+			return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrExists, Message: "a folder has that name"})
+		}
+		replace = true
+	}
+	// The new file always lands under a free name first. Only then does the
+	// old one go to the trash and the new one take its name, so a failure at
+	// any step leaves both files, never neither.
 	name, err := a.freeNameAs(dstScope, dstDir, want, srcSt.Dir)
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, writeErr(err))
@@ -278,7 +376,17 @@ func (a *Agent) copyMove(pc *proto.Conn, req proto.Request, scope, rel string, r
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, writeErr(err))
 	}
-	return reply(proto.OpResult{Name: name}, req.Op)
+	if replace {
+		t, err := a.toTrash(dstScope, path.Join(dstDir, want))
+		if err != nil {
+			return reply(proto.OpResult{Name: name}, req.Op) // kept both
+		}
+		trashed = t
+		if err := w.Rename(dstScope, path.Join(dstDir, name), want); err == nil {
+			name = want
+		}
+	}
+	return reply(proto.OpResult{Name: name, Trashed: trashed}, req.Op)
 }
 
 // hashPart returns the SHA-256 state and size of an existing part file.
@@ -312,6 +420,13 @@ func (a *Agent) put(pc *proto.Conn, req proto.Request, scope, dir string) error 
 	if perr := a.folder(scope, dir); perr != nil {
 		return pc.WriteJSON(proto.TErr, perr)
 	}
+	// A resumed upload can arrive while the phone still handles the cut
+	// attempt of the same upload id; let that one finish first.
+	release, ok := a.lockUpload(req.UploadID, 20*time.Second)
+	if !ok {
+		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrBusy, Message: "the previous attempt is still ending; try again"})
+	}
+	defer release()
 	w := a.cfg.Change.Writer
 	part := path.Join(dir, ".arr-upload-"+req.UploadID+".part")
 	var offset int64
@@ -415,21 +530,31 @@ func (a *Agent) put(pc *proto.Conn, req proto.Request, scope, dir string) error 
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	name, trashed := req.Name, ""
+	// The verified part takes a free name first; only then does an old file
+	// go to the trash (replace) and the new one take its name, so a failure
+	// at any step leaves both files visible, never neither.
+	name, trashed, replace := req.Name, "", false
 	if req.Replace {
 		if st, err := a.src.Stat(scope, path.Join(dir, name)); err == nil {
 			if st.Dir {
 				return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrExists, Message: "a folder has that name"})
 			}
-			if trashed, err = a.toTrash(scope, path.Join(dir, name)); err != nil {
-				return pc.WriteJSON(proto.TErr, writeErr(err))
-			}
+			replace = true
 		}
-	} else if name, err = a.freeName(scope, dir, req.Name); err != nil {
+	}
+	if name, err = a.freeName(scope, dir, req.Name); err != nil {
 		return pc.WriteJSON(proto.TErr, writeErr(err))
 	}
 	if err := w.Rename(scope, part, name); err != nil {
 		return pc.WriteJSON(proto.TErr, writeErr(err))
+	}
+	if replace {
+		if t, err := a.toTrash(scope, path.Join(dir, req.Name)); err == nil {
+			trashed = t
+			if err := w.Rename(scope, path.Join(dir, name), req.Name); err == nil {
+				name = req.Name
+			}
+		}
 	}
 	a.Stats.BytesReceived.Add(got - offset)
 	a.changed("put")
@@ -452,4 +577,36 @@ func (a *Agent) space(pc *proto.Conn) error {
 	}
 	b, _ := json.Marshal(out)
 	return pc.Write(proto.TResp, b)
+}
+
+// lockUpload serialises handlers of one upload id (R0.11 race fix).
+func (a *Agent) lockUpload(id string, wait time.Duration) (func(), bool) {
+	deadline := time.Now().Add(wait)
+	for {
+		a.upMu.Lock()
+		if a.uploads == nil {
+			a.uploads = map[string]chan struct{}{}
+		}
+		busy, held := a.uploads[id]
+		if !held {
+			ch := make(chan struct{})
+			a.uploads[id] = ch
+			a.upMu.Unlock()
+			return func() {
+				a.upMu.Lock()
+				delete(a.uploads, id)
+				a.upMu.Unlock()
+				close(ch)
+			}, true
+		}
+		a.upMu.Unlock()
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, false
+		}
+		select {
+		case <-busy:
+		case <-time.After(left):
+		}
+	}
 }

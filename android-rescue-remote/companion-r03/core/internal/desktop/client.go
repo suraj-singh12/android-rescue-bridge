@@ -83,6 +83,10 @@ type Client struct {
 	// R0.10: scopes the owner opened for changes, and until when (unix s).
 	Write      []string
 	WriteUntil int64
+	// R0.11: optional phone features (proto.Cap*) and "shared" when the
+	// scopes are the phone's whole shared storage.
+	Caps    []string
+	Storage string
 
 	mu       sync.Mutex
 	paths    []PathInfo
@@ -239,7 +243,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return errors.New("invalid approval response")
 	}
 	c.Scopes = ok.Scopes
-	c.Write, c.WriteUntil = ok.Write, ok.WriteUntil
+	c.Write, c.WriteUntil, c.Caps, c.Storage = ok.Write, ok.WriteUntil, ok.Caps, ok.Storage
 	c.stopPin = make(chan struct{})
 	go c.pinger(pc, c.stopPin)
 	c.mu.Lock()
@@ -357,8 +361,15 @@ func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
 
 // List lists a directory inside an approved scope.
 func (c *Client) List(ctx context.Context, scope, p string) (proto.ListResp, error) {
+	return c.listAt(ctx, scope, p, 0)
+}
+
+func (c *Client) listAt(ctx context.Context, scope, p string, offset int64) (proto.ListResp, error) {
 	var resp proto.ListResp
-	if err := c.pc.WriteJSON(proto.TReq, proto.Request{Op: "list", Scope: scope, Path: p}); err != nil {
+	if c.pc == nil {
+		return resp, errors.New("not connected")
+	}
+	if err := c.pc.WriteJSON(proto.TReq, proto.Request{Op: "list", Scope: scope, Path: p, Offset: offset}); err != nil {
 		return resp, err
 	}
 	f, err := c.next(ctx, c.cfg.IdleTimeout)

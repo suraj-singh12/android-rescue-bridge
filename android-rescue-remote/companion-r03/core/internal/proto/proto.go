@@ -58,14 +58,27 @@ type HelloOK struct {
 	// until when (unix seconds). Empty: read-only recovery.
 	Write      []string `json:"write,omitempty"`
 	WriteUntil int64    `json:"write_until,omitempty"`
+	// R0.11: optional features this phone supports. Older phones send
+	// none; computers must not use a feature that is not listed.
+	Caps []string `json:"caps,omitempty"`
+	// R0.11: "shared" when the scopes are the phone's whole shared
+	// storage (the owner approved broad access for this window).
+	Storage string `json:"storage,omitempty"`
 }
+
+// R0.11 capabilities.
+const (
+	CapListOffset  = "list_offset"  // list honours Request.Offset over a name-sorted listing
+	CapReplaceCopy = "replace_copy" // copy and move honour Request.Replace (old file to the trash)
+	CapRestore     = "restore"      // op "restore" puts a trashed item back where it was
+)
 
 // Request is one operation.
 type Request struct {
 	Op     string `json:"op"` // list | get | space | put | mkdir | rename | copy | move | trash
 	Scope  string `json:"scope,omitempty"`
 	Path   string `json:"path,omitempty"`
-	Offset int64  `json:"offset,omitempty"`
+	Offset int64  `json:"offset,omitempty"` // get: byte offset; list (CapListOffset): first entry
 	// For resume: the source identity seen on the first attempt.
 	ExpectSize  int64 `json:"expect_size,omitempty"`
 	ExpectMtime int64 `json:"expect_mtime,omitempty"`
@@ -86,7 +99,7 @@ type Request struct {
 }
 
 // Write operations (R0.10).
-var WriteOps = map[string]bool{"put": true, "mkdir": true, "rename": true, "copy": true, "move": true, "trash": true}
+var WriteOps = map[string]bool{"put": true, "mkdir": true, "rename": true, "copy": true, "move": true, "trash": true, "restore": true}
 
 // PutStart answers a put: the byte offset the phone already holds for
 // this upload id (resume) and the name it will be saved under.

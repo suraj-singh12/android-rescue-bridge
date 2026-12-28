@@ -177,3 +177,39 @@ func (c *Client) Upload(ctx context.Context, src, scope, dir, name, uploadID str
 // SetOnProgress sets the download progress hook. Call it before starting
 // downloads or opening lanes (lanes copy the configuration).
 func (c *Client) SetOnProgress(f func(scope, rel string, have int64)) { c.cfg.OnProgress = f }
+
+// Has reports whether the phone advertised capability name.
+func (c *Client) Has(name string) bool {
+	for _, x := range c.Caps {
+		if x == name {
+			return true
+		}
+	}
+	return false
+}
+
+// MaxListPages bounds ListAll (each page holds up to 10,000 entries).
+const MaxListPages = 50
+
+// ListAll returns every entry of a folder, paging through big folders when
+// the phone supports it. complete is false when entries are missing (an
+// older phone cut the listing, or the folder is beyond MaxListPages), so
+// callers never treat a partial listing as the whole folder.
+func (c *Client) ListAll(ctx context.Context, scope, p string) (ents []proto.Entry, complete bool, err error) {
+	var off int64
+	for page := 0; page < MaxListPages; page++ {
+		ls, err := c.listAt(ctx, scope, p, off)
+		if err != nil {
+			return ents, false, err
+		}
+		ents = append(ents, ls.Entries...)
+		if !ls.Truncated {
+			return ents, true, nil
+		}
+		if !c.Has(proto.CapListOffset) || len(ls.Entries) == 0 {
+			return ents, false, nil
+		}
+		off += int64(len(ls.Entries))
+	}
+	return ents, false, nil
+}

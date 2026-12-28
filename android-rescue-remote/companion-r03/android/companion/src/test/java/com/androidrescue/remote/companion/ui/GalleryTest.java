@@ -215,6 +215,41 @@ public class GalleryTest {
         capture(a, "42-manage-serving", R.id.ongoing_stop, R.id.ongoing);
         server.stop("stopped");
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        // R0.11 storage choice: selected folders, all shared storage before
+        // and after Android's grant, the approval offering it, a broad window.
+        var SA = com.androidrescue.remote.companion.session.StorageAccess.class;
+        com.androidrescue.remote.companion.session.StorageAccess.rootsForTesting = List.of(
+                new com.androidrescue.remote.companion.session.StorageAccess.Root("Internal storage", "/storage/emulated/0"),
+                new com.androidrescue.remote.companion.session.StorageAccess.Root("SD card", "/storage/1A2B-3C4D"));
+        var sa = new com.androidrescue.remote.companion.session.StorageAccess(app);
+        sa.chooseFolders();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "43-storage-folders", R.id.storage_folders, R.id.storage_group);
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = false;
+        sa.chooseAll();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "44-storage-all-needs-setting", R.id.storage_settings, R.id.storage_group);
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = true;
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "45-storage-all-on", R.id.storage_all, R.id.storage_group);
+        store.setRequest(job + "b", System.currentTimeMillis() + 60_000);
+        var all = Robolectric.buildActivity(ManageActivity.class,
+                new android.content.Intent(app, ManageActivity.class).putExtra(ManageActivity.EXTRA_JOB, job + "b")).setup();
+        all.get().findViewById(R.id.manage_where_all).performClick();
+        capture(all.get(), "46-manage-request-all", R.id.manage_allow, R.id.manage_where_group);
+        all.destroy();
+        var broad = com.androidrescue.remote.companion.session.PersistentServer.createManage(app, job + "b",
+                System.currentTimeMillis() + 30 * 60_000L, "foreground", true, false, null);
+        broad.start(n -> {});
+        core.listener.onEvent("{\"type\":\"state\",\"state\":\"connected\",\"path\":\"p2p\"}");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        a.findViewById(R.id.devices).performClick();
+        capture(a, "47-broad-serving", R.id.ongoing_stop, R.id.ongoing);
+        broad.stop("stopped");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        sa.chooseFolders();
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = null;
+        com.androidrescue.remote.companion.session.StorageAccess.rootsForTesting = null;
         store.clear();
         store.clearRequest();
         a.findViewById(R.id.devices).performClick();

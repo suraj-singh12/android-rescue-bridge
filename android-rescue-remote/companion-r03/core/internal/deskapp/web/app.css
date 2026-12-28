@@ -109,4 +109,11 @@ dialog h3 { margin-bottom: 8px; }
 dialog input:not([type=checkbox]) { width: 100%; margin: 6px 0; }
 dialog label.check { margin-top: 8px; font-size: 14px; align-items: flex-start; }
 @media (max-width: 560px) { .space-row { grid-template-columns: 1fr auto; } .space-row progress, .space-row .facts { grid-column: 1 / -1; } main { padding: 16px; } }
+/* R0.11 folders */
+#ask-choices fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 0; padding: 6px 12px 8px; }
+#ask-choices legend { font-size: 14px; font-weight: 600; padding: 0 4px; }
+#ask-choices label.check { display: flex; margin: 6px 0; }
+.tree.files.drop { outline: 3px dashed var(--green); outline-offset: -3px; }
+.transfer.group { background: var(--paper); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; border-top: 0; }
+#live-groups:empty { display: none; }
 [hidden] { display: none !important; }

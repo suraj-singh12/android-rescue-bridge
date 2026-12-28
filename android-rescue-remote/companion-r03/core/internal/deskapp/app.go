@@ -400,8 +400,13 @@ func (a *App) handler(host string) http.Handler {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
-			if !(strings.HasPrefix(r.URL.Path, "/api/live/") && strings.HasSuffix(r.URL.Path, "/upload")) {
-				r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // uploads set their own limit
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/api/live/") && strings.HasSuffix(r.URL.Path, "/upload"):
+				// uploads set their own limit
+			case strings.HasPrefix(r.URL.Path, "/api/live/") && strings.HasSuffix(r.URL.Path, "/upload-plan"):
+				r.Body = http.MaxBytesReader(w, r.Body, 64<<20) // a folder plan lists up to 200,000 files
+			default:
+				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			}
 		}
 		mux.ServeHTTP(w, r)

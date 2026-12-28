@@ -46,8 +46,12 @@ async function liveTick() {
   $("#live-h").textContent = `Files on ${dev ? dev.name : "the phone"}`;
   const writable = v.write.length > 0;
   const perm = $("#live-perm");
+  const where = v.storage === "shared" ? "All shared storage · " : "";
   if (writable) {
-    perm.textContent = `Changes allowed until ${timeOnly(v.write_until)}`;
+    perm.textContent = `${where}Changes allowed until ${timeOnly(v.write_until)}`;
+    perm.className = "pill write";
+  } else if (where && v.phase === "live") {
+    perm.textContent = `${where}view only`;
     perm.className = "pill write";
   } else {
     perm.textContent = v.manage && v.phase !== "live" ? "Waiting for approval" : "Read only";
@@ -129,7 +133,7 @@ function crumbs() {
   for (const part of live.path.split("/").filter(Boolean)) {
     acc = acc ? `${acc}/${part}` : part;
     const sep = document.createElement("span"); sep.textContent = "›"; sep.className = "sep"; nav.append(sep);
-    add(part, live.scope, acc);
+    add(part === TRASH ? "Trash" : part, live.scope, acc);
   }
 }
 
@@ -230,13 +234,18 @@ function renderToolbar() {
   const files = sel.filter((s) => !s.dir);
   const w = live.view && live.view.write.includes(live.scope);
   const inScope = !!live.scope && !live.hits;
-  $("#live-dl").disabled = !connected || files.length === 0;
-  $("#live-dl").textContent = files.length ? `Download ${files.length} file${files.length > 1 ? "s" : ""}` : "Download selected";
+  const dirs = sel.length - files.length;
+  $("#live-dl").disabled = !connected || sel.length === 0;
+  $("#live-dl").textContent = !sel.length ? "Download selected" : dirs ? `Download ${sel.length} item${sel.length > 1 ? "s" : ""} with folders` : `Download ${files.length} file${files.length > 1 ? "s" : ""}`;
   $("#live-search").disabled = !connected || !$("#live-q").value.trim();
-  $("#live-up").disabled = $("#live-mkdir").disabled = !connected || !inScope || !w;
-  $("#live-rename").disabled = !connected || sel.length !== 1 || !live.view.write.includes(sel[0].scope);
-  $("#live-copy").disabled = !connected || files.length === 0 || files.length !== sel.length;
-  $("#live-cut").disabled = $("#live-trash").disabled = !connected || sel.length === 0 || sel.some((s) => !live.view.write.includes(s.scope));
+  const trash = inTrash();
+  $("#live-up").disabled = $("#live-up-dir").disabled = $("#live-mkdir").disabled = !connected || !inScope || !w || trash;
+  $("#live-rename").disabled = !connected || sel.length !== 1 || !live.view.write.includes(sel[0].scope) || trash;
+  $("#live-copy").disabled = !connected || sel.length === 0 || trash;
+  $("#live-cut").disabled = $("#live-trash").disabled = !connected || sel.length === 0 || sel.some((s) => !live.view.write.includes(s.scope)) || trash;
+  $("#live-restore").hidden = !trash || !(live.view.caps || []).includes("restore");
+  $("#live-restore").disabled = !connected || sel.length === 0 || !w;
+  $("#live-drop").hidden = !inScope || !w || trash;
   const p = $("#live-paste");
   p.hidden = !live.clip;
   if (live.clip) {
@@ -245,7 +254,38 @@ function renderToolbar() {
   }
 }
 
-function ask({ title, text, value, check, ok }) {
+const TRASH = ".Android Rescue trash";
+const inTrash = () => live && (live.path === TRASH || live.path.startsWith(TRASH + "/"));
+const FILE_CHOICE = { name: "conflict", legend: "If a file with the same name is already there", value: "keep", options: [
+  { value: "keep", label: "Keep both (the new one gets a number)" }, { value: "skip", label: "Skip it" },
+  { value: "replace", label: "Replace it (the old file goes to the phone's trash)" }] };
+const FOLDER_CHOICE = { name: "folder", legend: "If a folder with the same name is already there", value: "rename", options: [
+  { value: "rename", label: "Keep both folders" }, { value: "merge", label: "Merge into it" }] };
+
+function renderChoices(choices) {
+  const box = $("#ask-choices");
+  box.replaceChildren();
+  for (const c of choices || []) {
+    const fs = document.createElement("fieldset");
+    const lg = document.createElement("legend");
+    lg.textContent = c.legend;
+    fs.append(lg);
+    for (const o of c.options) {
+      const l = document.createElement("label");
+      l.className = "check";
+      const r = document.createElement("input");
+      r.type = "radio"; r.name = "ask-" + c.name; r.value = o.value; r.checked = o.value === c.value;
+      const t = document.createElement("span");
+      t.textContent = o.label;
+      l.append(r, t);
+      fs.append(l);
+    }
+    box.append(fs);
+  }
+}
+
+function ask({ title, text, value, check, ok, choices }) {
+  renderChoices(choices);
   return new Promise((resolve) => {
     const d = $("#ask");
     $("#ask-title").textContent = title;
@@ -258,7 +298,12 @@ function ask({ title, text, value, check, ok }) {
     $("#ask-check-text").textContent = check || "";
     $("#ask-ok").textContent = ok || "OK";
     $("#ask-ok").className = /trash/i.test(ok || "") ? "danger" : "primary";
-    d.onclose = () => resolve(d.returnValue === "ok" ? { value: inp.value.trim(), check: $("#ask-check").checked } : null);
+    d.onclose = () => {
+      if (d.returnValue !== "ok") { resolve(null); return; }
+      const out = { value: inp.value.trim(), check: $("#ask-check").checked };
+      for (const c of choices || []) { const r = d.querySelector(`input[name="ask-${c.name}"]:checked`); out[c.name] = r ? r.value : c.value; }
+      resolve(out);
+    };
     d.returnValue = "";
     d.showModal();
     if (!inp.hidden) { inp.focus(); inp.select(); }
@@ -296,10 +341,57 @@ async function preview(scope, p, name) {
   box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+const GROUP_STATE = { planning: "Reading folders", queued: "Waiting", running: "In progress", paused: "Paused", done: "Done",
+  incomplete: "Incomplete", cancelled: "Cancelled" };
+const GROUP_VERB = { download: "↓ To Mac", upload: "↑ To phone", copy: "Copy on the phone", move: "Move on the phone" };
+
+function renderGroups(v) {
+  const box = $("#live-groups");
+  box.replaceChildren();
+  for (const g of v.groups.slice().reverse()) {
+    const el = document.createElement("div");
+    el.className = `transfer group ${g.state === "done" ? "done" : g.state === "incomplete" ? "failed" : ""}`;
+    const head = document.createElement("div");
+    head.className = "transfer-head";
+    const n = document.createElement("span"); n.className = "name"; n.textContent = `${GROUP_VERB[g.kind]} · ${g.label}`;
+    const st = document.createElement("span"); st.className = "state"; st.textContent = GROUP_STATE[g.state] || g.state;
+    head.append(n, st);
+    el.append(head);
+    if (!g.finished) {
+      const bar = document.createElement("progress");
+      bar.max = Math.max(g.bytes, 1); bar.value = g.bytes_done;
+      bar.setAttribute("aria-label", `Overall progress of ${g.label}`);
+      el.append(bar);
+    }
+    const info = document.createElement("p");
+    info.className = "facts";
+    const parts = [`${g.done + g.skipped} of ${g.files} files`, `${size(g.bytes_done)} of ${size(g.bytes)}`];
+    if (g.dirs) parts.push(`${g.dirs} folder${g.dirs > 1 ? "s" : ""}`);
+    if (g.skipped) parts.push(`${g.skipped} skipped`);
+    if (g.failed) parts.push(`${g.failed} failed`);
+    if (g.cancelled) parts.push(`${g.cancelled} cancelled`);
+    if (g.state === "done" && g.kind !== "move") parts.push("every file verified");
+    if (g.error) parts.push(g.error);
+    info.textContent = parts.join(" · ");
+    el.append(info);
+    const acts = document.createElement("div");
+    acts.className = "row small tight";
+    const btn = (label, action, cls) => { const b = document.createElement("button"); b.className = cls || "link"; b.textContent = label;
+      b.onclick = () => api(`/api/live/${live.job}/groups/${g.id}/${action}`, {}).then(liveTick).catch((e) => alert(e.message)); acts.append(b); };
+    if (["queued", "running", "planning"].includes(g.state)) btn("Pause", "pause");
+    if (g.state === "paused") btn("Resume", "resume", "soft");
+    if (!g.finished) btn("Cancel", "cancel");
+    if (g.finished && (g.failed || g.cancelled || g.state === "incomplete")) btn("Retry", "retry", "soft");
+    if (acts.children.length) el.append(acts);
+    box.append(el);
+  }
+}
+
 function renderTransfers(v) {
+  renderGroups(v);
   const box = $("#live-transfers");
   box.replaceChildren();
-  if (!v.transfers.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "No transfers yet."; box.append(p); return; }
+  if (!v.transfers.length) { if (!v.groups.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "No transfers yet."; box.append(p); } return; }
   const counts = { done: 0, failed: 0, active: 0 };
   for (const t of v.transfers) counts[t.state === "done" ? "done" : t.state === "failed" ? "failed" : ["queued", "running"].includes(t.state) ? "active" : "x"]++;
   const sum = document.createElement("p");
@@ -413,7 +505,22 @@ $("#live-all").onchange = () => {
   for (const c of $("#live-list").querySelectorAll("input[type=checkbox]:not(:disabled)")) { c.checked = on; c.onchange(); }
 };
 $("#live-dl").onclick = async () => {
-  const items = selected().filter((s) => !s.dir).map((s) => ({ Scope: s.scope, Path: s.path, Size: s.size }));
+  const sel = selected();
+  if (sel.some((s) => s.dir)) {
+    const a = await ask({ title: `Download ${sel.length} item${sel.length > 1 ? "s" : ""} with their folders`,
+      text: "Folders keep their structure, including empty folders. Each file is checked with SHA-256. Files on this Mac are never replaced.",
+      ok: "Download", choices: [{ name: "conflict", legend: "If a file is already on this Mac", value: "keep",
+        options: [{ value: "keep", label: "Keep both (the new one gets a number)" }, { value: "skip", label: "Skip it" }] }] });
+    if (!a) return;
+    try {
+      await api(`/api/live/${live.job}/download-tree`, { items: sel.map((s) => ({ scope: s.scope, path: s.path, dir: s.dir, size: s.size })), conflict: a.conflict });
+      liveMsg("Reading the folders on the phone, then downloading. Progress is shown under Transfers.");
+      live.sel.clear(); $("#live-all").checked = false; drawLive();
+    } catch (e) { liveMsg(e.message, "error"); }
+    liveTick();
+    return;
+  }
+  const items = sel.filter((s) => !s.dir).map((s) => ({ Scope: s.scope, Path: s.path, Size: s.size }));
   try {
     await api(`/api/live/${live.job}/download`, { items });
     liveMsg(`${items.length} file${items.length > 1 ? "s" : ""} queued for download. Each is verified with SHA-256; existing files on this Mac are never replaced.`);
@@ -448,19 +555,25 @@ $("#live-copy").onclick = () => clip("copy");
 $("#live-cut").onclick = () => clip("move");
 $("#live-paste").onclick = async () => {
   const c = live.clip;
-  let done = 0, renamed = 0;
-  for (const it of c.items) {
-    try {
-      const r = await liveOp({ op: c.op, scope: it.scope, path: it.path, dst_scope: live.scope, dst_path: live.path, name: it.name });
-      done++;
-      if (r.name && r.name !== it.name) renamed++;
-    } catch (e) { liveMsg(`${it.name}: ${e.message}`, "error"); break; }
+  const here = new Set(live.entries.map((e) => e.name.toLowerCase()));
+  const clash = c.items.some((it) => here.has(it.name.toLowerCase())) || c.items.some((it) => it.dir);
+  let conflict = "keep", folder = "rename";
+  if (clash) {
+    const choices = [FILE_CHOICE];
+    if (c.items.some((it) => it.dir)) choices.push(FOLDER_CHOICE);
+    const a = await ask({ title: `${c.op === "copy" ? "Copy" : "Move"} ${c.items.length} item${c.items.length > 1 ? "s" : ""} here`,
+      text: c.items.some((it) => it.dir) ? "Folders keep their structure, including empty folders." : "", ok: c.op === "copy" ? "Copy" : "Move", choices });
+    if (!a) return;
+    conflict = a.conflict; folder = a.folder || "rename";
+    if (conflict === "replace" && !(await ask({ title: "Replace files with the same name?", text: "The files now there are moved to the phone's trash, not erased.", ok: "Replace" }))) return;
   }
-  if (done === c.items.length) {
-    liveMsg(`${c.op === "copy" ? "Copied" : "Moved"} ${done} item${done > 1 ? "s" : ""}${renamed ? `; ${renamed} got a new name because the name was taken` : ""}.`);
+  try {
+    await api(`/api/live/${live.job}/tree`, { op: c.op, items: c.items.map((it) => ({ scope: it.scope, path: it.path, dir: it.dir, size: it.size })),
+      dst_scope: live.scope, dst_path: live.path, conflict, folder });
+    liveMsg(`${c.op === "copy" ? "Copying" : "Moving"} on the phone. Progress is shown under Transfers.`);
     live.clip = null;
-  }
-  liveList();
+  } catch (e) { liveMsg(e.message, "error"); }
+  liveTick();
 };
 $("#live-trash").onclick = async () => {
   const sel = selected();
@@ -475,3 +588,85 @@ $("#live-trash").onclick = async () => {
   liveList();
 };
 $("#live-preview-close").onclick = () => { $("#live-preview").hidden = true; const i = $("#live-preview-img"); if (i.src.startsWith("blob:")) URL.revokeObjectURL(i.src); i.removeAttribute("src"); };
+
+$("#live-restore").onclick = async () => {
+  let done = 0;
+  for (const it of selected()) {
+    try { const r = await liveOp({ op: "restore", scope: it.scope, path: it.path }); done++; liveMsg(`Put back to ${r.trashed}.`); }
+    catch (e) { liveMsg(`${it.name}: ${e.message}`, "error"); break; }
+  }
+  if (done > 1) liveMsg(`Put back ${done} items where they were.`);
+  liveList();
+};
+
+// Folder upload: a plan with every folder (empty ones too), then each file.
+async function uploadTree(root, dirs, files) {
+  const exists = live.entries.some((e) => e.name.toLowerCase() === root.toLowerCase());
+  const choices = [FILE_CHOICE];
+  if (exists) choices.push(FOLDER_CHOICE);
+  const a = await ask({ title: `Upload the folder “${root}”`, text: `${files.length} file${files.length === 1 ? "" : "s"} in ${dirs.length + 1} folder${dirs.length ? "s" : ""}. Each file is checked with SHA-256 on the phone.`,
+    ok: "Upload", choices });
+  if (!a) return;
+  let plan;
+  try {
+    plan = await api(`/api/live/${live.job}/upload-plan`, { scope: live.scope, path: live.path, root, Dirs: dirs, conflict: a.conflict,
+      folder: a.folder || "rename", files: files.map((f) => ({ rel: f.rel, size: f.file.size })) });
+  } catch (e) { liveMsg(e.message, "error"); return; }
+  liveMsg(`Uploading “${plan.root}”. Keep this page open until every file has been handed to the Mac app.`);
+  let sent = 0;
+  for (const f of files) {
+    const id = plan.ids[f.rel];
+    try {
+      const r = await fetch(`/api/live/${live.job}/upload?${q({ tid: id, size: f.file.size })}`, { method: "POST", body: f.file });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Upload failed");
+      sent++;
+    } catch (e) { liveMsg(`${f.rel}: ${e.message}`, "error"); }
+    if (sent % 25 === 0) liveTick();
+  }
+  liveTick();
+}
+
+$("#live-up-dir").onclick = () => $("#live-dir").click();
+$("#live-dir").onchange = () => {
+  const list = [...$("#live-dir").files];
+  $("#live-dir").value = "";
+  if (!list.length) return;
+  const root = list[0].webkitRelativePath.split("/")[0];
+  const files = list.map((f) => ({ rel: f.webkitRelativePath.split("/").slice(1).join("/"), file: f })).filter((f) => f.rel);
+  const dirs = [...new Set(files.map((f) => f.rel.split("/").slice(0, -1).join("/")).filter(Boolean))];
+  uploadTree(root, dirs, files);
+};
+
+// Drag and drop keeps empty folders (the browser's folder picker cannot).
+function readEntry(entry, prefix, dirs, files) {
+  return new Promise((done) => {
+    if (entry.isFile) { entry.file((f) => { files.push({ rel: prefix + entry.name, file: f }); done(); }, () => done()); return; }
+    const rel = prefix + entry.name;
+    if (prefix !== null) dirs.push(rel);
+    const reader = entry.createReader();
+    const all = [];
+    const next = () => reader.readEntries(async (batch) => {
+      if (!batch.length) { for (const e of all) await readEntry(e, rel + "/", dirs, files); done(); return; }
+      all.push(...batch); next();
+    }, () => done());
+    next();
+  });
+}
+
+$("#live-list").addEventListener("dragover", (ev) => { if (!$("#live-drop").hidden) { ev.preventDefault(); $("#live-list").classList.add("drop"); } });
+$("#live-list").addEventListener("dragleave", () => $("#live-list").classList.remove("drop"));
+$("#live-list").addEventListener("drop", async (ev) => {
+  $("#live-list").classList.remove("drop");
+  if ($("#live-drop").hidden) return;
+  ev.preventDefault();
+  const entries = [...ev.dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const loose = [];
+  for (const en of entries) {
+    if (en.isFile) { await new Promise((ok) => en.file((f) => { loose.push(f); ok(); }, ok)); continue; }
+    const dirs = [], files = [];
+    await new Promise((ok) => { const r = en.createReader(); const all = [];
+      const next = () => r.readEntries(async (b) => { if (!b.length) { for (const e of all) await readEntry(e, "", dirs, files); ok(); return; } all.push(...b); next(); }, ok); next(); });
+    await uploadTree(en.name, dirs, files);
+  }
+  if (loose.length) uploadFiles(loose);
+});

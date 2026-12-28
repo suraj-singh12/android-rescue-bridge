@@ -31,6 +31,7 @@ import (
 	"io/fs"
 	"net"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,6 +127,8 @@ type Agent struct {
 
 	approvalMu sync.Mutex
 	writeMu    sync.Mutex // R0.10: one change at a time keeps names collision-free
+	upMu       sync.Mutex
+	uploads    map[string]chan struct{} // R0.11: one handler per upload id at a time
 	timer      *time.Timer
 	Stats      Stats
 }
@@ -385,8 +388,12 @@ func (a *Agent) ServeConn(ctx context.Context, raw net.Conn) error {
 		return err
 	}
 	ws, wu := a.writeScopes()
+	storage := ""
+	if _, ok := a.src.(*SharedSource); ok {
+		storage = "shared"
+	}
 	if err := pc.WriteJSON(proto.THelloOK, proto.HelloOK{Scopes: a.scopeNames(), ExpiresAt: a.inv.Expires.Unix(), Approved: true,
-		Write: ws, WriteUntil: wu}); err != nil {
+		Write: ws, WriteUntil: wu, Caps: []string{proto.CapListOffset, proto.CapReplaceCopy, proto.CapRestore}, Storage: storage}); err != nil {
 		return err
 	}
 	a.emit("connected", nil)
@@ -600,6 +607,9 @@ func (a *Agent) resolve(req proto.Request) (string, string, *proto.Error) {
 }
 
 func mapFSErr(err error) *proto.Error {
+	if errors.Is(err, ErrProtectedPath) {
+		return &proto.Error{Code: proto.ErrProtected, Message: "protected by Android"}
+	}
 	if errors.Is(err, ErrScope) || strings.Contains(err.Error(), "escapes") {
 		return &proto.Error{Code: proto.ErrScope, Message: "path escapes scope"}
 	}
@@ -621,11 +631,17 @@ func (a *Agent) list(pc *proto.Conn, req proto.Request) error {
 	// Unfinished uploads stay hidden until verified and named.
 	kept := ents[:0]
 	for _, e := range ents {
-		if !strings.HasPrefix(strings.ToLower(e.Name), ".arr-upload-") {
+		if !strings.HasPrefix(strings.ToLower(e.Name), ".arr-") {
 			kept = append(kept, e)
 		}
 	}
 	ents = kept
+	// R0.11: a stable order lets a computer page through big folders.
+	sort.Slice(ents, func(i, j int) bool { return ents[i].Name < ents[j].Name })
+	if req.Offset < 0 || req.Offset > int64(len(ents)) {
+		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrNotFound, Message: "offset beyond the listing"})
+	}
+	ents = ents[req.Offset:]
 	b, err := encodeList(ents, a.cfg.MaxListEntries, proto.MaxFrame)
 	if err != nil {
 		return pc.WriteJSON(proto.TErr, proto.Error{Code: proto.ErrInternal, Message: "listing too large"})

@@ -52,7 +52,8 @@ public final class PersistentServer {
     private Poster poster;
     private volatile long bytes;
     private volatile int changes;
-    private long changeUntil;
+    private long changeUntil, viewUntil;
+    private boolean broad;
     private volatile boolean connected, ended, viaMailbox;
     private long lastPost;
     private ConnectivityManager.NetworkCallback callback;
@@ -108,6 +109,18 @@ public final class PersistentServer {
      * never starts from a check-in by itself.
      */
     public static PersistentServer createManage(Context ctx, String job, long untilMs, String host, Runnable onEnd) {
+        return createManage(ctx, job, untilMs, host, false, true, onEnd);
+    }
+
+    /**
+     * R0.11: all = the owner chose "All shared storage" on the approval
+     * screen (offered only while StorageAccess.available()); changes =
+     * the owner also allowed changes there (otherwise view and download
+     * only). Folder windows keep the R0.10 behaviour.
+     */
+    public static PersistentServer createManage(Context ctx, String job, long untilMs, String host, boolean all, boolean changes,
+                                                Runnable onEnd) {
+        if (all) return createBroad(ctx, job, untilMs, host, changes, onEnd);
         PersistentStore ps = new PersistentStore(ctx);
         PersonalStore.Record r;
         PersistentStore.Consent c;
@@ -153,6 +166,64 @@ public final class PersistentServer {
         ps.log("manage_approved", names.size() + "," + Math.round((untilMs - now) / 60000.0));
         return s;
     }
+
+    private static PersistentServer createBroad(Context ctx, String job, long untilMs, String host, boolean changes, Runnable onEnd) {
+        PersistentStore ps = new PersistentStore(ctx);
+        PersonalStore.Record r;
+        PersistentStore.Consent c;
+        try {
+            if (!ps.enabled()) return null;
+            r = new PersonalStore(ctx).readAvailable();
+            c = ps.consent();
+        } catch (Exception e) {
+            ps.log("serve_refused", "record");
+            return null;
+        }
+        StorageAccess sa = new StorageAccess(ctx);
+        PersistentController.Conditions cond = PersistentController.conditions(ctx, r);
+        List<StorageAccess.Root> roots = sa.available() ? sa.roots() : new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (cond.blocked || roots.isEmpty() || untilMs <= now + 60_000 || untilMs > now + 61 * 60_000L) {
+            ps.log("serve_refused", cond.blocked ? String.join(",", cond.restrictions) : "all_files");
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        JSONArray rj = new JSONArray();
+        try {
+            for (StorageAccess.Root root : roots) {
+                names.add(root.name);
+                rj.put(new JSONObject().put("name", root.name).put("path", root.path));
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        PersistentServer s = new PersistentServer(ctx, job, "manage", host, names, false, false, onEnd);
+        s.changeUntil = changes ? untilMs : 0;
+        s.broad = true;
+        s.viewUntil = untilMs;
+        try {
+            JSONObject cfg = new JSONObject()
+                    .put("scopes", new JSONArray(names)).put("ttl_seconds", Math.max(60, (untilMs - now) / 1000))
+                    .put("personal_window", r.window).put("mailbox", new JSONArray(c.servers))
+                    .put("job", job).put("host", host).put("idle_serve_seconds", IDLE_SECONDS).put("p2p", true)
+                    .put("broad", new JSONObject().put("roots", rj).put("changes", changes).put("until_ms", untilMs));
+            synchronized (LOCK) {
+                if (current != null) return null;
+                s.session = Core.get().newBroadSession(cfg.toString(), s.listener());
+                current = s;
+            }
+        } catch (Exception e) {
+            ps.log("serve_refused", "core");
+            return null;
+        }
+        ps.log("manage_approved", "all," + (changes ? "change" : "view") + "," + Math.round((untilMs - now) / 60000.0));
+        return s;
+    }
+
+    /** R0.11: a window over all shared storage. */
+    public boolean broad() { return broad; }
+    /** R0.11: when a broad window's approval ends (view or change). */
+    public long viewUntil() { return viewUntil; }
 
     /** Storage behind each folder for the computer's display (read-only windows). */
     static JSONObject space(Context ctx, Map<String, Uri> trees) throws Exception {
@@ -245,6 +316,19 @@ public final class PersistentServer {
         until = session.expiresAtUnixMs();
         main.post(this::registerNetwork);
         post(true);
+        if (broad) main.postDelayed(this::watchPermission, 2000);
+    }
+
+    /** R0.11: turning off All files access in Android settings ends the window at once. */
+    private void watchPermission() {
+        if (ended) return;
+        StorageAccess sa = new StorageAccess(ctx);
+        if (!sa.granted()) {
+            sa.checkWithdrawn();
+            stop("permission");
+            return;
+        }
+        main.postDelayed(this::watchPermission, 2000);
     }
 
     public void stop(String reason) {

@@ -17,6 +17,7 @@ import com.androidrescue.remote.companion.session.PersistentServer;
 import com.androidrescue.remote.companion.session.PersistentService;
 import com.androidrescue.remote.companion.session.PersistentStore;
 import com.androidrescue.remote.companion.session.PersonalStore;
+import com.androidrescue.remote.companion.session.StorageAccess;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +46,8 @@ public class ManageActivity extends Activity {
         findViewById(R.id.manage_allow).setOnClickListener(v -> allow());
         findViewById(R.id.manage_decline).setOnClickListener(v -> decline());
         findViewById(R.id.manage_choose).setOnClickListener(v -> startActivityForResult(pickIntent(), PICK));
+        ((android.widget.RadioGroup) findViewById(R.id.manage_where)).setOnCheckedChangeListener((g, id) -> bind(getIntent()));
+        ((android.widget.CheckBox) findViewById(R.id.manage_changes)).setOnCheckedChangeListener((b, on) -> bind(getIntent()));
         bind(getIntent());
     }
 
@@ -71,14 +74,40 @@ public class ManageActivity extends Activity {
         String who = getString(R.string.manage_who_default);
         try { who = getString(R.string.manage_who, new PersonalStore(this).readAvailable().fingerprint); } catch (Exception ignored) { /* no pairing */ }
         ((TextView) findViewById(R.id.manage_who)).setText(who);
+        // R0.11: all shared storage is offered only after the owner chose it
+        // in My Devices and while Android grants All files access.
+        StorageAccess sa = new StorageAccess(this);
+        findViewById(R.id.manage_where_group).setVisibility(StorageAccess.supported() && StorageAccess.ALL.equals(sa.mode())
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        findViewById(R.id.manage_where_all).setEnabled(sa.available());
+        ((TextView) findViewById(R.id.manage_where_all)).setText(sa.available() ? R.string.manage_where_all : R.string.manage_where_all_off);
+        if (!sa.available()) ((android.widget.RadioButton) findViewById(R.id.manage_where_folders)).setChecked(true);
+        boolean all = all();
+        int allVis = all ? android.view.View.VISIBLE : android.view.View.GONE, folderVis = all ? android.view.View.GONE : android.view.View.VISIBLE;
+        findViewById(R.id.manage_changes).setVisibility(allVis);
+        findViewById(R.id.manage_all_summary).setVisibility(allVis);
+        findViewById(R.id.manage_folders_label).setVisibility(folderVis);
+        boolean changes = !all || ((android.widget.CheckBox) findViewById(R.id.manage_changes)).isChecked();
+        ((TextView) findViewById(R.id.manage_title)).setText(!all ? R.string.manage_title : changes ? R.string.manage_title_change_all : R.string.manage_title_view_all);
+        ((TextView) findViewById(R.id.manage_detail)).setText(!all ? R.string.manage_detail : changes ? R.string.manage_detail_change_all : R.string.manage_detail_view_all);
+        ((TextView) findViewById(R.id.manage_allow)).setText(changes ? R.string.manage_allow : R.string.manage_allow_view);
         List<String> names = new ArrayList<>();
-        for (ManageStore.Folder f : store.folders()) names.add(f.name);
+        if (all) {
+            for (StorageAccess.Root r : sa.roots()) names.add(r.name);
+        } else {
+            for (ManageStore.Folder f : store.folders()) names.add(f.name);
+        }
         boolean none = names.isEmpty();
         ((TextView) findViewById(R.id.manage_folders)).setText(String.join("\n", names));
         findViewById(R.id.manage_folders).setVisibility(none ? android.view.View.GONE : android.view.View.VISIBLE);
         findViewById(R.id.manage_none).setVisibility(none ? android.view.View.VISIBLE : android.view.View.GONE);
         findViewById(R.id.manage_allow).setVisibility(none ? android.view.View.GONE : android.view.View.VISIBLE);
         findViewById(R.id.manage_choose).setVisibility(none ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    boolean all() {
+        return ((android.widget.RadioGroup) findViewById(R.id.manage_where)).getCheckedRadioButtonId() == R.id.manage_where_all
+                && new StorageAccess(this).available();
     }
 
     int minutes() {
@@ -91,7 +120,8 @@ public class ManageActivity extends Activity {
         long until = System.currentTimeMillis() + minutes() * 60_000L;
         store.clearRequest();
         getSystemService(NotificationManager.class).cancel(Notifications.ID_MANAGE_REQUEST);
-        if (!PersistentService.startManage(this, job, until)) new PersistentStore(this).log("serve_refused", "foreground");
+        boolean all = all(), changes = !all || ((android.widget.CheckBox) findViewById(R.id.manage_changes)).isChecked();
+        if (!PersistentService.startManage(this, job, until, all, changes)) new PersistentStore(this).log("serve_refused", "foreground");
         finish();
     }
 

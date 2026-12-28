@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/deskapp"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/r07sim"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
@@ -34,6 +35,7 @@ func main() {
 	restic := flag.String("restic", "", "R0.9: restic program; enables saved copies in the simulated app")
 	stBin := flag.String("syncthing", "", "R0.9: Syncthing program for the optional continuous-copy panel")
 	deadFile := flag.String("dead-file", "", "R0.9: while this file exists the simulated phone is unreachable (dead phone)")
+	shared := flag.Bool("shared", false, "R0.11: approved windows show all shared storage of the simulated phone")
 	approveDelay := flag.Duration("approve-delay", 0, "R0.10: simulated owner's time to answer a file-management request")
 	approve := flag.String("approve", "", "R0.10: simulated owner answer to file-management requests: \"\" (allow 30 min), \"decline\", or a file whose existence means allow")
 	flag.Parse()
@@ -84,7 +86,20 @@ func main() {
 			}
 		}
 		logf("sim phone: owner allowed changes for %s (simulated tap)", job)
+		if *shared {
+			return []string{"Internal storage"}, 30 * time.Minute, true
+		}
 		return []string{"DCIM"}, 30 * time.Minute, true
+	}
+	if *shared {
+		vol := filepath.Join(*work, "phone")
+		for _, d := range []string{"Download", "Recordings", "Android/data/com.example.bank", "Android/obb/com.example.game", "Android/media"} {
+			_ = os.MkdirAll(filepath.Join(vol, d), 0o700)
+		}
+		_ = os.WriteFile(filepath.Join(vol, "Android/data/com.example.bank/private.db"), []byte("synthetic private app data"), 0o600)
+		_ = os.WriteFile(filepath.Join(vol, "Download/boarding-pass.pdf"), []byte("%PDF-1.4 synthetic"), 0o600)
+		_ = os.WriteFile(filepath.Join(vol, "Recordings/voice-note.m4a"), []byte("synthetic audio"), 0o600)
+		p.Shared = []phone.SharedRoot{{Name: "Internal storage", Path: vol}}
 	}
 	go p.Run(ctx)
 	if *deadFile != "" {

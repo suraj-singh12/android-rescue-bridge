@@ -26,8 +26,8 @@ android {
         applicationId "com.androidrescue.remote.companion"
         minSdk 31   // SSLEngines.exportKeyingMaterial (used by the core) is API 31
         targetSdk 36
-        versionCode 10
-        versionName "0.10.0-proto"
+        versionCode 11
+        versionName "0.11.0-proto"
         // gomobile AAR ships arm64-v8a and x86_64 only.
         ndk {
             abiFilters "arm64-v8a", "x86_64"
@@ -63,6 +63,29 @@ android {
             // ".r09" and the R0.9 key so it updates R0.9 in place (D-79).
             applicationIdSuffix ".r09"
             versionNameSuffix "-debug"
+            // R0.11 experimental file management may offer All files access
+            // (D-81); only this variant declares MANAGE_EXTERNAL_STORAGE.
+            buildConfigField "boolean", "ALL_FILES", "true"
+        }
+        // R0.11: the same debug app without All files access (selected
+        // folders only). Same package and key, so either one can be
+        // installed over the other; its manifest policy forbids storage
+        // permissions exactly as before.
+        restricted {
+            initWith debug
+            versionNameSuffix "-restricted"
+            buildConfigField "boolean", "ALL_FILES", "false"
+            matchingFallbacks = ["debug"]
+        }
+        release {
+            buildConfigField "boolean", "ALL_FILES", "false"
+        }
+    }
+
+    sourceSets {
+        restricted {
+            manifest.srcFile "src/restricted/AndroidManifest.xml"
+            res.srcDirs = ["src/debug/res"]
         }
     }
 
@@ -135,11 +158,12 @@ abstract class ManifestPolicyCheck extends DefaultTask {
         def perms = xml["uses-permission"].collect { attr(it, "name") } as Set
         // R0.7: debug builds may hold RECEIVE_BOOT_COMPLETED only because
         // JobInfo.setPersisted requires it. No receiver may use it.
-        def debug = getVariantName().get() == "debug"
+        // R0.11: "restricted" is the debug app without All files access.
+        def experimentalAllFiles = getVariantName().get() == "debug"
+        def debug = experimentalAllFiles || getVariantName().get() == "restricted"
         def forbidden = [
             "android.permission.READ_EXTERNAL_STORAGE",
             "android.permission.WRITE_EXTERNAL_STORAGE",
-            "android.permission.MANAGE_EXTERNAL_STORAGE",
             "android.permission.MANAGE_DOCUMENTS",
             "android.permission.READ_MEDIA_IMAGES",
             "android.permission.READ_MEDIA_VIDEO",
@@ -162,6 +186,9 @@ abstract class ManifestPolicyCheck extends DefaultTask {
         ]
         def errors = []
         if (!debug) forbidden << "android.permission.RECEIVE_BOOT_COMPLETED"
+        // R0.11 (D-81): only the experimental debug variant may hold All files
+        // access, and it must then also hold the approval screen that limits it.
+        if (!experimentalAllFiles) forbidden << "android.permission.MANAGE_EXTERNAL_STORAGE"
         forbidden.each { if (perms.contains(it)) errors << "forbidden permission: " + it }
         required.each { if (!perms.contains(it)) errors << "missing permission: " + it }
         def app = xml.application[0]
@@ -212,6 +239,8 @@ abstract class ManifestPolicyCheck extends DefaultTask {
                 if (act["intent-filter"]) errors << "ManageActivity must not have intent filters"
             }
         }
+        if (perms.contains("android.permission.MANAGE_EXTERNAL_STORAGE") && app.activity.find { attr(it, "name")?.endsWith("ManageActivity") } == null)
+            errors << "MANAGE_EXTERNAL_STORAGE without the owner's approval screen"
         if (debug && perms.contains("android.permission.RECEIVE_BOOT_COMPLETED") && app.service.find { attr(it, "name")?.endsWith("CheckInJobService") } == null)
             errors << "RECEIVE_BOOT_COMPLETED without the persisted check-in job"
         xml.depthFirst().findAll { it instanceof groovy.util.Node && it.name().toString() == "action" }.each { a ->

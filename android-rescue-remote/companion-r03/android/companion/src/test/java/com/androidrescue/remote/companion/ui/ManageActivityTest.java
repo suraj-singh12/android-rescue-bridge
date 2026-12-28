@@ -55,6 +55,8 @@ public class ManageActivityTest {
 
     @After
     public void tearDown() {
+        com.androidrescue.remote.companion.session.StorageAccess.rootsForTesting = null;
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = null;
         PersistentServer.stopCurrent("stopped");
         shadowOf(Looper.getMainLooper()).idle();
         Core.setForTesting(null);
@@ -122,5 +124,31 @@ public class ManageActivityTest {
         shadowOf(a).receiveResult(pick, android.app.Activity.RESULT_OK, new Intent().setData(u)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
         assertEquals(View.VISIBLE, a.findViewById(R.id.manage_allow).getVisibility());
+    }
+
+    @Test public void allSharedStorageIsOfferedOnlyWhenChosenAndGranted() {
+        com.androidrescue.remote.companion.session.StorageAccess sa = new com.androidrescue.remote.companion.session.StorageAccess(app);
+        com.androidrescue.remote.companion.session.StorageAccess.rootsForTesting = java.util.List.of(
+                new com.androidrescue.remote.companion.session.StorageAccess.Root("Internal storage", "/storage/emulated/0"));
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = true;
+        new ManageStore(app).setRequest(JOB, System.currentTimeMillis() + 60_000);
+        ManageActivity a = open(JOB);
+        assertEquals("folders mode: no choice shown", View.GONE, a.findViewById(R.id.manage_where_group).getVisibility());
+        sa.chooseAll();
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = false;
+        a = open(JOB);
+        assertEquals(View.VISIBLE, a.findViewById(R.id.manage_where_group).getVisibility());
+        assertTrue("not granted: offered disabled", !a.findViewById(R.id.manage_where_all).isEnabled());
+        com.androidrescue.remote.companion.session.StorageAccess.grantedForTesting = true;
+        a = open(JOB);
+        assertTrue(a.findViewById(R.id.manage_where_all).getFilterTouchesWhenObscured());
+        a.findViewById(R.id.manage_where_all).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.manage_changes).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.manage_allow).getVisibility());
+        a.findViewById(R.id.manage_changes).performClick(); // view and download only
+        a.findViewById(R.id.manage_allow).performClick();
+        Intent started = shadowOf(app).getNextStartedService();
+        assertTrue(started.getBooleanExtra("all_storage", false));
+        assertTrue(!started.getBooleanExtra("changes", true));
     }
 }

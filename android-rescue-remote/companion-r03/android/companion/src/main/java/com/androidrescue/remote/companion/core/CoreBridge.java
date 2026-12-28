@@ -37,4 +37,7 @@ public interface CoreBridge {
 
     /** Best-effort notice that the owner declined a change request. Background thread only. */
     String declineRequest(String enrolmentJson, String job);
+
+    /** R0.11: a window over all shared storage, after the owner approved it on the phone. */
+    CoreSession newBroadSession(String configJson, CoreListener listener) throws Exception;
 }

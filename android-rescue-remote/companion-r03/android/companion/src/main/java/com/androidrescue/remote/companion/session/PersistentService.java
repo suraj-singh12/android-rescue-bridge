@@ -23,7 +23,7 @@ public class PersistentService extends Service {
     static final String ACTION_SERVE = "com.androidrescue.remote.companion.PERSISTENT_SERVE";
     public static final String ACTION_STOP = "com.androidrescue.remote.companion.PERSISTENT_STOP";
     static final String EXTRA_JOB = "job", EXTRA_KIND = "kind", EXTRA_SCOPES = "scopes", EXTRA_FALLBACK = "fallback";
-    static final String EXTRA_UNTIL = "until";
+    static final String EXTRA_UNTIL = "until", EXTRA_ALL = "all_storage", EXTRA_CHANGES = "changes";
     /** R0.8: check at once after an instant-wake delivery (visible while it runs). */
     static final String ACTION_CHECK = "com.androidrescue.remote.companion.PERSISTENT_CHECK";
 
@@ -37,8 +37,14 @@ public class PersistentService extends Service {
 
     /** R0.10: the owner approved a file-management window on this phone (foreground start from the activity). */
     public static boolean startManage(Context ctx, String job, long untilMs) {
+        return startManage(ctx, job, untilMs, false, true);
+    }
+
+    /** R0.11: all = all shared storage; changes = changes allowed there too. */
+    public static boolean startManage(Context ctx, String job, long untilMs, boolean all, boolean changes) {
         Intent i = new Intent(ctx, PersistentService.class).setAction(ACTION_SERVE)
-                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, "manage").putExtra(EXTRA_UNTIL, untilMs);
+                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_KIND, "manage").putExtra(EXTRA_UNTIL, untilMs)
+                .putExtra(EXTRA_ALL, all).putExtra(EXTRA_CHANGES, changes);
         return startFg(ctx, i);
     }
 
@@ -111,7 +117,8 @@ public class PersistentService extends Service {
             stopSelf();
         };
         PersistentServer s = "manage".equals(intent.getStringExtra(EXTRA_KIND))
-                ? PersistentServer.createManage(this, intent.getStringExtra(EXTRA_JOB), intent.getLongExtra(EXTRA_UNTIL, 0), "foreground", onEnd)
+                ? PersistentServer.createManage(this, intent.getStringExtra(EXTRA_JOB), intent.getLongExtra(EXTRA_UNTIL, 0), "foreground",
+                        intent.getBooleanExtra(EXTRA_ALL, false), intent.getBooleanExtra(EXTRA_CHANGES, true), onEnd)
                 : PersistentServer.create(this, intent.getStringExtra(EXTRA_JOB), intent.getStringExtra(EXTRA_KIND),
                         intent.getStringArrayListExtra(EXTRA_SCOPES), "foreground", intent.getBooleanExtra(EXTRA_FALLBACK, false), onEnd);
         if (s == null) {

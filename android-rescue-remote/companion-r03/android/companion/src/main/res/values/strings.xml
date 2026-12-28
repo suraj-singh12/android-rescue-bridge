@@ -291,4 +291,43 @@ Companion sends small encrypted messages through %4$s. It sees network addresses
     <string name="h_manage_added">Folder opened for changes</string>
     <string name="h_manage_removed">Folder closed for changes</string>
     <string name="h_changed">%1$s changes made</string>
+    <!-- R0.11 storage access -->
+    <string name="notif_broad_view_title">Your Mac can see all shared storage</string>
+    <string name="notif_broad_change_title">Your Mac can change files in all shared storage</string>
+    <string name="ongoing_broad_view">Your Mac can see all shared storage until %1$s</string>
+    <string name="ongoing_broad_change">Your Mac can change files in all shared storage until %1$s</string>
+    <string name="storage_title">What your Mac can reach when you allow it</string>
+    <string name="storage_folders">Folders I choose</string>
+    <string name="storage_folders_detail">Only the folders listed above. Recommended.</string>
+    <string name="storage_all">All shared storage</string>
+    <string name="storage_all_detail">Photos, videos, downloads, documents, recordings and other shared folders on this phone and its SD card, without choosing each folder. Only when you allow a session.</string>
+    <string name="storage_status_folders">Your Mac reaches only the folders you chose.</string>
+    <string name="storage_status_all">All shared storage can be offered when your Mac asks. You decide each time.</string>
+    <string name="storage_status_needs">Turn on All files access for Companion in Android settings to finish.</string>
+    <string name="storage_status_withdrawn">All files access was turned off in Android settings. Your Mac reaches only the folders you chose.</string>
+    <string name="storage_open_settings">Open Android setting</string>
+    <string name="storage_consent_title">Allow all shared storage?</string>
+    <string name="storage_consent_text">When your Mac asks and you allow it, the Mac can see, download and (if you also allow changes) change files in all shared storage: photos, videos, downloads, documents, recordings and other shared folders, including the SD card.
+
+It never reaches other apps\' private data, Android/data, Android/obb or system files. Recovery without your approval stays limited to the folders you chose. You can switch back here, or turn off All files access in Android settings, at any time.
+
+Android shows its own All files access setting next. Turn it on for Companion.</string>
+    <string name="storage_consent_ok">Continue to Android setting</string>
+    <string name="manage_where">Where</string>
+    <string name="manage_where_folders">Folders I chose for changes</string>
+    <string name="manage_where_all">All shared storage</string>
+    <string name="manage_where_all_off">All shared storage (turn it on in My Devices first)</string>
+    <string name="manage_changes">Also allow changes (upload, rename, copy, move, delete to trash)</string>
+    <string name="manage_all_summary">Your Mac will see all shared storage on this phone, never other apps\' private data or Android/data.</string>
+    <string name="h_storage_all">All shared storage can be offered</string>
+    <string name="h_storage_folders">Back to chosen folders only</string>
+    <string name="h_broad_view">You let your Mac see all shared storage for %1$s minutes</string>
+    <string name="h_broad_change">You let your Mac change files in all shared storage for %1$s minutes</string>
+    <string name="h_storage_withdrawn">All files access turned off in Android settings</string>
+    <string name="manage_title_view_all">Let your Mac see all shared storage?</string>
+    <string name="manage_title_change_all">Let your Mac change files in all shared storage?</string>
+    <string name="manage_detail_view_all">While this session runs, your Mac can browse, preview and download files in all shared storage. It cannot change anything. A notification with Stop stays visible.</string>
+    <string name="manage_detail_change_all">While this session runs, your Mac can browse, download, upload, rename, copy and move files, and move files to the trash, in all shared storage. A notification with Stop stays visible.</string>
+    <string name="manage_allow_view">Allow viewing</string>
+    <string name="storage_access_detail_all">With your approval each time: all shared storage on this phone and its SD card. Never other apps\' private data, Android/data, Android/obb or system files. Without your approval: only the folders you picked in Android\'s folder chooser. Stop, removing this computer or turning off All files access ends access at once.</string>
 </resources>

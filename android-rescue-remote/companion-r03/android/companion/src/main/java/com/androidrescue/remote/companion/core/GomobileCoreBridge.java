@@ -48,6 +48,13 @@ public final class GomobileCoreBridge implements CoreBridge {
 
     @Override public String declineRequest(String enrolmentJson, String job) { return Mobile.declineRequest(enrolmentJson, job); }
 
+    @Override
+    public CoreSession newBroadSession(String configJson, CoreListener listener) throws Exception {
+        Session s = Mobile.newBroadSession(configJson, new ListenerAdapter(listener));
+        if (s == null) throw new IllegalStateException("core returned no session");
+        return new SessionAdapter(s);
+    }
+
     static final class FmAdapter implements FileManager {
         private final CoreFileManager fm;
 

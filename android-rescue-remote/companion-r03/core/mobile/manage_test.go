@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,3 +247,42 @@ func TestManageRequestNeedsOwnerApproval(t *testing.T) {
 func jsonInt(v int64) string { b, _ := json.Marshal(v); return string(b) }
 
 func dupDetach(f *os.File) (int, error) { return syscall.Dup(int(f.Fd())) }
+
+// TestBroadSessionValidation (R0.11): broad shared-storage windows exist
+// only for the paired computer, from the mailbox job the owner approved,
+// for at most an hour, over absolute volume paths; never through the
+// read-only or file-manager entry points.
+func TestBroadSessionValidation(t *testing.T) {
+	w := `{"seed":"` + strings.Repeat("A", 43) + `=","secret":"` + strings.Repeat("A", 22) + `==","pin":"` + strings.Repeat("A", 43) + `="}`
+	wNoPin := `{"seed":"` + strings.Repeat("A", 43) + `=","secret":"` + strings.Repeat("A", 22) + `=="}`
+	vol := t.TempDir()
+	until := time.Now().Add(30 * time.Minute).UnixMilli()
+	server := rendezvous.RegisterMemory("broad-validation", &rendezvous.Memory{})
+	broad := func(win string, untilMs int64, path string, extra string) string {
+		return fmt.Sprintf(`{"ttl_seconds":1800,"mailbox":[%q],"job":"job-1","personal_window":%s,"broad":{"roots":[{"name":"Internal storage","path":%q}],"changes":true,"until_ms":%d}%s}`,
+			server, win, path, untilMs, extra)
+	}
+	fs := &dirFS{roots: map[string]string{"Documents": t.TempDir()}}
+	if _, err := NewSession(broad(w, until, vol, `,"scopes":["Documents"]`), fs, &ui{}); err == nil {
+		t.Fatal("broad access through the read-only entry point")
+	}
+	if _, err := NewManageSession(broad(w, until, vol, `,"scopes":["Documents"]`), fs, &dirFM{}, &ui{}); err == nil {
+		t.Fatal("broad access through the file-manager entry point")
+	}
+	s, err := NewBroadSession(broad(w, until, vol, ""), &ui{})
+	if err != nil {
+		t.Fatalf("valid broad approval refused: %v", err)
+	}
+	s.Stop()
+	for name, cfg := range map[string]string{
+		"no pin":        broad(wNoPin, until, vol, ""),
+		"expired":       broad(w, 1, vol, ""),
+		"too long":      broad(w, time.Now().Add(3*time.Hour).UnixMilli(), vol, ""),
+		"relative path": broad(w, until, "storage/emulated/0", ""),
+		"with manage":   broad(w, until, vol, `,"manage":{"scopes":["Internal storage"],"until_ms":`+fmt.Sprint(until)+`}`),
+	} {
+		if _, err := NewBroadSession(cfg, &ui{}); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}

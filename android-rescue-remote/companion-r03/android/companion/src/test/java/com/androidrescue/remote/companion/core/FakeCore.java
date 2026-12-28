@@ -58,6 +58,16 @@ public final class FakeCore implements CoreBridge {
 
     @Override public String declineRequest(String enrolmentJson, String job) { declined.add(job); return ""; }
 
+    public String lastBroadConfig;
+
+    @Override
+    public CoreSession newBroadSession(String configJson, CoreListener l) throws Exception {
+        CoreSession s = newSession(configJson, null, l);
+        lastBroadConfig = configJson;
+        lastFm = null;
+        return s;
+    }
+
     @Override public String newWakeKeys() {
         return "{\"p256dh\":\"BFAKEFAKEFAKE\",\"auth\":\"AUTHAUTHAUTHAUTHAUTHAA\"}";
     }

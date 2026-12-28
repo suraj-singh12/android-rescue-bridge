@@ -93,7 +93,8 @@ public final class Notifications {
                 : s.connected() ? R.string.notif_persistent_connected : R.string.notif_persistent_waiting);
         if (s.bytes() > 0) text += " · " + ctx.getString(R.string.sent, Formatter.formatShortFileSize(ctx, s.bytes()));
         if (s.changes() > 0) text += " · " + ctx.getResources().getQuantityString(R.plurals.notif_changes, s.changes(), s.changes());
-        int title = s.manage() ? R.string.notif_manage_title
+        int title = s.broad() ? (s.changeUntil() > 0 ? R.string.notif_broad_change_title : R.string.notif_broad_view_title)
+                : s.manage() ? R.string.notif_manage_title
                 : "backup".equals(s.kind()) ? R.string.notif_backup_title : R.string.notif_persistent_title;
         Notification.Builder b = persistentBase(ctx).setContentTitle(ctx.getString(title)).setContentText(text);
         if (s.until() > 0) b.setWhen(s.until()).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);

@@ -112,6 +112,9 @@ type config struct {
 	// changes (NewManageSession only).
 	Space  map[string]phone.SpaceInfo `json:"space"`
 	Manage *manageConfig              `json:"manage"`
+	// R0.11: broad access to the phone's shared storage, approved by the
+	// owner on the phone for this window only (NewBroadSession only).
+	Broad *broadConfig `json:"broad"`
 	// Unknown keys (e.g. "demo", "relay_token") are ignored.
 }
 
@@ -119,6 +122,15 @@ type manageConfig struct {
 	Scopes  []string `json:"scopes"`
 	UntilMs int64    `json:"until_ms"`
 }
+
+type broadConfig struct {
+	Roots   []phone.SharedRoot `json:"roots"`
+	Changes bool               `json:"changes"` // false: view and download only
+	UntilMs int64              `json:"until_ms"`
+}
+
+// MaxBroadMinutes bounds an approval for broad access.
+const MaxBroadMinutes = 60
 
 // DefaultSTUN is used when the config names none (free, no account).
 var DefaultSTUN = []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}
@@ -172,13 +184,32 @@ func NewManageSession(configJSON string, fs FileSource, fm FileManager, l Listen
 	return newSession(configJSON, fs, fm, l)
 }
 
+// NewBroadSession creates a window over the phone's shared storage after
+// the owner approved broad access on the phone (R0.11). Files are reached
+// by path (the app holds Android's all-files access); Android's protected
+// folders stay refused. With "changes" false the window is view-only.
+func NewBroadSession(configJSON string, l Listener) (*Session, error) {
+	return newSession(configJSON, nil, nil, l)
+}
+
 func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*Session, error) {
 	var c config
 	if err := json.Unmarshal([]byte(configJSON), &c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	if fs == nil || l == nil {
+	if (fs == nil) != (c.Broad != nil) || l == nil {
 		return nil, errors.New("file source and listener are required")
+	}
+	if c.Broad != nil {
+		if fm != nil || c.Manage != nil || c.Window == nil || c.Window.Pin == nil || len(c.Mailbox) == 0 || c.Job == "" ||
+			len(c.Broad.Roots) == 0 || c.Broad.UntilMs <= time.Now().UnixMilli() ||
+			c.Broad.UntilMs > time.Now().Add((MaxBroadMinutes+1)*time.Minute).UnixMilli() {
+			return nil, errors.New("invalid broad storage approval")
+		}
+		c.Scopes = nil
+		for _, r := range c.Broad.Roots {
+			c.Scopes = append(c.Scopes, r.Name)
+		}
 	}
 	if len(c.Scopes) == 0 {
 		return nil, errors.New("select at least one folder")
@@ -224,14 +255,27 @@ func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*
 		c.Manage.UntilMs <= time.Now().UnixMilli()) {
 		return nil, errors.New("invalid file-management approval")
 	}
-	src, err := newSAFSource(fs, c.Scopes)
-	if err != nil {
-		return nil, err
-	}
-	src.space, src.fm = c.Space, fm
+	var src phone.Source
 	var change *phone.Change
-	if c.Manage != nil {
-		change = &phone.Change{Writer: src, Scopes: c.Manage.Scopes, Until: time.UnixMilli(c.Manage.UntilMs)}
+	if c.Broad != nil {
+		shared, err := phone.NewSharedSource(c.Broad.Roots)
+		if err != nil {
+			return nil, err
+		}
+		src = shared
+		if c.Broad.Changes {
+			change = &phone.Change{Writer: shared, Scopes: c.Scopes, Until: time.UnixMilli(c.Broad.UntilMs)}
+		}
+	} else {
+		saf, err := newSAFSource(fs, c.Scopes)
+		if err != nil {
+			return nil, err
+		}
+		saf.space, saf.fm = c.Space, fm
+		src = saf
+		if c.Manage != nil {
+			change = &phone.Change{Writer: saf, Scopes: c.Manage.Scopes, Until: time.UnixMilli(c.Manage.UntilMs)}
+		}
 	}
 	agent, err := phone.New(phone.Config{
 		Change: change,

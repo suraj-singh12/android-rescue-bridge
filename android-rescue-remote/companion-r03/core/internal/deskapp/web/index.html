@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.10 evaluation preview</p></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">AR</span><div><h1>Android Rescue</h1><p class="sub">My Devices · R0.11 evaluation preview</p></div></div>
   <span class="badge">Synthetic data only</span>
 </header>
 <main>
@@ -34,12 +34,14 @@
       <button id="live-dl" class="primary">Download selected</button>
       <span id="live-manage" class="row tight" hidden>
         <button id="live-up" class="soft">Upload files</button><input id="live-file" type="file" multiple hidden>
+        <button id="live-up-dir" class="soft">Upload folder</button><input id="live-dir" type="file" webkitdirectory multiple hidden>
         <button id="live-mkdir" class="soft">New folder</button>
         <button id="live-rename" class="soft">Rename</button>
         <button id="live-copy" class="soft">Copy</button>
         <button id="live-cut" class="soft">Move</button>
         <button id="live-paste" class="soft" hidden>Paste here</button>
         <button id="live-trash" class="danger">Move to trash</button>
+        <button id="live-restore" class="soft" hidden>Put back</button>
       </span>
       <button id="live-ask" class="soft" hidden>Ask to manage files</button>
     </div>
@@ -49,7 +51,9 @@
       <div class="section-head"><p id="live-preview-name" class="path"></p><button id="live-preview-close" class="link">Close preview</button></div>
       <img id="live-preview-img" alt="Preview" hidden><pre id="live-preview-text" hidden></pre><p id="live-preview-msg" class="facts"></p>
     </div>
+    <p id="live-drop" class="hint" hidden>Tip: drag folders from Finder onto the list to upload them with their empty folders.</p>
     <h3 class="sub-h">Transfers</h3>
+    <div id="live-groups"></div>
     <div id="live-transfers"><p class="empty">No transfers yet.</p></div>
     <p id="live-receipts" class="hint"></p>
   </section>
@@ -126,6 +130,7 @@
     <p id="ask-text"></p>
     <input id="ask-input" autocomplete="off" spellcheck="false" aria-labelledby="ask-title">
     <label class="check" id="ask-check-row"><input type="checkbox" id="ask-check"> <span id="ask-check-text"></span></label>
+    <div id="ask-choices"></div>
     <div class="row"><button value="ok" id="ask-ok" class="primary">OK</button><button value="cancel" class="link">Cancel</button></div>
   </form>
 </dialog>

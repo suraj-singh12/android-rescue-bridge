@@ -9,6 +9,13 @@
          check-in after a reboot. No broadcast receiver is declared. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- R0.11 (D-81) experimental file management: All files access, offered
+         only after the owner's informed consent in My Devices, used only in
+         a window the owner approves on the phone, never for unattended
+         recovery. The restricted variant and release never declare it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <!-- R0.8 optional instant wake: find installed UnifiedPush distributors. -->
     <queries>
         <intent>

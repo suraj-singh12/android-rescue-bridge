@@ -85,12 +85,25 @@ func (d *DirSource) rename(from *os.Root, src string, to *os.Root, dst string) e
 	if from == to {
 		return mapRootErr(from.Rename(src, dst))
 	}
-	// Different scopes are different roots: copy, then remove the source.
+	// Different scopes are different roots. A single file is copied and
+	// then removed; a folder is refused, because copyBetween skips links
+	// and the source would then be removed with them (R0.11). Computers
+	// move folders across scopes by copying, then trashing the source.
+	st, err := from.Lstat(src)
+	if err != nil {
+		return mapRootErr(err)
+	}
+	if !st.Mode().IsRegular() {
+		return ErrCrossScope
+	}
 	if err := copyBetween(from, src, to, dst); err != nil {
 		return err
 	}
-	return from.RemoveAll(src)
+	return from.Remove(src)
 }
+
+// ErrCrossScope refuses moving a folder between scopes in one step.
+var ErrCrossScope = errors.New("move folders between storage areas by copying them")
 
 func (d *DirSource) Rename(scope, rel, name string) error {
 	r, err := d.root(scope)
@@ -222,7 +235,8 @@ const TrashName = ".Android Rescue trash"
 // IsReserved reports names the agent manages itself.
 func IsReserved(n string) bool {
 	l := strings.ToLower(n)
-	return l == strings.ToLower(TrashName) || strings.HasPrefix(l, ".arr-upload-")
+	// R0.11: every ".arr-" name is the agent's own (upload parts, trash records).
+	return l == strings.ToLower(TrashName) || strings.HasPrefix(l, ".arr-")
 }
 
 // SpaceInfo is storage reported by a platform (bytes, -1 unknown).

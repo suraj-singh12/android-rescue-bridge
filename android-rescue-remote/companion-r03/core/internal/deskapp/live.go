@@ -51,6 +51,8 @@ type liveSession struct {
 	tmu       sync.Mutex
 	transfers []*transfer
 	queue     chan *transfer
+	groups    []*group
+	held      map[string][]*transfer // items of paused or planning groups
 	space     proto.Space
 	spaceErr  string
 	changes   int
@@ -77,10 +79,19 @@ type transfer struct {
 	Started  int64  `json:"started,omitempty"`
 	Finished int64  `json:"finished,omitempty"`
 
+	// R0.11 folder operations: the group this item belongs to, the
+	// destination folder of a phone-side copy or move, and what to do
+	// when the name is taken ("keep" both, "skip", "replace").
+	Group    string `json:"group,omitempty"`
+	DstScope string `json:"dst_scope,omitempty"`
+	DstPath  string `json:"dst_path,omitempty"`
+	Conflict string `json:"conflict,omitempty"`
+
 	staged   string
 	uploadID string
 	cancel   context.CancelFunc
 	stopping bool // cancel requested while running; the worker settles it
+	pausing  bool // pause requested while running; back to the queue
 }
 
 func (a *App) liveRoutes(mux *http.ServeMux) {
@@ -94,6 +105,7 @@ func (a *App) liveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/live/{job}/op", a.liveOp)
 	mux.HandleFunc("POST /api/live/{job}/transfers/{tid}/{action}", a.liveTransfer)
 	mux.HandleFunc("POST /api/live/{job}/close", a.liveClose)
+	a.treeRoutes(mux)
 }
 
 // liveFor is the Runner hook: it registers the connected session and
@@ -101,7 +113,8 @@ func (a *App) liveRoutes(mux *http.ServeMux) {
 func (a *App) liveFor(ctx context.Context, j *remote.Journal, c *desktop.Client, device string) error {
 	sctx, cancel := context.WithCancel(ctx)
 	s := &liveSession{job: j.Spec.ID, device: device, dest: j.Spec.Dest, manage: j.Spec.Kind == rendezvous.KindManage,
-		ctx: sctx, cancel: cancel, closed: make(chan struct{}), c: c, queue: make(chan *transfer, 4096),
+		ctx: sctx, cancel: cancel, closed: make(chan struct{}), c: c, queue: make(chan *transfer, MaxGroupFiles+4096),
+		held: map[string][]*transfer{},
 		stage: filepath.Join(a.stateDir(), "uploads", j.Spec.ID)}
 	if d := a.deviceByID(device); d != nil {
 		s.receipts = filepath.Join(a.deviceDir(d.dev), "Receipts", time.Now().Format("2006-01-02 15.04.05")+" "+j.Spec.ID[:8]+".jsonl")
@@ -127,6 +140,7 @@ func (a *App) liveFor(ctx context.Context, j *remote.Journal, c *desktop.Client,
 			s.transfers = append(s.transfers, t)
 		}
 		s.changes = old.changes
+		s.groups = old.groups
 		old.tmu.Unlock()
 	}
 	a.lives[j.Spec.ID] = s
@@ -227,8 +241,14 @@ func (s *liveSession) worker() {
 				s.tmu.Unlock()
 				continue
 			}
+			if g := s.groupLocked(t.Group); g != nil && (g.paused || g.planning) {
+				s.held[g.ID] = append(s.held[g.ID], t)
+				s.tmu.Unlock()
+				continue
+			}
 			ctx, cancel := context.WithCancel(s.ctx)
-			t.State, t.Started, t.Error, t.cancel = "running", time.Now().UnixMilli(), "", cancel
+			s.setStateLocked(t, "running")
+			t.Started, t.Error, t.cancel = time.Now().UnixMilli(), "", cancel
 			s.tmu.Unlock()
 			err := s.run(ctx, t)
 			cancel()
@@ -236,23 +256,35 @@ func (s *liveSession) worker() {
 			t.cancel = nil
 			switch {
 			case t.stopping:
-				t.State, t.Error, t.stopping = "cancelled", "", false
+				s.setStateLocked(t, "cancelled")
+				t.Error, t.stopping = "", false
+			case t.pausing:
+				s.setStateLocked(t, "queued")
+				t.pausing = false
+				s.held[t.Group] = append(s.held[t.Group], t)
+			case errors.Is(err, errSkipped):
+				s.setStateLocked(t, "skipped")
+				t.Error = "the name was taken; skipped as you chose"
 			case err != nil && s.ctx.Err() != nil:
-				t.State = "queued" // the window ended; continues in the next one
+				s.setStateLocked(t, "queued") // the window ended; continues in the next one
 			case err != nil:
-				t.State, t.Error = "failed", transferError(err)
+				s.setStateLocked(t, "failed")
+				t.Error = transferError(err)
 			default:
-				t.State = "done"
+				s.setStateLocked(t, "done")
 			}
 			t.Finished = time.Now().UnixMilli()
 			s.tmu.Unlock()
-			if t.State == "done" || t.State == "failed" {
+			if t.State == "done" || t.State == "failed" || t.State == "skipped" {
 				s.receipt(t)
 			}
 			if t.Kind == "upload" && t.State == "done" {
 				_ = os.Remove(t.staged)
-				s.refreshSpace()
+				if t.Group == "" {
+					s.refreshSpace()
+				}
 			}
+			s.settle(t.Group)
 		}
 	}
 }
@@ -325,7 +357,13 @@ func (s *liveSession) run(ctx context.Context, t *transfer) error {
 }
 
 func (s *liveSession) once(ctx context.Context, c *desktop.Client, t *transfer) error {
+	if t.Kind == "copy" || t.Kind == "move" {
+		return s.phoneOp(ctx, c, t)
+	}
 	if t.Kind == "download" {
+		if t.Conflict == "skip" && s.onMac(t.Scope, t.Path) {
+			return errSkipped
+		}
 		r, err := c.Download(ctx, t.Scope, t.Path, s.dest)
 		if err != nil {
 			return err
@@ -335,7 +373,16 @@ func (s *liveSession) once(ctx context.Context, c *desktop.Client, t *transfer) 
 		s.tmu.Unlock()
 		return nil
 	}
-	res, err := c.Upload(ctx, t.staged, t.Scope, t.Path, t.Name, t.uploadID, t.Replace, func(n int64) {
+	if t.Conflict == "skip" {
+		taken, err := s.taken(ctx, c, t.Group, t.Scope, t.Path, t.Name)
+		if err != nil {
+			return err
+		}
+		if taken {
+			return errSkipped
+		}
+	}
+	res, err := c.Upload(ctx, t.staged, t.Scope, t.Path, t.Name, t.uploadID, t.Replace || t.Conflict == "replace", func(n int64) {
 		s.tmu.Lock()
 		t.Bytes = n
 		s.tmu.Unlock()
@@ -492,6 +539,9 @@ type liveView struct {
 	Space      map[string]proto.ScopeSpace `json:"space"`
 	SpaceErr   string                      `json:"space_error,omitempty"`
 	Transfers  []transfer                  `json:"transfers"`
+	Groups     []groupInfo                 `json:"groups"`
+	Storage    string                      `json:"storage,omitempty"` // "shared": whole shared storage
+	Caps       []string                    `json:"caps"`
 	Changes    int                         `json:"changes"`
 	Receipts   string                      `json:"receipts,omitempty"`
 }
@@ -505,7 +555,7 @@ func (a *App) liveState(w http.ResponseWriter, r *http.Request) {
 	}
 	p, reason := rr.j.PhaseReason()
 	v := liveView{Job: id, Device: rr.device, Manage: rr.j.Spec.Kind == rendezvous.KindManage, Phase: p, Reason: reason,
-		Scopes: []string{}, Write: []string{}, Transfers: []transfer{}}
+		Scopes: []string{}, Write: []string{}, Transfers: []transfer{}, Groups: []groupInfo{}, Caps: []string{}}
 	a.mu.Lock()
 	s := a.lives[id]
 	a.mu.Unlock()
@@ -516,6 +566,7 @@ func (a *App) liveState(w http.ResponseWriter, r *http.Request) {
 			v.Connected = true
 			v.Path = s.c.Path.Kind
 			v.Scopes = append(v.Scopes, s.c.Scopes...)
+			v.Storage, v.Caps = s.c.Storage, append(v.Caps, s.c.Caps...)
 			if s.c.WriteUntil > time.Now().Unix() {
 				v.Write, v.WriteUntil = append(v.Write, s.c.Write...), s.c.WriteUntil*1000
 			}
@@ -523,8 +574,29 @@ func (a *App) liveState(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		s.tmu.Lock()
 		v.Space, v.SpaceErr, v.Changes, v.Receipts = s.space.Scopes, s.spaceErr, s.changes, s.receipts
-		for _, t := range s.transfers {
-			v.Transfers = append(v.Transfers, *t)
+		// Single transfers in full; for folder operations the page gets the
+		// overall counts plus running and failed files (bounded).
+		perGroup := map[string]int{}
+		for i := len(s.transfers) - 1; i >= 0; i-- {
+			t := s.transfers[i]
+			if t.Group != "" {
+				if t.State != "running" && t.State != "failed" || perGroup[t.Group] >= 50 {
+					continue
+				}
+				perGroup[t.Group]++
+			}
+			if len(v.Transfers) < 400 {
+				v.Transfers = append(v.Transfers, *t)
+			}
+		}
+		for i, j := 0, len(v.Transfers)-1; i < j; i, j = i+1, j-1 {
+			v.Transfers[i], v.Transfers[j] = v.Transfers[j], v.Transfers[i]
+		}
+		for _, g := range s.groups {
+			if g.Finished == 0 {
+				s.countLocked(g)
+			}
+			v.Groups = append(v.Groups, g.groupInfo)
 		}
 		s.tmu.Unlock()
 	}
@@ -731,6 +803,27 @@ func (a *App) liveUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	scope, dir, name := q.Get("scope"), q.Get("path"), q.Get("name")
+	// R0.11: a file of a planned folder upload names its item instead.
+	var planned *transfer
+	if tid := q.Get("tid"); tid != "" {
+		s.tmu.Lock()
+		for _, x := range s.transfers {
+			if x.ID == tid && x.Kind == "upload" && x.Group != "" {
+				planned = x
+			}
+		}
+		if planned != nil && planned.State != "waiting" && !(planned.State == "failed" || planned.State == "cancelled") {
+			planned = nil
+		}
+		if planned != nil {
+			scope, dir, name = planned.Scope, planned.Path, planned.Name
+		}
+		s.tmu.Unlock()
+		if planned == nil {
+			fail(w, 409, "This file is not waiting to be uploaded.")
+			return
+		}
+	}
 	if !s.manage {
 		fail(w, 409, "Ask the phone's owner to allow changes first.")
 		return
@@ -752,7 +845,11 @@ func (a *App) liveUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	t := &transfer{ID: rendezvous.NewID()[:12], Kind: "upload", Scope: scope, Path: dir, Name: name, State: "queued",
 		Replace: q.Get("replace") == "1", uploadID: desktop.NewUploadID()}
+	if planned != nil {
+		t = planned
+	}
 	t.staged = filepath.Join(s.stage, t.ID)
+	_ = os.Remove(t.staged) // a planned file sent again replaces its staged copy
 	f, err := os.OpenFile(t.staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		fail(w, 500, "Could not stage the file on this Mac.")
@@ -770,9 +867,16 @@ func (a *App) liveUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "The file did not arrive completely.")
 		return
 	}
-	t.Size = n
 	s.tmu.Lock()
-	s.transfers = append(s.transfers, t)
+	if planned != nil {
+		s.groupLocked(t.Group).Bytes += n - t.Size
+		t.Size = n
+		s.setStateLocked(t, "queued")
+		t.Error, t.Bytes = "", 0
+	} else {
+		t.Size = n
+		s.transfers = append(s.transfers, t)
+	}
 	s.enqueue(t)
 	s.tmu.Unlock()
 	writeJSON(w, map[string]string{"id": t.ID})
@@ -843,8 +947,9 @@ func (a *App) liveTransfer(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("action") {
 	case "cancel":
 		switch t.State {
-		case "queued":
-			t.State, t.Error = "cancelled", ""
+		case "queued", "waiting":
+			s.setStateLocked(t, "cancelled")
+			t.Error = ""
 		case "running":
 			t.stopping = true // shown as cancelled once the transfer has stopped
 			if t.cancel != nil {
@@ -864,7 +969,8 @@ func (a *App) liveTransfer(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		t.State, t.Error, t.Bytes = "queued", "", 0
+		s.setStateLocked(t, "queued")
+		t.Error, t.Bytes = "", 0
 		s.enqueue(t)
 	default:
 		s.tmu.Unlock()
@@ -872,6 +978,7 @@ func (a *App) liveTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.tmu.Unlock()
+	s.settle(t.Group)
 	writeJSON(w, map[string]string{"ok": "done"})
 }
 

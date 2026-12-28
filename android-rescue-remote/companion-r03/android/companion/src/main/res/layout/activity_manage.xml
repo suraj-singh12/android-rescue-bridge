@@ -34,8 +34,23 @@
                 <TextView android:id="@+id/manage_title" android:gravity="center" android:text="@string/manage_title"
                     android:accessibilityHeading="true" android:layout_marginTop="14dp" style="@style/Title" />
                 <TextView android:id="@+id/manage_who" android:gravity="center" android:layout_marginTop="12dp" style="@style/Label" />
-                <TextView android:text="@string/manage_detail" android:layout_marginTop="18dp" style="@style/Body" />
-                <TextView android:text="@string/manage_folders_label" android:layout_marginTop="18dp" style="@style/Label" />
+                <TextView android:id="@+id/manage_detail" android:text="@string/manage_detail" android:layout_marginTop="18dp" style="@style/Body" />
+                <LinearLayout android:id="@+id/manage_where_group" android:orientation="vertical" android:visibility="gone"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <TextView android:text="@string/manage_where" android:layout_marginTop="18dp" style="@style/Label" />
+                    <RadioGroup android:id="@+id/manage_where" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <RadioButton android:id="@+id/manage_where_folders" android:minHeight="48dp" android:text="@string/manage_where_folders"
+                            android:checked="true" android:filterTouchesWhenObscured="true" style="@style/Body" />
+                        <RadioButton android:id="@+id/manage_where_all" android:minHeight="48dp" android:text="@string/manage_where_all"
+                            android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    </RadioGroup>
+                    <CheckBox android:id="@+id/manage_changes" android:minHeight="48dp" android:text="@string/manage_changes"
+                        android:checked="true" android:visibility="gone" android:filterTouchesWhenObscured="true" style="@style/Body" />
+                    <TextView android:id="@+id/manage_all_summary" android:text="@string/manage_all_summary" android:visibility="gone"
+                        android:layout_marginTop="4dp" style="@style/Caption" />
+                </LinearLayout>
+                <TextView android:id="@+id/manage_folders_label" android:text="@string/manage_folders_label" android:layout_marginTop="18dp" style="@style/Label" />
                 <TextView android:id="@+id/manage_folders" android:layout_marginTop="4dp" style="@style/Body" />
                 <TextView android:id="@+id/manage_none" android:text="@string/manage_none" android:layout_marginTop="4dp"
                     android:visibility="gone" style="@style/Body" />
