@@ -2,7 +2,7 @@
 
 ## Resume R0.8 · 28 December 2026
 
-Implementation `6b876ed8`, `98946a87` and review fixes `e30c8b2f` on `feature/r08-internet-reliability`, stacked on [draft PR #86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86) at `6d429ebd`, which is stacked on #85 and #84. Target `experimental/rescue-remote`. Draft PR: DRAFT_PR_R08. No merge, deployment, release or account. Local and the ADB bridge are unchanged.
+Implementation `6b876ed8`, `98946a87` and review fixes `e30c8b2f` on `feature/r08-internet-reliability`, stacked on [draft PR #86](https://github.com/suraj-singh12/android-rescue-bridge/pull/86) at `6d429ebd`, which is stacked on #85 and #84. Target `experimental/rescue-remote`. Draft PR: [#87](https://github.com/suraj-singh12/android-rescue-bridge/pull/87). No merge, deployment, release or account. Local and the ADB bridge are unchanged.
 
 Before editing, compare GitHub refs and the [increment since #86](https://github.com/suraj-singh12/android-rescue-bridge/compare/6d429ebdbf982b84af80dede2e25a3099ebf48be...feature/r08-internet-reliability). Read D-56–D-63 and the R0.8 security review. The mailbox carries file data only for the consented small-file fallback, encrypted and budgeted. A wake carries no instruction. Port mapping is Mac-only and per window. The debug package stays `.r07` so it upgrades R0.7 in place. Rebuild private deliveries with `acceptance/r08/package-r08.sh` ([provenance](../android-rescue-remote/companion-r03/preserved-evidence-r08/PROVENANCE.md)). Run `TestR07*`, `TestR08*` and `acceptance/r08/rehearse-host-r08.sh` against a local ntfy server with attachment limits after changing the mailbox, check-in, runner, candidates, wake or fallback. Space real-ntfy groups apart (shared 60-request burst).
 
