@@ -84,7 +84,7 @@ func TestPrivateMobileExchange(t *testing.T) {
 	}
 	var owner *ui
 	exchange, stop := context.WithTimeout(ctx, 30*time.Second)
-	raw, inv, err := transport.RequestDirect(exchange, transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}, id, func(req string) (string, error) {
+	raw, inv, err := transport.RequestDirect(exchange, transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}, id, func(req string) (string, error) {
 		s, u, _ := newPhone(t, "", `,"direct_request":"`+req+`"`)
 		owner = u
 		if s.Invite() != "" {

@@ -127,6 +127,8 @@
     <string name="copy_reply">Copy reply</string>
     <string name="interrupted">Direct session ended</string>
     <string name="interrupted_detail">Check the result on the Mac. If a file is missing, use a new request or try another network.</string>
+    <string name="pair_short">%1$s\nEnter this code on your Mac within two minutes. Then compare the separate confirmation on both screens.</string>
+    <string name="pair_connecting">Code used. Waiting for your Mac to connect. If it fails, stop and start pairing again.</string>
     <string name="pair_invite">Send this invitation only to your own Mac. Choose Pair on your Mac, then compare codes.</string>
     <string name="connection_clear">Use private messages instead</string>
     <string name="access_preference">Only on unmetered networks</string>

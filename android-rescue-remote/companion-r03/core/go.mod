@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
+	filippo.io/cpace v0.0.0-20210101143347-24d601e2e469
 	github.com/coder/websocket v1.8.14
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/logging v0.2.4
@@ -17,6 +18,7 @@ require (
 
 require (
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/gtank/ristretto255 v0.1.2 // indirect
 	github.com/pion/dtls/v3 v3.1.16 // indirect
 	github.com/pion/mdns/v2 v2.2.2 // indirect
 	github.com/pion/randutil v0.1.0 // indirect

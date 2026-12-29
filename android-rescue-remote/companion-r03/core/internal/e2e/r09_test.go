@@ -38,7 +38,7 @@ func needBin(t *testing.T, env string) string {
 	return p
 }
 
-var loop9 = transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+var loop9 = transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 
 // fixture9 is a synthetic phone: photos, many small documents and one
 // large video. It returns scope -> dir and "scope/path" -> SHA-256.

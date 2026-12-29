@@ -656,7 +656,14 @@ public class MainActivity extends Activity implements SessionModel.Observer {
         show(R.id.invite_actions, canShare() && !model.invite.isEmpty());
         label(R.id.share).setText(model.direct ? R.string.share_reply : R.string.share);
         label(R.id.copy).setText(model.direct ? R.string.copy_reply : R.string.copy);
-        if (model.enrolling && status == SessionStatus.WAITING) label(R.id.detail).setText(R.string.pair_invite);
+        if (model.enrolling && status == SessionStatus.WAITING) {
+            if (model.invite.length() == 9) {
+                label(R.id.detail).setText(getString(R.string.pair_short, model.invite));
+                show(R.id.invite_actions, false);
+            } else {
+                label(R.id.detail).setText(model.invite.isEmpty() ? R.string.pair_connecting : R.string.pair_invite);
+            }
+        }
         label(R.id.scopes).setText(String.join("\n", model.scopes));
         label(R.id.scope_label).setText(live ? R.string.scope_label : R.string.last_shared);
         label(R.id.helper).setText(model.approvedName);

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/deskapp"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/paircode"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
@@ -80,7 +81,8 @@ func emit(v any) {
 func runR07(mode, helper, invitePath, out string) bool {
 	if mode == "pair" && invitePath != "" {
 		if b, err := os.ReadFile(invitePath); err == nil {
-			if inv, err := remote.ParsePairing(string(b)); err == nil && inv.Mailbox() != "" {
+			_, short := paircode.Normalize(string(b))
+			if _, err := remote.ParsePairing(string(b)); short || err == nil {
 				mode = "pair7"
 			}
 		}
@@ -135,12 +137,29 @@ func runR07(mode, helper, invitePath, out string) bool {
 		}
 		<-ctx.Done()
 	case "pair7":
-		b, err := os.ReadFile(invitePath)
+		var b []byte
+		if invitePath == "-" {
+			scanner := bufio.NewScanner(os.Stdin)
+			if !scanner.Scan() {
+				must(paircode.ErrCode)
+			}
+			b = scanner.Bytes()
+			if _, ok := paircode.Normalize(string(b)); !ok {
+				must(paircode.ErrCode)
+			}
+		} else {
+			b, err = os.ReadFile(invitePath)
+		}
 		must(err)
 		stage = "pairing"
 		d, err := remote.Pair(ctx, string(b), *phoneName, direct(), func(sas string) {
+			stage = "phone_confirmation"
 			fmt.Fprintf(os.Stderr, "\n  CODE:  %s\n  Tap Trust Mac on the phone only if it shows exactly this code.\n\n", sas)
 		})
+		if errors.Is(err, paircode.ErrCode) || errors.Is(err, paircode.ErrMailbox) {
+			fmt.Fprintln(os.Stderr, err)
+			stage = "pairing_code"
+		}
 		must(err)
 		stage = "keychain"
 		must(st.Add(d))

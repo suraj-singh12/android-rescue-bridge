@@ -174,7 +174,7 @@ func TestR08UDPBlockedOverTCP(t *testing.T) {
 	synth.WriteFile(filepath.Join(root, "a.bin"), 8<<20, 5)
 	w := newR07World(t, map[string]string{"Docs": root})
 	lo := func(c transport.DirectConfig) transport.DirectConfig {
-		c.IncludeLoopback, c.Interfaces = true, []string{"lo"}
+		c.IncludeLoopback, c.Interfaces = true, []string{"lo", "lo0"}
 		return c
 	}
 	phoneCfg := lo(transport.DirectConfig{ActiveTCP: true, Networks: []ice.NetworkType{ice.NetworkTypeTCP4}})
@@ -276,7 +276,7 @@ func TestR08RealNtfyFallback(t *testing.T) {
 // interval. Host simulation; real push delivery latency is not measured.
 func TestR08TimeToFirstFile(t *testing.T) {
 	out := r07Out(t)
-	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	for _, wake := range []bool{false, true} {
 		root := t.TempDir()
 		synth.WriteFile(filepath.Join(root, "a.jpg"), 256<<10, 4)

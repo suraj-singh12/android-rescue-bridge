@@ -297,6 +297,9 @@ public class CompanionSessionService extends Service implements SessionModel.Con
                 if (model.pending != null && "connected".equals(ev.state)) clearPending();
                 updateNotification();
                 break;
+            case "pair_code_used":
+                model.invite = "";
+                break;
             case "approval_closed": // core timed the request out (contract since R0.4)
                 if (model.pending != null && (ev.requestId < 0 || ev.requestId == model.pending.id)) clearPending();
                 break;

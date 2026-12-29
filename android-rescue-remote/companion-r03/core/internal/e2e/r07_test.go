@@ -424,7 +424,7 @@ func TestR07ScopeAndRevocation(t *testing.T) {
 	synth.WriteFile(filepath.Join(other, "secret.txt"), 1000, 2)
 	w := newR07World(t, map[string]string{"Docs": root})
 	// A computer asking for an unauthorised folder only gets authorised ones.
-	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	res := recoverOnce(t, w, loop, loop, remote.Spec{Scopes: []string{"Docs", "Other"}}, nil, 30*time.Second)
 	if !res.ok {
 		t.Fatal(res.reason)
@@ -484,7 +484,7 @@ func TestR07RealNtfyServer(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		synth.WriteFile(filepath.Join(root, fmt.Sprintf("p%02d.jpg", i)), 256<<10, uint64(i+1))
 	}
-	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+	loop := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	for trial := 1; trial <= 3; trial++ {
 		w := newR07World(t, map[string]string{"DCIM": root})
 		res := recoverOnce(t, w, loop, loop, remote.Spec{Filter: "photos"}, nil, 60*time.Second)

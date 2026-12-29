@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/paircode"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/personal"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
@@ -62,12 +63,14 @@ type Listener interface {
 
 // Session is one owner-started, time-limited sharing session.
 type Session struct {
-	cfg      config
-	agent    *phone.Agent
-	listener *transport.PhoneListener
-	ui       Listener
-	ctx      context.Context
-	cancel   context.CancelFunc
+	pairCode   string
+	codeClosed atomic.Bool
+	cfg        config
+	agent      *phone.Agent
+	listener   *transport.PhoneListener
+	ui         Listener
+	ctx        context.Context
+	cancel     context.CancelFunc
 
 	started atomic.Bool
 	reqID   atomic.Int64
@@ -105,7 +108,7 @@ type config struct {
 	IdleServeS int `json:"idle_serve_seconds"`
 	// R0.8: the owner allowed the slow mailbox fallback on this phone, and
 	// the budget already used (persisted by the app).
-	Fallback bool      `json:"fallback"`
+	Fallback bool               `json:"fallback"`
 	FbBudget *personal.FbBudget `json:"fallback_budget"`
 	// R0.10: storage behind each scope, measured by the app when the
 	// window started (read-only sessions), and the owner's approval for
@@ -305,7 +308,7 @@ func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*
 	if p2p {
 		s.listener.P2P = &transport.DirectConfig{STUN: stun}
 		if c.Loopback {
-			s.listener.P2P.IncludeLoopback, s.listener.P2P.Interfaces = true, []string{"lo"}
+			s.listener.P2P.IncludeLoopback, s.listener.P2P.Interfaces = true, []string{"lo", "lo0"}
 		}
 	}
 	if c.RelayURL != "" {
@@ -323,6 +326,9 @@ func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*
 			s.mbox = &rendezvous.Channel{Box: box, Keys: rendezvous.PairingKeys(inv.Secret, inv.PhoneFP),
 				Self: rendezvous.RolePhone, Signer: ed25519.NewKeyFromSeed(c.Window.Seed)}
 			job = "pair"
+			if len(c.Mailbox) == 1 && c.Mailbox[0] == paircode.Server {
+				s.pairCode = paircode.New()
+			}
 		} else {
 			e := personal.Enrolment{Seed: c.Window.Seed, Secret: c.Window.Secret, MacPin: c.Window.Pin, Servers: c.Mailbox}
 			if s.mbox, err = e.Channel(box); err != nil {
@@ -339,11 +345,20 @@ func newSession(configJSON string, fs FileSource, fm FileManager, l Listener) (*
 	return s, nil
 }
 
-// Invite returns the invite string ("ARR1-...") the owner shares with the helper.
+// Invite returns the display code for standard My Devices or a legacy invitation.
 func (s *Session) Invite() string {
 	if s.cfg.Request != "" {
 		return ""
 	}
+	if s.pairCode != "" {
+		if s.codeClosed.Load() || s.stopped.Load() {
+			return ""
+		}
+		return s.pairCode
+	}
+	return s.fullInvite()
+}
+func (s *Session) fullInvite() string {
 	inv := s.agent.Invite().Encode()
 	if s.cfg.Window != nil {
 		if s.cfg.Window.Pin != nil {
@@ -372,6 +387,22 @@ func (s *Session) Start() error {
 	}
 	if s.cfg.Request == "" {
 		go s.listener.Run(s.ctx)
+		if s.pairCode != "" {
+			go func() {
+				ctx, cancel := context.WithDeadline(s.ctx, s.agent.Invite().Expires)
+				defer cancel()
+				err := paircode.Offer(ctx, s.mbox.Box, s.pairCode, s.fullInvite())
+				s.codeClosed.Store(true)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					s.Stop()
+					return
+				}
+				s.event(map[string]any{"type": "pair_code_used"})
+			}()
+		}
 	}
 	go s.progress()
 	go func() {

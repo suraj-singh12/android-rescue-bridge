@@ -1,5 +1,8 @@
 # R0.12 owner testing guide
 
+**R0.12 pairing follow-up · 29 December 2026.** The Mac acceptance filter suppressed the comparison code. The [short-code prototype and test procedure](SHORT_PAIRING.md) require matching builds and review. Physical acceptance remains open.
+
+
 Use a **test phone and synthetic files only**. Everything costs ₹0 and needs no account. All R0.12 results so far come from a Linux host: no phone, emulator or Mac has run this release. This guide turns them into device evidence.
 
 R0.12 puts synchronisation inside Companion. There is no Syncthing-Fork app to install, no device ID to copy, no QR code and no Syncthing web page. You turn it on in Companion, choose folders, and your Mac sets itself up.

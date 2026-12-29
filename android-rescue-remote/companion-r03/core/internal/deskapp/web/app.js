@@ -436,7 +436,13 @@ async function refresh() {
 }
 
 $("#pair-open").onclick = () => { $("#pair").hidden = false; $("#invite").focus(); };
-$("#pair-close").onclick = () => { $("#pair").hidden = true; };
+$("#invite").oninput = e => {
+  const field = e.target, value = field.value.trim();
+  if (/^[a-z0-9]{1,4}(-?[a-z0-9]{0,4})?$/i.test(value)) {
+    field.value = value.toUpperCase().replace(/^(.{4})([A-Z0-9])/, "$1-$2");
+  }
+};
+$("#pair-close").onclick = () => { $("#invite").value = ""; $("#pair").hidden = true; };
 $("#pair-go").onclick = async () => {
   try { await api("/api/pair", { invite: $("#invite").value.trim(), name: $("#pname").value }); $("#invite").value = ""; }
   catch (e) { say($("#pair-status"), e.message, "error"); }

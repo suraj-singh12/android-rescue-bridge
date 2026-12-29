@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/paircode"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/secure"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
@@ -36,6 +37,19 @@ func ParsePairing(text string) (secure.Invite, error) {
 // compare onSAS's code with the phone and tap Trust; nothing is saved
 // unless that approval arrives within the invitation's lifetime.
 func Pair(ctx context.Context, text, name string, direct transport.DirectConfig, onSAS func(string)) (Device, error) {
+	if code, ok := paircode.Normalize(text); ok {
+		box, err := rendezvous.OpenServers([]string{paircode.Server})
+		if err != nil {
+			return Device{}, paircode.ErrMailbox
+		}
+		text, err = paircode.Resolve(ctx, box, code)
+		if err != nil {
+			return Device{}, err
+		}
+		if inv, e := ParsePairing(text); e != nil || inv.Mailbox() != paircode.Server {
+			return Device{}, paircode.ErrCode
+		}
+	}
 	inv, err := ParsePairing(text)
 	if err != nil {
 		return Device{}, err
@@ -57,7 +71,9 @@ func Pair(ctx context.Context, text, name string, direct transport.DirectConfig,
 		direct.ConnectTimeout = 25 * time.Second
 	}
 	strat := &transport.Strategy{P2P: &direct, Phone: inv.PhoneFP, P2PTimeout: 40 * time.Second,
-		Signal: func(ctx context.Context) (transport.Signaler, error) { return transport.DialMailboxSignal(ctx, ch, "pair") }}
+		Signal: func(ctx context.Context) (transport.Signaler, error) {
+			return transport.DialMailboxSignal(ctx, ch, "pair")
+		}}
 	if name == "" {
 		name = "My phone"
 	}

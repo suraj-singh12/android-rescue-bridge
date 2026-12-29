@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/paircode"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/personal"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/phone"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
@@ -18,7 +19,7 @@ import (
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/transport"
 )
 
-var loop = transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+var loop = transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 
 // phoneSide models what the Android app persists between processes.
 type phoneSide struct {
@@ -75,11 +76,19 @@ func pairOverMailbox(t *testing.T, ctx context.Context, name string) (*phoneSide
 	p.scopes = scopes
 	inv := s.Invite()
 	if !strings.HasPrefix(inv, "ARRP-") {
-		t.Fatal("pairing invite", inv)
+		t.Fatal("missing legacy simulation invitation")
 	}
+	// Exercise the same one-shot bootstrap against the synthetic mailbox.
+	s.pairCode = paircode.New()
+	short := s.Invite()
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
+	resolved, e := paircode.Resolve(ctx, mem, short)
+	if e != nil || resolved != inv {
+		t.Fatal("short pairing bootstrap", e)
+	}
+	inv = resolved
 	var shown string
 	dev, err := remote.Pair(ctx, inv, "Test phone", loop, func(sas string) { shown = sas })
 	if err != nil {

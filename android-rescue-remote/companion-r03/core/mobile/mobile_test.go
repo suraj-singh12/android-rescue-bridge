@@ -176,7 +176,7 @@ func newDesktop(t *testing.T, invite, relay string, p2p bool) *desktop.Client {
 	strat := &transport.Strategy{Route: inv.Route(), Phone: inv.PhoneFP,
 		Relay: &transport.RelayConfig{BaseURL: relay, Token: transport.TokenSource(key)}}
 	if p2p {
-		strat.P2P = &transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+		strat.P2P = &transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	}
 	c, err := desktop.New(desktop.Config{Invite: inv, Name: "test-desktop", IdleTimeout: 6 * time.Second, ReconnectWindow: 30 * time.Second,
 		Dial: func(ctx context.Context) (net.Conn, desktop.PathInfo, error) {

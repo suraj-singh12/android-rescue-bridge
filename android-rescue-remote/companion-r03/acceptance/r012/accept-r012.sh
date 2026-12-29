@@ -297,12 +297,13 @@ paired_or_pair() {
   [ -n "$DEV" ] && { info "Using the phone already paired with this Mac (no phone setup needed)."; return; }
   say "Pair once (the only time you compare codes)"
   info "On the phone: open Companion → My Devices → Add trusted computer. Add folder → Download → ARR-R07-Test → Use this folder → Allow."
-  info "Tap Start pairing, confirm your screen lock, tap Copy and send the invitation to this Mac privately."
-  pause "When the invitation is on this Mac's clipboard,"
-  /usr/bin/pbpaste > "$RUN/.invite" && chmod 600 "$RUN/.invite"
-  grep -q '^ARRP-' "$RUN/.invite" || die "The clipboard does not hold a My Devices invitation."
-  "$DESKTOP" --mode pair --keychain "$HELPER" --root "$ROOT" --invite-file "$RUN/.invite" --name "Test phone" || true
-  rm -f "$RUN/.invite"; /usr/bin/pbcopy </dev/null
+  info "Start pairing and confirm your screen lock. Enter the phone’s eight-character code here. Input is hidden."
+  local invitation
+  IFS= read -r -s -p 'Pairing code (XXXX-XXXX): ' invitation </dev/tty || die "No code entered."
+  printf '\n'
+  info "Compare the next code on both screens before tapping Trust Mac."
+  printf '%s\n' "$invitation" | "$DESKTOP" --mode pair7 --keychain "$HELPER" --root "$ROOT" --invite-file - --name "Test phone" || true
+  unset invitation
   DEV="$(device_id)"
   [ -n "$DEV" ] && record pairing PASS "codes compared by owner" || die "Pairing did not finish. Start again on the phone."
   info "On the phone: My Devices → Turn on ongoing recovery → Allow. Write down the emergency stop code."

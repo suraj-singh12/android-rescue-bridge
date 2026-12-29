@@ -77,7 +77,7 @@ func directConfig(o Options, side string) *transport.DirectConfig {
 		}
 	} else {
 		c.IncludeLoopback = true
-		c.Interfaces = []string{"lo"}
+		c.Interfaces = []string{"lo", "lo0"}
 	}
 	return c
 }

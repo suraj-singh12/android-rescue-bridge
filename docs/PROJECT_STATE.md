@@ -1,5 +1,8 @@
 # Android Rescue Bridge project state
 
+**R0.12 pairing follow-up · 29 December 2026.** The Mac acceptance filter suppressed the comparison code. The [short-code prototype and test procedure](../android-rescue-remote/companion-r03/docs/SHORT_PAIRING.md) require matching builds and review. Physical acceptance remains open.
+
+
 ## 28 December 2026 · Companion R0.12
 
 Implementation `12ff0c1d` on `feature/r012-native-syncthing`, stacked on [draft PR #90](https://github.com/suraj-singh12/android-rescue-bridge/pull/90) at `ee51caeb`, which is stacked on #89, #88, #87, #86, #85 and #84. Target `experimental/rescue-remote`. Draft PR: [#91](https://github.com/suraj-singh12/android-rescue-bridge/pull/91). No merge, deployment, release or account. Local and the ADB bridge are unchanged.

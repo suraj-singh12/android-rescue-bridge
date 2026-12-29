@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/desktop"
+	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/paircode"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/portmap"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/remote"
 	"github.com/suraj-singh12/android-rescue-bridge/android-rescue-remote/companion-r03/core/internal/rendezvous"
@@ -451,12 +452,12 @@ type JobView struct {
 
 type deviceView struct {
 	remote.Status
-	Instant bool `json:"instant"`
-	Backup backupSetting `json:"backup"`
-	Source string        `json:"source"`
-	Folder string        `json:"folder"`
-	Saved  *saved.Status `json:"saved,omitempty"`
-	Synced *syncView     `json:"synced,omitempty"`
+	Instant bool          `json:"instant"`
+	Backup  backupSetting `json:"backup"`
+	Source  string        `json:"source"`
+	Folder  string        `json:"folder"`
+	Saved   *saved.Status `json:"saved,omitempty"`
+	Synced  *syncView     `json:"synced,omitempty"`
 }
 
 func (a *App) state(w http.ResponseWriter, r *http.Request) {
@@ -497,13 +498,16 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 func (a *App) startPair(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Invite, Name string }
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
-		fail(w, 400, "Paste the invitation from your phone.")
+		fail(w, 400, "Enter the pairing code from your phone.")
 		return
 	}
-	if _, err := remote.ParsePairing(in.Invite); err != nil {
-		fail(w, 400, err.Error())
-		return
+	if _, ok := paircode.Normalize(in.Invite); !ok {
+		if _, err := remote.ParsePairing(in.Invite); err != nil {
+			fail(w, 400, "Enter eight letters and numbers from the phone, like A7K2-M9XP.")
+			return
+		}
 	}
+
 	name := strings.TrimSpace(in.Name)
 	if len(name) > 40 {
 		name = name[:40]
@@ -548,7 +552,7 @@ func (a *App) startPair(w http.ResponseWriter, r *http.Request) {
 
 func pairError(err error) string {
 	switch {
-	case errors.Is(err, remote.ErrExists):
+	case errors.Is(err, paircode.ErrCode), errors.Is(err, paircode.ErrMailbox), errors.Is(err, remote.ErrExists):
 		return err.Error()
 	case strings.Contains(err.Error(), "denied"):
 		return "The phone declined or the codes did not match."

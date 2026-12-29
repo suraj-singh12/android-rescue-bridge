@@ -69,7 +69,7 @@ func TestPersonalRestartAndRevocation(t *testing.T) {
 }
 
 func TestPrivateExchange(t *testing.T) {
-	cfg := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo"}}
+	cfg := transport.DirectConfig{IncludeLoopback: true, Interfaces: []string{"lo", "lo0"}}
 	privateExchange(t, cfg, cfg)
 }
 func TestPrivateExchangeNAT(t *testing.T) {
