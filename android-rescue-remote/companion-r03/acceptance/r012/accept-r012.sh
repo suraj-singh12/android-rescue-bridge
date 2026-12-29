@@ -24,7 +24,7 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 PKG9=com.androidrescue.remote.companion.r09   # R0.10–R0.12 keep this package and signing key
 PKG8=com.androidrescue.remote.companion.r07
 APK="$KIT/Companion-R012.apk"
-R012_VERSION=0.12.0-proto
+R012_VERSION=0.12.0-proto-debug
 DESKTOP="${ARR_DESKTOP:-$KIT/arr-desktop-darwin-arm64}"
 SIM="${ARR_SIM:-$KIT/arr-r07-sim-darwin-arm64}"
 # The data folder and Keychain items stay those of R0.7/R0.8, so an
@@ -77,10 +77,13 @@ record() {
   printf '| %s | %s | %s |\n' "$1" "$2" "$(printf '%s' "$3" | tr '|\n' '/ ')" >> "$RESULTS"
   printf '%s %s %s\n' "$(date +%F)" "$1" "$2" >> "$STATE/history.txt"
   info "recorded: $1 = $2"
+  if [ "$2" = FAIL ]; then info "Reason: $3"; fi
 }
 diag() { DIAGS="${DIAGS}${DIAGS:+,}\"$1\":$2"; }
 SIMPID=""
 finish() {
+  local status=$?
+  if [ "$status" != 0 ]; then printf '| Phase %s stopped | ERROR | exit %s |\n' "$PHASE" "$status" >> "$RESULTS"; fi
   [ -n "$SIMPID" ] && kill "$SIMPID" 2>/dev/null || true
   printf '{%s}\n' "$DIAGS" > "$DIAG"
   (cd "$RUN" && /usr/bin/zip -q "R012-$PHASE-$(basename "$RUN").zip" results.md diagnostics.json) 2>/dev/null || true
@@ -88,6 +91,7 @@ finish() {
   info "Share only the reviewed zip in $RUN. It has no file names, addresses, keys, codes or invitations."
 }
 trap 'finish' EXIT
+trap 'printf "Stopped in %s at script line %s (exit %s)\n" "$PHASE" "$LINENO" "$?" >&2' ERR
 
 # ---- prerequisites -------------------------------------------------------
 
@@ -219,7 +223,8 @@ force_checkin() { [ "${FORCED:-n}" = y ] && ( sleep 5; "$ADB" shell cmd jobsched
 
 # recover LABEL FILTER WAIT [extra] -> one live Mac-side request (as R0.8).
 recover() {
-  local label="$1" filter="$2" wait="$3" dest="$RUN/$label" t0 t1 out okbad extra="${4:-}"
+  local label="$1" filter="$2" wait="$3" t0 t1 out okbad extra="${4:-}"
+  local dest="$RUN/$label"
   t0="$(now)"
   out="$("$DESKTOP" --mode recover --keychain "$HELPER" --root "$ROOT" --device "$DEV" --filter "$filter" --wait "$wait" --out "$dest" $extra 2>>"$RUN/client.log" | tail -1 || true)"
   t1="$(now)"
@@ -406,6 +411,10 @@ sim_live() {
 # checks_to_results OUT.json: one row per check reported by arr-desktop.
 checks_to_results() {
   local f="$1" line name ok det
+  if [ ! -s "$f" ]; then
+    record "Client report" FAIL "Empty report. Inspect client.log locally."
+    die "No client report. See $RUN/client.log if present. Keep raw logs private."
+  fi
   /usr/bin/python3 -c 'import json,sys
 d=json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])
 for c in d.get("checks",[]): print(("PASS" if c["ok"] else "FAIL")+"\t"+c["name"]+"\t"+c.get("detail",""))
@@ -413,17 +422,41 @@ print("INFO\tstage\t"+d.get("stage","")+" "+d.get("reason",""))
 print("INFO\tfacts\t"+json.dumps(d.get("facts",{})))' "$f" 2>/dev/null | while IFS="$(printf '\t')" read -r ok name det; do record "$name" "$ok" "$det"; done
 }
 
+installed_version() {
+  local dump
+  dump="$("$ADB" shell dumpsys package "$PKG9" | tr -d '\r')" || die "Cannot read package details. Check USB authorisation."
+  printf '%s\n' "$dump" | awk -F'versionName=' '/versionName=/ && !seen++ {sub(/[[:space:]]+$/, "", $2); print $2}'
+}
+
+require_version() {
+  if [ "$1" != "$R012_VERSION" ]; then
+    record install FAIL "Expected $R012_VERSION, found ${1:-no version}"
+    die "Check the installed Companion package and kit. Keep the current app and pairing."
+  fi
+}
+
+# The restricted APK can have the same version. Only reuse a byte-identical base APK.
+same_apk() {
+  local path digest
+  path="$("$ADB" shell pm path "$PKG9" | tr -d '\r')" || return 1
+  path="${path#package:}"
+  [[ "$path" =~ ^/data/app/[a-zA-Z0-9_./=~-]+/base\.apk$ ]] || return 1
+  digest="$("$ADB" shell sha256sum "$path" 2>/dev/null)" || return 1
+  [ "${digest%% *}" = "$(sha "$APK")" ]
+}
+
 need_phone_ready() {
   verify_kit; find_adb; phone >/dev/null; pick_pkg; helpers
   [ "$PKG" = "$PKG9" ] || die "Companion R0.12 is not installed. Run: bash accept-r012.sh install"
-  [ "$("$ADB" shell dumpsys package "$PKG9" | tr -d '\r' | sed -n 's/.*versionName=//p' | head -1)" = "$R012_VERSION" ] || die "Update Companion first: bash accept-r012.sh install"
+  local current; current="$(installed_version)"
+  require_version "$current"
   fixtures; paired_or_pair
 }
 
 live_phase() {
   need_phone_ready
   say "Live recovery (no tap on the phone)"
-  info "Unplug USB if you like, lock the phone and leave it. Ongoing recovery must be On (it already is if you paired before)."
+  info "Keep USB connected for the test kit, lock the phone and leave it. Ongoing recovery must be On (it already is if you paired before)."
   ask "Speed up with one forced check (adb, development only)? [y/N]"; FORCED="$REPLY"; force_checkin
   local out="$RUN/live.json"
   "$DESKTOP" --mode live-test --keychain "$HELPER" --root "$ROOT" --device "$DEV" --wait 45m --out "$RUN/live" > "$out" 2>>"$RUN/client.log" || true
@@ -531,7 +564,6 @@ quick() {
   verify_kit; find_restic; helpers; keychain_selftest
   find_adb; phone >/dev/null
   install_app
-  need_phone_ready
   live_phase
   say "Approved upload and whole-folder operations (only folders you opened for changes)"
   info "Once, if not done in R0.10: Companion → My Devices → Changes from my Mac → Choose a folder for changes → Download → ARR-R07-Test → Use this folder → Allow."
@@ -546,7 +578,9 @@ storage_all_phase() {
   say "All shared storage (experimental, your choice on the phone)"
   info "On the phone: My Devices → What your Mac can reach when you allow it → All shared storage → read the text → Continue to Android setting → turn on 'Allow access to manage all files' for Companion → back."
   pause "When My Devices says 'All shared storage can be offered',"
-  case "$("$ADB" shell appops get "$PKG9" MANAGE_EXTERNAL_STORAGE 2>/dev/null | tr -d '\r')" in
+  local op
+  op="$("$ADB" shell appops get "$PKG9" MANAGE_EXTERNAL_STORAGE | tr -d '\r')" || die "Could not inspect All files access."
+  case "$op" in
     *allow*) record "All files access granted by the owner" PASS "";;
     *) record "All files access granted by the owner" FAIL "Android does not report it as allowed"; return;;
   esac
@@ -709,6 +743,7 @@ need_sync_ready() {
        info "On the phone: My Devices → What your Mac can reach when you allow it → All shared storage → Continue → allow Companion → back."
        pause "When All files access is on,";;
   esac
+  "$ADB" shell appops get "$PKG9" MANAGE_EXTERNAL_STORAGE | grep -E '(^|[ :])allow([;[:space:]]|$)' >/dev/null || die "Sync needs All files access for the main Companion APK. Retry the sync phase after granting it."
   start_app
 }
 
@@ -728,7 +763,7 @@ sync_phase() {
   say "Quick synchronisation test (built-in engine, direct)"
   info "Phone and Mac on the same Wi-Fi for this part. Companion's 'Only on Wi-Fi' can stay on."
   sync_fixture 300 64
-  sync_on_phone || { stop_app; return; }
+  sync_on_phone || { stop_app; return 1; }
   info "On the phone tap Synchronise now (or wait for the Mac's request at the next check-in)."
   wait_synced 1800
   [ "${SYNC_OKBAD#* }" = 0 ] && [ "${SYNC_OKBAD% *}" -gt 0 ] \
@@ -744,7 +779,7 @@ sync_phase() {
   "$ADB" shell "rm '$SYNC_DIR/Notes/note-0001.txt'"
   info "On the phone tap Synchronise now."
   for _ in $(seq 1 300); do sleep 3; [ ! -e "$dest/Sync-R012/Notes/note-0001.txt" ] && break; done
-  gone="$(find "$dest/.stversions" -name 'note-0001*' 2>/dev/null | head -1)"
+  gone="$(find "$dest/.stversions" -name 'note-0001*' 2>/dev/null | sed -n '1p' || true)"
   [ ! -e "$dest/Sync-R012/Notes/note-0001.txt" ] && [ -n "$gone" ] && record "sync: deleted on the phone, earlier version kept here" PASS "" \
     || record "sync: deleted on the phone, earlier version kept here" FAIL "$( [ -n "$gone" ] && echo 'mirror still has it' || echo 'no earlier version found')"
   say "Stop part-way, then resume"
@@ -770,7 +805,7 @@ sync_relay_phase() {
   info "Data use: about 256 MiB of mobile data. Relays are run by Syncthing volunteers: speed varies and is not guaranteed."
   ask "Continue? [y/N]"; [ "$REPLY" = y ] || { stop_app; return; }
   sync_fixture 50 256
-  sync_on_phone || { stop_app; return; }
+  sync_on_phone || { stop_app; return 1; }
   info "On the phone tap Synchronise now."
   wait_synced 3600
   local path; [ "$(synced slow)" = True ] && path=relay || path=direct
@@ -787,7 +822,7 @@ sync_1gib_phase() {
   need_sync_ready
   say "One representative 1 GiB video"
   sync_fixture 0 1024
-  sync_on_phone || { stop_app; return; }
+  sync_on_phone || { stop_app; return 1; }
   info "On the phone tap Synchronise now."
   wait_synced 7200
   [ "${SYNC_OKBAD#* }" = 0 ] && record "sync: 1 GiB verified ($( [ "$(synced slow)" = True ] && echo relay || echo direct ))" PASS "${SYNC_SECONDS} s ($(( 1024 / (SYNC_SECONDS + 1) )) MiB/s)" \
@@ -857,23 +892,32 @@ cloud_phase() {
 install_app() {
   verify_kit; find_adb; phone >/dev/null
   say "Update Companion to R0.12"
-  local have; have="$("$ADB" shell dumpsys package "$PKG9" 2>/dev/null | tr -d '\r' | sed -n 's/.*versionName=//p' | head -1)"
-  if [ -n "$have" ]; then
-    info "Companion $have is installed. R0.12 uses the same signing key, so it updates in place: pairing, folders and history stay."
+  local have; have="$(installed_version)"
+  if [ "$have" = "$R012_VERSION" ] && same_apk; then
+    info "Installed APK matches the kit SHA-256. Skipping reinstall."
   else
-    info "Companion R0.9–R0.11 is not installed; R0.12 installs as a new app (pair it once)."
+    info "Installing the verified kit APK in place (previous version ${have:-none})."
+    if ! "$ADB" install -r "$APK" >"$RUN/.install" 2>&1 || grep -Eq 'Failure \[|INSTALL_FAILED_' "$RUN/.install"; then
+      record install FAIL "ADB rejected installation"
+      grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE "$RUN/.install" && die "Signing key mismatch. Do not uninstall. Keep the original data."
+      die "Install failed: $(tail -1 "$RUN/.install")"
+    fi
+    rm -f "$RUN/.install"
+    have="$(installed_version)"
   fi
-  "$ADB" install -r "$APK" >/dev/null 2>"$RUN/.install" || {
-    grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE "$RUN/.install" && die "The installed copy has a different signing key. Do not uninstall an app holding real data; report this."
-    die "Install failed: $(tail -1 "$RUN/.install")"; }
-  rm -f "$RUN/.install"
-  have="$("$ADB" shell dumpsys package "$PKG9" 2>/dev/null | tr -d '\r' | sed -n 's/.*versionName=//p' | head -1)"
-  [ "$have" = "$R012_VERSION" ] && record install PASS "Companion $have" || record install FAIL "version after install: $have"
-  local perms; perms="$("$ADB" shell dumpsys package "$PKG9" 2>/dev/null | tr -d '\r' | grep -c 'READ_EXTERNAL_STORAGE\|WRITE_EXTERNAL_STORAGE\|BIND_ACCESSIBILITY\|SYSTEM_ALERT_WINDOW' || true)"
-  [ "$perms" = 0 ] && record "no legacy storage, overlay or accessibility permission" PASS "" || record "no legacy storage, overlay or accessibility permission" FAIL "$perms found"
-  case "$("$ADB" shell appops get "$PKG9" MANAGE_EXTERNAL_STORAGE 2>/dev/null | tr -d '\r')" in
+  require_version "$have"
+  record install PASS "Companion $have"
+  local perms dump
+  dump="$("$ADB" shell dumpsys package "$PKG9")" || die "Could not inspect permissions over USB."
+  [[ "$dump" = *versionName=* ]] || die "Missing package details during permission check."
+  perms="$(echo "$dump" | tr -d '\r' | grep -Ec 'READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|BIND_ACCESSIBILITY|SYSTEM_ALERT_WINDOW' || true)"
+  [ "$perms" = 0 ] && record "no legacy storage, overlay or accessibility permission" PASS "" || { record "no legacy storage, overlay or accessibility permission" FAIL "$perms found"; die "Unexpected permissions. Stop testing this build."; }
+  local op
+  op="$("$ADB" shell appops get "$PKG9" MANAGE_EXTERNAL_STORAGE | tr -d '\r')" || die "Could not inspect All files access."
+  case "$op" in
     *allow*) record "All files access after update" INFO "the owner had allowed it earlier";;
-    *) record "All files access after update" PASS "not granted: an update never widens access";;
+    *deny*|*ignore*|*default*|*"No operations"*) record "All files access after update" INFO "not granted";;
+    *) record "All files access after update" INFO "unknown; verify in Android settings";;
   esac
 }
 
@@ -1009,5 +1053,6 @@ case "$PHASE" in
   export) export_all ;;
   status) status ;;
   cleanup) cleanup ;;
-  menu|*) trap - EXIT; rm -rf "$RUN"; sed -n '2,24p' "$0"; exit 0 ;;
+  menu) trap - EXIT; rm -rf "$RUN"; sed -n '2,24p' "$0"; exit 0 ;;
+  *) die "Unknown phase. Run without arguments for the menu." ;;
 esac
