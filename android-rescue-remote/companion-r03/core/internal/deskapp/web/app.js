@@ -411,7 +411,7 @@ function renderPair(p) {
   if (p.stage === "waiting") say(st, "Waiting for the phone. Keep Companion open on the pairing screen.");
   if (p.stage === "code") {
     st.replaceChildren();
-    const h = document.createElement("p"); h.textContent = "Compare this code with the phone:";
+    const h = document.createElement("p"); h.textContent = "Do these match? Visual check only: compare this code with the phone and never type it anywhere.";
     const c = document.createElement("p"); c.className = "code"; c.textContent = p.code;
     const n = document.createElement("p"); n.textContent = "Tap Trust Mac on the phone only if every digit matches.";
     st.append(h, c, n);

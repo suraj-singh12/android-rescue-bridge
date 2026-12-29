@@ -112,8 +112,8 @@
     <string name="trusted">My Mac</string>
     <string name="available">Available to your Mac</string>
     <string name="available_detail">Open My Devices on your Mac. Only that computer can connect during this window.</string>
-    <string name="trust_title">Trust this Mac?</string>
-    <string name="trust_detail">Compare the code on your Mac. Trust lets it read these folders now and every time you make this phone available.</string>
+    <string name="trust_title">Do these match?</string>
+    <string name="trust_detail">Compare this code with the one on your Mac. It is a visual check only: never type it anywhere. Trust Mac lets your Mac read these folders now and every time you make this phone available.</string>
     <string name="trust_confirm">This is my Mac and the codes match</string>
     <string name="trust">Trust Mac</string>
     <string name="paste">Paste request</string>
@@ -127,7 +127,7 @@
     <string name="copy_reply">Copy reply</string>
     <string name="interrupted">Direct session ended</string>
     <string name="interrupted_detail">Check the result on the Mac. If a file is missing, use a new request or try another network.</string>
-    <string name="pair_short">%1$s\nEnter this code on your Mac within two minutes. Then compare the separate confirmation on both screens.</string>
+    <string name="pair_short">Pairing code\n%1$s\nType it on your Mac within two minutes. Both screens then show a second code. Only compare that one by eye.</string>
     <string name="pair_connecting">Code used. Waiting for your Mac to connect. If it fails, stop and start pairing again.</string>
     <string name="pair_invite">Send this invitation only to your own Mac. Choose Pair on your Mac, then compare codes.</string>
     <string name="connection_clear">Use private messages instead</string>

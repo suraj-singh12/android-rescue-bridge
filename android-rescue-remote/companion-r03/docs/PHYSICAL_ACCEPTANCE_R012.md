@@ -11,7 +11,7 @@ R0.12 puts synchronisation inside Companion. There is no Syncthing-Fork app to i
 
 - An Apple Silicon Mac (8 GB RAM is enough), Apple Command Line Tools (`xcode-select --install` once), 4 GB free (the 1 GiB test needs room for the copy and its earlier versions).
 - The Android test phone, a USB cable, USB debugging allowed for this Mac. USB is used only to install, copy synthetic files and check results.
-- An existing R0.9–R0.11 pairing is reused. Without one, the kit pairs once (you compare a code).
+- An existing R0.9–R0.11 pairing is reused with no code. Without one, the kit pairs once: type the phone's eight-character **Pairing code** (hidden input), then answer **Do these match?** by comparing the second code on both screens by eye. If the Mac cannot read its Keychain, the kit stops instead of pairing again.
 
 Unzip `Rescue-R012.zip`. Double-click **Rescue-R012.command** for a menu, or run phases in Terminal from the kit folder. Each phase writes `results.md` and a reviewed zip without file names, addresses, keys, codes or invitations. `bash accept-r012.sh doctor` checks the Mac alone. If macOS blocks a program in the kit, allow it in **System Settings → Privacy & Security**, or let the kit download the official release (it checks the published SHA-256). If macOS asks whether `syncthing` may accept incoming connections, **Allow** gives direct connections on your network; **Don't Allow** still works through relays.
 
