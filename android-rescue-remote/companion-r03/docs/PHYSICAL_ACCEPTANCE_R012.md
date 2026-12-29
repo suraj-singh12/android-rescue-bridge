@@ -1,6 +1,6 @@
 # R0.12 owner testing guide
 
-**R0.12 pairing follow-up · 29 December 2026.** The Mac acceptance filter suppressed the comparison code. The [short-code prototype and test procedure](SHORT_PAIRING.md) require matching builds and review. Physical acceptance remains open.
+**R0.12 pairing follow-up · 29 December 2026.** The Mac acceptance filter suppressed the comparison code. The [short-code prototype and test procedure](SHORT_PAIRING.md) require matching builds and review. The acceptance launcher now checks the latest private approval, updates the APK in place and verifies installed bytes before pairing. Physical acceptance remains open.
 
 
 Use a **test phone and synthetic files only**. Everything costs ₹0 and needs no account. All R0.12 results so far come from a Linux host: no phone, emulator or Mac has run this release. This guide turns them into device evidence.

@@ -95,6 +95,79 @@ trap 'printf "Stopped in %s at script line %s (exit %s)\n" "$PHASE" "$LINENO" "$
 
 # ---- prerequisites -------------------------------------------------------
 
+# A version label is not a build identity. Resolve the approved pair once per
+# run, before touching the phone. Never fall back to the obsolete bundled pair.
+LATEST_READY=""
+latest_pair() {
+  [ -z "$LATEST_READY" ] || return 0
+  local selected
+  selected="$(/usr/bin/python3 - "$ROOT" "$KIT" <<'PY'
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
+root, kit = map(pathlib.Path, sys.argv[1:])
+config = root / 'private-kit-repository'
+if not config.is_file():
+    sys.exit("Private kit channel is not configured. No changes made.")
+repo = config.read_text().strip()
+if not re.fullmatch(r'[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+', repo):
+    sys.exit("Invalid kit channel.")
+def api(path, media, output=None):
+    return subprocess.run(['gh','api','--hostname','github.com','-H','Accept: '+media,
+                           'repos/'+repo+'/'+path], check=True, timeout=180,
+                          stdout=output or subprocess.PIPE).stdout
+def digest(p):
+    h = hashlib.sha256()
+    with p.open('rb') as f:
+        for block in iter(lambda:f.read(1048576), b''):
+            h.update(block)
+    return h.hexdigest()
+try:
+    if json.loads(subprocess.check_output(
+            ['gh','api','--hostname','github.com','repos/'+repo], timeout=30)).get('private') is not True:
+        sys.exit("A private kit repository is required.")
+    raw = api('contents/deliveries/companion-r012.json?ref=main','application/vnd.github.raw+json')
+    m = json.loads(raw)
+    if m.get('status') != 'approved' or m.get('protocol') != 'short-v1':
+        sys.exit("No approved eight-character build is available. Old kit blocked.")
+    if (m.get('package') != 'com.androidrescue.remote.companion.r09' or
+        m.get('version') != '0.12.0-proto-debug' or
+        m.get('signer') != '4f160394d978f8ec3ae3977c1a56481a99bb33ea3cf60021827ef549e53261b1'):
+        sys.exit("Unexpected package, version or signer in private approval.")
+    cache = root / 'tools' / 'approved-pairs' / hashlib.sha256(raw).hexdigest()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for key,name in [('apk','Companion-R012.apk'),('desktop','arr-desktop-darwin-arm64')]:
+        item = m[key]
+        expected = item['sha256']
+        if not re.fullmatch('[a-f0-9]{64}',expected) or expected in (
+            '2e504ae54ef9da91ddc897fc6c54026e3b5b2c4b01fa9244cf83bf43278d60f3',
+            '91ce0f9f9662ebe798bf85fe1ca77b0d4d13cbb5bf8b8468c44ebf285dbb5f1d'):
+            sys.exit("Invalid or obsolete build digest.")
+        target = cache / name
+        if target.is_file() and not target.is_symlink() and digest(target)==expected:
+            continue
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            staged = pathlib.Path(tmp) / name
+            if (kit/name).is_file() and digest(kit/name)==expected:
+                shutil.copyfile(kit/name, staged)
+            else:
+                asset = item['asset_id']
+                if type(asset) != int or asset <= 0:
+                    sys.exit("Missing approved private asset.")
+                with staged.open('xb') as f:
+                    api('releases/assets/'+str(asset),'application/octet-stream',f)
+            if digest(staged)!=expected:
+                sys.exit("Downloaded build checksum mismatch.")
+            staged.chmod(0o700 if key=='desktop' else 0o600)
+            os.replace(staged,target)
+    print(cache)
+except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
+    sys.exit("Could not verify the private approved kit. Check GitHub access and connectivity.")
+PY
+)" || die "Cannot confirm latest Companion and Mac client. Pairing stopped."
+  APK="$selected/Companion-R012.apk"
+  DESKTOP="$selected/arr-desktop-darwin-arm64"
+  LATEST_READY=1
+}
+
 verify_kit() {
   (cd "$KIT" && shasum -a 256 -c SHA256SUMS >/dev/null) || die "Kit checksum mismatch. Download it again."
   [ "$(uname -s)/$(uname -m)" = Darwin/arm64 ] || [ -n "${ARR_ALLOW_HOST:-}" ] || die "Apple Silicon Mac required."
@@ -326,8 +399,7 @@ saved_on() {
 }
 
 saved_phase() {
-  verify_kit; find_restic; find_adb; phone >/dev/null; pick_pkg; helpers
-  [ -n "$PKG" ] || die "Companion is not installed. Run: bash accept-r012.sh install"
+  install_app; find_restic; pick_pkg; helpers
   fixtures; paired_or_pair; saved_on
   say "Automatic copy becomes a saved copy"
   info "On the phone (once): My Devices → Keep a copy on my Mac → Allow scheduled copies. Wi-Fi only is fine."
@@ -447,10 +519,8 @@ same_apk() {
 }
 
 need_phone_ready() {
-  verify_kit; find_adb; phone >/dev/null; pick_pkg; helpers
-  [ "$PKG" = "$PKG9" ] || die "Companion R0.12 is not installed. Run: bash accept-r012.sh install"
-  local current; current="$(installed_version)"
-  require_version "$current"
+  if [ -z "$LATEST_READY" ] || ! same_apk; then install_app; fi
+  PKG="$PKG9"; helpers
   fixtures; paired_or_pair
 }
 
@@ -562,8 +632,7 @@ folders_phase() { # [label] [--base path]
 quick() {
   local t0; t0="$(now)"
   say "Quick acceptance (about 15–20 minutes)"
-  verify_kit; find_restic; helpers; keychain_selftest
-  find_adb; phone >/dev/null
+  latest_pair; verify_kit; find_restic; helpers; keychain_selftest
   install_app
   live_phase
   say "Approved upload and whole-folder operations (only folders you opened for changes)"
@@ -891,7 +960,7 @@ cloud_phase() {
 }
 
 install_app() {
-  verify_kit; find_adb; phone >/dev/null
+  latest_pair; verify_kit; find_adb; phone >/dev/null
   say "Update Companion to R0.12"
   local have; have="$(installed_version)"
   if [ "$have" = "$R012_VERSION" ] && same_apk; then
@@ -907,7 +976,8 @@ install_app() {
     have="$(installed_version)"
   fi
   require_version "$have"
-  record install PASS "Companion $have"
+  same_apk || { record install FAIL "Installed APK digest mismatch or unreadable"; die "Could not verify the installed APK. Keep existing data. Pairing stopped."; }
+  record install PASS "Companion $have, verified $(sha "$APK" | cut -c1-12)"
   local perms dump
   dump="$("$ADB" shell dumpsys package "$PKG9")" || die "Could not inspect permissions over USB."
   [[ "$dump" = *versionName=* ]] || die "Missing package details during permission check."

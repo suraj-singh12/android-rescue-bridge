@@ -13,3 +13,11 @@ The experimental filippo.io/cpace dependency implements an early draft with rist
 ## Repeatable checks
 
 From companion-r03 run bash acceptance/r012/test-pairing.sh and the Go checks in AGENTS.md. The paircode package tests shape, case, incorrect input, one-shot use and cancellation. The mobile persistent lifecycle test resolves a short code through a synthetic mailbox before comparing both TLS codes. Host loopback fixtures include macOS lo0 and Linux lo. On matching hardware check wrong code, fresh retry, Stop, mismatch rejection, successful enrollment and existing-device reconnect. Keep results separate from simulations.
+
+## Automatic update before pairing
+
+Use the current acceptance launcher. It reads the private repository name from the Mac's Android Rescue R07/private-kit-repository file. An authenticated GitHub CLI fetches deliveries/companion-r012.json from main for each new pairing run. The private delivery record must explicitly approve the short-v1 pair. An unavailable or held manifest stops the run before phone changes. A stale local bundle alone never qualifies.
+
+The record pins package, version, the R0.9 signer fingerprint and a SHA-256 for each of apk and desktop. The build operator must verify the actual APK certificate, permissions, package and protocol before approving hashes. Only matching bytes from the kit or cache are reused. Otherwise each asset_id must identify an approved private GitHub release asset in that repository. No public APK discovery. The launcher checks both artifacts before device setup, runs adb install -r only when needed and reads back the base APK SHA-256 even after ADB reports success. It never uninstalls to resolve a signing conflict. USB authorization and Android confirmation prompts remain under owner control.
+
+Run bash acceptance/r012/test-install.sh and bash acceptance/r012/test-pairing.sh from companion-r03 to exercise the fake GitHub and ADB paths without touching a phone. A passing simulation does not establish that an approved private build exists.
