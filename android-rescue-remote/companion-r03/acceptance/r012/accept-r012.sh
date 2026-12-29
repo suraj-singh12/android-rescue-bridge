@@ -301,7 +301,7 @@ paired_or_pair() {
   pause "When the invitation is on this Mac's clipboard,"
   /usr/bin/pbpaste > "$RUN/.invite" && chmod 600 "$RUN/.invite"
   grep -q '^ARRP-' "$RUN/.invite" || die "The clipboard does not hold a My Devices invitation."
-  "$DESKTOP" --mode pair --keychain "$HELPER" --root "$ROOT" --invite-file "$RUN/.invite" --name "Test phone" 2>&1 | grep -v '^[0-9:]* ' || true
+  "$DESKTOP" --mode pair --keychain "$HELPER" --root "$ROOT" --invite-file "$RUN/.invite" --name "Test phone" || true
   rm -f "$RUN/.invite"; /usr/bin/pbcopy </dev/null
   DEV="$(device_id)"
   [ -n "$DEV" ] && record pairing PASS "codes compared by owner" || die "Pairing did not finish. Start again on the phone."
