@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Identity creates the engine's keys on first use (with the private
@@ -144,6 +145,22 @@ func (c *Client) FolderErrors(ctx context.Context, folder string) (int, error) {
 	}
 	err := c.do(ctx, "GET", "/rest/folder/errors?folder="+url.QueryEscape(folder), nil, &s)
 	return len(s.Errors), err
+}
+
+// LastScans reports when each folder last finished a scan (second
+// resolution, from Syncthing's folder statistics).
+func (c *Client) LastScans(ctx context.Context) (map[string]time.Time, error) {
+	var raw map[string]struct {
+		LastScan time.Time `json:"lastScan"`
+	}
+	if err := c.do(ctx, "GET", "/rest/stats/folder", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for id, v := range raw {
+		out[id] = v.LastScan
+	}
+	return out, nil
 }
 
 // Pid is the engine's process id.

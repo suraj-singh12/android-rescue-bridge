@@ -285,6 +285,9 @@ func TestR012SyncSetupDirectDeletionAndOff(t *testing.T) {
 		t.Fatal("sync now", c)
 	}
 	waitFor(t, 2*time.Minute, "second window", func() bool { return len(e.sync.Causes()) >= 2 })
+	if c := e.sync.Causes(); c[1] != "done" {
+		t.Fatalf("second window ended %q (all: %v)", c[1], c)
+	}
 	if _, err := os.Stat(e.macPath("Camera", "Camera", "IMG_0001.jpg")); !os.IsNotExist(err) {
 		t.Fatal("deletion not mirrored")
 	}
@@ -307,9 +310,10 @@ func TestR012SyncSetupDirectDeletionAndOff(t *testing.T) {
 		_, err2 := os.Stat(filepath.Join(docs, ".stignore"))
 		return os.IsNotExist(err1) && os.IsNotExist(err2)
 	})
-	if fs, err := e.app.syncClient().Folders(t.Context()); err != nil || len(fs) != 0 {
-		t.Fatalf("Mac engine still has folders: %v %v", fs, err)
-	}
+	waitFor(t, 20*time.Second, "Mac engine forgets the phone's folders", func() bool {
+		fs, err := e.app.syncClient().Folders(t.Context())
+		return err == nil && len(fs) == 0
+	})
 	if fileSum(t, e.macPath("Camera", "Camera", "IMG_0002.jpg")) != after {
 		t.Fatal("files were removed from the Mac when synchronisation was turned off")
 	}

@@ -78,6 +78,13 @@ func emit(v any) {
 }
 
 // runR07 handles an R0.7 mode and exits. It returns false for other modes.
+// comparisonText is the terminal's first-trust check. It is printed once,
+// unfiltered, next to the phone's identical screen; nobody types it.
+func comparisonText(sas string) string {
+	return "\n  Do these match?  " + sas + "\n  Visual check only: compare it with the phone and never type it anywhere.\n" +
+		"  Tap Trust Mac on the phone only if every digit matches. Otherwise tap Deny.\n\n"
+}
+
 func runR07(mode, helper, invitePath, out string) bool {
 	if mode == "pair" && invitePath != "" {
 		if b, err := os.ReadFile(invitePath); err == nil {
@@ -154,7 +161,7 @@ func runR07(mode, helper, invitePath, out string) bool {
 		stage = "pairing"
 		d, err := remote.Pair(ctx, string(b), *phoneName, direct(), func(sas string) {
 			stage = "phone_confirmation"
-			fmt.Fprintf(os.Stderr, "\n  CODE:  %s\n  Tap Trust Mac on the phone only if it shows exactly this code.\n\n", sas)
+			fmt.Fprint(os.Stderr, comparisonText(sas))
 		})
 		if errors.Is(err, paircode.ErrCode) || errors.Is(err, paircode.ErrMailbox) {
 			fmt.Fprintln(os.Stderr, err)

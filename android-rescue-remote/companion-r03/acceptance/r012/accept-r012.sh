@@ -285,10 +285,17 @@ verify_copy() {
   echo "$ok $bad"
 }
 
+# device_id prints the last paired phone, or nothing when none is saved. A
+# locked or unavailable Keychain, a helper error or damaged output is not "no
+# phone": stop, so a transient failure never leads to a fresh pairing.
 device_id() {
-  "$DESKTOP" --mode devices --keychain "$HELPER" --root "$ROOT" 2>/dev/null | /usr/bin/python3 -c 'import json,sys
-d=json.load(sys.stdin)["devices"]
-print(d[-1]["id"] if d else "")' 2>/dev/null || true
+  local out
+  out="$("$DESKTOP" --mode devices --keychain "$HELPER" --root "$ROOT" 2>/dev/null)" \
+    || die "Could not read the saved pairing from the Keychain. Unlock this Mac and run again. No new pairing was started."
+  printf '%s' "$out" | /usr/bin/python3 -c 'import json,sys
+d=json.loads(sys.stdin.read().strip().splitlines()[-1])["devices"]
+print(d[-1]["id"] if d else "")' \
+    || die "The saved pairing list could not be read. No new pairing was started."
 }
 job_present() { ! "$ADB" shell cmd jobscheduler get-job-state "$PKG" 7001 2>/dev/null | tr -d '\r' | grep -qi "unknown"; }
 unrestricted() { "$ADB" shell dumpsys deviceidle whitelist 2>/dev/null | tr -d '\r' | grep -q "$PKG"; }

@@ -26,7 +26,7 @@ check "menu lists quick, extended phases and rehearse" '"${K[@]}" | grep -q "acc
 check "menu lists the synchronisation phases" '"${K[@]}" | grep -q "accept-r012.sh sync " && "${K[@]}" | grep -q "sync-relay" && "${K[@]}" | grep -q "sync-1gib"'
 check "launcher offers the synchronisation phases" 'grep -q "Synchronisation · quick test" "$work/kit/Rescue-R012.command" && grep -q -- "--syncthing" "$work/kit/Rescue-R012.command"'
 check "folders.py syntax" 'python3 -m py_compile "$work/kit/folders.py"'
-check "unknown phase prints the menu" '"${K[@]}" nonsense | grep -q "accept-r012.sh quick"'
+check "unknown phase is refused" '! "${K[@]}" nonsense >"$work/unknown.log" 2>&1 && grep -q "Unknown phase" "$work/unknown.log"'
 "${K[@]}" rehearse > "$work/rehearse.log" 2>&1 || true
 res="$(ls -t "$work"/home/"Android Rescue R07"/acceptance-r012/run-*/results.md | head -1)"
 cat "$res"

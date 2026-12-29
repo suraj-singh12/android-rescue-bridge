@@ -113,6 +113,7 @@ type SyncEngine struct {
 	sent     atomic.Int64
 	id       string
 	readyMs  int64
+	startAt  time.Time    // engine start of this window (set before the engine runs)
 	stopAt   atomic.Int64 // unix ms when the end was asked
 }
 
@@ -202,6 +203,7 @@ func (s *SyncEngine) Start() error {
 		return nil
 	}
 	t0 := time.Now()
+	s.startAt = t0
 	s.ctx, s.cancel = context.WithDeadline(context.Background(), time.UnixMilli(s.cfg.UntilMs))
 	s.state("starting", "")
 	s.killStale()
@@ -364,6 +366,10 @@ func (s *SyncEngine) follow(p *stsync.Proc) {
 		var need, total int64
 		var needItems int
 		complete := l.Connected
+		// A window is complete only after every folder was scanned by
+		// this engine run: before that, the Mac's completion reflects the
+		// previous window and changes made since would be missed (#93).
+		scans, scanErr := p.LastScans(ctx)
 		for _, f := range s.cfg.Folders {
 			v := SyncFolderView{ID: f.ID, Label: f.Label}
 			st, err1 := p.FolderStatus(ctx, f.ID)
@@ -372,6 +378,8 @@ func (s *SyncEngine) follow(p *stsync.Proc) {
 			case err1 != nil || st.State == "error" || st.Error != "":
 				v.State, complete = "problem", false
 			case st.State == "scanning" || st.State == "scan-waiting":
+				v.State, complete = "checking", false
+			case scanErr != nil || scans[f.ID].Before(s.startAt.Truncate(time.Second)):
 				v.State, complete = "checking", false
 			case err2 != nil || c.RemoteState != "valid":
 				v.State, complete = "waiting", false
